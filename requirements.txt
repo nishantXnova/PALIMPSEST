@@ -1,0 +1,3 @@
+﻿numpy
+datasets
+# torch is preinstalled on Colab; install locally if needed
