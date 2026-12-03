@@ -84,9 +84,38 @@ mechanism is not tuned to the 8-node case.
 
 The recurrent backward pass is finite-difference checked to **8e-8**.
 
+## Real text: first T4 run
+
+`t4_experiment.py`, 300 steps, train `T=256`, ~7.5M params per arm, byte-level
+TinyStories (20M chars), fp16 on a Tesla T4:
+
+| arm | params | train loss | val T=256 | val T=512 |
+|---|---|---|---|---|
+| dense softmax | 7,485,696 | 2.28 | 2.27 | 2.33 |
+| Palimpsest linear | 7,504,176 | 1.36 | **1.31** | **1.37** |
+
+At equal parameters, data and steps, the fast-weight arm reaches **~1 nat
+lower loss**. The GPU port also reproduces the NumPy recall result exactly:
+recall@8 = 1.00, N=16 = 0.96, N=32 = 0.83 after 1,500 steps at `d=256`
+(263,170 params, 256 KB state).
+
+**Caveats, stated plainly.** This is a 300-step signal, not a converged
+comparison. Both arms are undertrained. The linear arm's Python scan is ~35×
+slower wall-clock — an implementation artifact, not a FLOP difference (the
+math is O(T·d²) vs O(T²·d)). And both arms degrade by ~0.05 nats at 2×
+context, so this shows **quality at equal parameters**, not better length
+generalisation on real text. The confirming run is 2,000+ steps.
+
 ## What is verified, and what is not
 
-**Verified here (NumPy, CPU, reproducible):**
+**Verified on a Colab T4 (fp16, executed):**
+
+* `palimpsest_torch.py`: recall@8 **1.00**, N=16 **0.96**, N=32 **0.83**
+  (1,500 steps, `d=256`, 263K params, 256 KB state)
+* `t4_experiment.py`: first real-text run — Palimpsest **1.31** vs dense
+  **2.27** val loss at ~7.5M params (300 steps, preliminary)
+
+**Verified locally (NumPy, CPU, reproducible):**
 
 * writer gradients (3e-6), transformer gradients (1e-7), recurrent gradients (8e-8)
 * S0 recall: 8× length generalisation on a 16 KB state
@@ -94,11 +123,11 @@ The recurrent backward pass is finite-difference checked to **8e-8**.
 * chain following: 11-hop extrapolation from 4-hop training; 1-hop training composes
 * V=16 scaling: the same mechanism holds on a 16-node graph (0.98 at L10)
 
-**Not verified here (written for Colab T4, syntax-checked only):**
+**Still pending:**
 
-* `palimpsest_torch.py`, `t4_experiment.py` — the real-data head-to-head
-  (dense vs Palimpsest at equal params, fp16 + GradScaler). Run `--smoke`
-  first. No torch/GPU in the dev environment.
+* a converged real-text head-to-head (2,000+ steps) — the current 300-step gap
+  is promising but not yet a paper claim
+* a chunked kernel for the linear arm (the Python scan is correct but slow)
 
 ## The one experiment that decides it
 

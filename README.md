@@ -161,31 +161,40 @@ stream (long-document QA, streaming comprehension, in-context recall). It
 loses on **static parametric recall** (trivia with no document): you cannot
 write what you were never given. That boundary is the falsifiable core.
 
-## Next: S1 on the T4
+## S1 on the T4: first real-text result
+
+`t4_experiment.py`, 300 steps, `T=256`, ~7.5M params per arm, byte-level
+TinyStories (20M chars), fp16 on a T4:
+
+| arm | params | train loss | val T=256 | val T=512 |
+|---|---|---|---|---|
+| dense softmax | 7,485,696 | 2.28 | 2.27 | 2.33 |
+| Palimpsest linear | 7,504,176 | 1.36 | **1.31** | **1.37** |
+
+At equal parameters and steps, the fast-weight arm is **~1 nat better**.
+This is **preliminary**: 300 steps, one seed, both arms undertrained. The
+confirming run is 2,000+ steps.
+
+The GPU port also reproduces the NumPy recall curve exactly
+(`palimpsest_torch.py`, 1,500 steps, `d=256`): recall@8 **1.00**, N=16
+**0.96**, N=32 **0.83**.
 
 ```bash
-# sanity first (20 steps, tiny)
-python t4_experiment.py --smoke --fp16
-
-# real head-to-head: same params, same data, same compute
-python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048
+python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
+python t4_experiment.py --fp16 --steps 2000 --T 256    # confirming (~45 min)
+python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # full
 ```
 
-`t4_experiment.py` trains a **dense softmax** model and a **Palimpsest linear-
-attention** model with the *same* parameter count to within **0.2%** (the
-attention layer is 4·d² either way; the linear arm carries two small gate
-projections), on the same TinyStories tokens, and evaluates validation loss
-at 1×, 2× and 4× the training context. The question: does the fast-weight
-substrate hold up on real text, or was the synthetic win just the task?
+Remaining work:
 
-1. Port `palimpsest.py` to PyTorch (fp16 + `GradScaler`; Triton/SM75 works).
+1. ~~Port `palimpsest.py` to PyTorch~~ **done** — fp16 on the T4, recall 1.00.
 2. Swap the Hebbian write for the **chunked delta rule** (error-correcting,
    higher capacity per byte).
 3. ~~Add latent recurrence~~ **done** — `chain.py` shows depth bought with
    loops, not params.
-4. Head-to-head: 10M Palimpsest vs 10M dense vs 50M dense on long-document QA,
-   accuracy vs context length. **Prediction: the 10M/50M gap shrinks as
-   context grows.**
+4. Converged head-to-head: 10M Palimpsest vs 10M dense vs 50M dense on
+   long-document QA, accuracy vs context length. **Prediction: the 10M/50M gap
+   shrinks as context grows.**
 
 If that curve bends, it's a new scaling law: *capability ~ f(data streamed),
 not just params.* If it doesn't, the idea is dead and you know in a day.
