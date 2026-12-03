@@ -1,5 +1,7 @@
 # IMPOSSIBLE / Palimpsest
 
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
+
 **Thesis:** a model stores no knowledge — it stores a *method for writing
 knowledge into itself*, and the knowledge lives in fast weights that only
 exist while it is reading.
