@@ -27,8 +27,24 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+# torch >= 2.0 moved AMP under torch.amp; keep a fallback for older builds.
+_NEW_AMP = hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler")
+
+
+def make_scaler(enabled):
+    if _NEW_AMP:
+        return torch.amp.GradScaler("cuda", enabled=enabled)
+    return torch.cuda.amp.GradScaler(enabled=enabled)
+
+
+def autocast_ctx(enabled):
+    if _NEW_AMP:
+        return torch.autocast(device_type="cuda", enabled=enabled)
+    return torch.cuda.amp.autocast(enabled=enabled)
+
+
 # ---------------------------------------------------------------------------
-# attention layers (equal parameter count: 4*d^2)
+# attention layers (equal parameter count: 4*d^2, within ~0.2%)
 # ---------------------------------------------------------------------------
 class SoftmaxAttn(nn.Module):
     def __init__(self, d, h):
@@ -172,13 +188,13 @@ def train_arm(kind, data, args, device, delta=False):
     print(f"\n[{kind}] params={n:,}")
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.steps)
-    scaler = torch.cuda.amp.GradScaler(enabled=args.fp16 and device == "cuda")
+    scaler = make_scaler(args.fp16 and device == "cuda")
     gen = torch.Generator().manual_seed(0)
 
     t0 = time.time()
     for step in range(args.steps):
         x, y = get_batch(data, args.T, args.batch, gen, device)
-        with torch.cuda.amp.autocast(enabled=args.fp16 and device == "cuda"):
+        with autocast_ctx(args.fp16 and device == "cuda"):
             loss = F.cross_entropy(model(x).reshape(-1, 256), y.reshape(-1))
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()

@@ -172,8 +172,9 @@ python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048
 ```
 
 `t4_experiment.py` trains a **dense softmax** model and a **Palimpsest linear-
-attention** model with the *same* parameter count (the attention layer is
-4·d² either way), on the same TinyStories tokens, and evaluates validation loss
+attention** model with the *same* parameter count to within **0.2%** (the
+attention layer is 4·d² either way; the linear arm carries two small gate
+projections), on the same TinyStories tokens, and evaluates validation loss
 at 1×, 2× and 4× the training context. The question: does the fast-weight
 substrate hold up on real text, or was the synthetic win just the task?
 

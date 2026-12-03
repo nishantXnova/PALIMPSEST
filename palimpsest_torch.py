@@ -27,6 +27,22 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
+# torch >= 2.0 moved AMP under torch.amp; keep a fallback for older builds.
+_NEW_AMP = hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler")
+
+
+def make_scaler(enabled):
+    if _NEW_AMP:
+        return torch.amp.GradScaler("cuda", enabled=enabled)
+    return torch.cuda.amp.GradScaler(enabled=enabled)
+
+
+def autocast_ctx(enabled):
+    if _NEW_AMP:
+        return torch.autocast(device_type="cuda", enabled=enabled)
+    return torch.cuda.amp.autocast(enabled=enabled)
+
+
 class PWConfig:
     def __init__(self, vocab, d, dk, dv, seq_len, delta=False):
         self.vocab, self.d, self.dk, self.dv = vocab, d, dk, dv
@@ -138,13 +154,13 @@ def main():
     print(f"params={n:,}  state={cfg.dk*cfg.dv*4/1024:.0f}KB")
 
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr)
-    scaler = torch.cuda.amp.GradScaler(enabled=args.fp16 and device == "cuda")
+    scaler = make_scaler(args.fp16 and device == "cuda")
     gen = torch.Generator(device=device).manual_seed(0)
 
     t0 = time.time()
     for step in range(args.steps):
         x, y = make_recall_batch(gen, args.batch, args.N, args.K, device)
-        with torch.cuda.amp.autocast(enabled=args.fp16 and device == "cuda"):
+        with autocast_ctx(args.fp16 and device == "cuda"):
             logits = model(x)
             loss = F.cross_entropy(logits[:, -1], y[:, -1])
         opt.zero_grad(set_to_none=True)
