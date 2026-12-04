@@ -1,10 +1,12 @@
 """A tiny, dependency-free (NumPy) decoder-only transformer with manual backprop.
 
-Why hand-roll it: the harness has to run on this machine (no torch, no GPU)
-and the equal-compute contract is scale-invariant, so the reference engine can
-be small while the protocol stays honest.  Every architectural "arm" the
-project might try (product-key memory, test-time adaptation, weight sharing)
-plugs in here behind the same forward/backward signature.
+Why hand-roll it: the reference engine stays dependency-free (NumPy only), so
+the equal-compute contract can be checked without a GPU, and the exact
+oracle for the GPU ports is independent code. The protocol is scale-invariant,
+so the reference engine can be small while the protocol stays honest.  Every
+architectural "arm" the project might try (product-key memory, test-time
+adaptation, weight sharing) plugs in here behind the same forward/backward
+signature.
 
 Design choices: pre-LN, bias-free attention, GELU MLP, weight-tied
 unembedding, causal mask.  float32 by default; set model.DT = np.float64 for

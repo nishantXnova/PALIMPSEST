@@ -3,28 +3,36 @@
 Both models are the SAME transformer except for the attention layer, which has
 the same parameter count (4*d^2).  So any difference is the substrate, not size.
 
-  dense      : causal softmax attention, learned positions
-  palimpsest : gated linear attention with a prev-key write (the fast-weight
-               state), learned positions -- same blocks, same MLP, same params
+  softmax    : causal softmax attention, learned positions
+  rope       : causal softmax attention with rotary positions
+  hebbian    : gated linear attention with a Hebbian fast-weight write
+  delta      : fast-weight delta-rule update
+  gated-delta: delta-rule update with learned per-token decay
 
 Task: byte-level language modelling on TinyStories (falls back to a local file
-or synthetic text).  Train at short context, evaluate at longer context, and
-report validation loss + a long-context recall probe.
+or synthetic text).  Train at short context, evaluate at longer context.
 
-NOTE: not executed in the dev environment (no torch/GPU); syntax-checked only.
-Run `python t4_experiment.py --smoke` on the T4 first.  The per-token Python
-scan is correct but slow -- replace with a chunked kernel (fla/Triton, SM75)
-for a real run.
+The linear arm now uses the exact chunked kernel (`chunked_linear_attn.py`),
+verified against the per-token scan in `test_chunked.py` (errors ~1e-7,
+gradients ~1e-7) and 8-11x faster on CPU.  `--scan` keeps the old reference
+path for debugging; the delta-rule variant still uses the scan.
+
+Usage:
+  python t4_experiment.py --smoke
+  python t4_experiment.py --fp16 --steps 2000 --T 256 --seeds 0,1,2
+  python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048 --no-pos
 """
 
 import argparse
-import math
+import json
 import os
 import time
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
+
+from chunked_linear_attn import ChunkedLinearAttn
 
 
 # torch >= 2.0 moved AMP under torch.amp; keep a fallback for older builds.
@@ -43,13 +51,35 @@ def autocast_ctx(enabled):
     return torch.cuda.amp.autocast(enabled=enabled)
 
 
+def peak_mb(device):
+    if device == "cuda":
+        return torch.cuda.max_memory_allocated() / 1e6
+    return 0.0
+
+
+def apply_rope(q, k, base=10000.0):
+    """Rotary position embedding. q, k: (B,H,T,Dh) with Dh even."""
+    T, Dh = q.shape[-2:]
+    inv = 1.0 / (base ** (torch.arange(0, Dh, 2, device=q.device).float() / Dh))
+    ang = torch.outer(torch.arange(T, device=q.device).float(), inv)
+    cos = torch.repeat_interleave(ang.cos(), 2, dim=-1)[None, None]
+    sin = torch.repeat_interleave(ang.sin(), 2, dim=-1)[None, None]
+    cos, sin = cos.to(q.dtype), sin.to(q.dtype)
+
+    def rotate_half(x):
+        x1, x2 = x[..., 0::2], x[..., 1::2]
+        return torch.stack((-x2, x1), dim=-1).flatten(-2)
+
+    return q * cos + rotate_half(q) * sin, k * cos + rotate_half(k) * sin
+
+
 # ---------------------------------------------------------------------------
 # attention layers (equal parameter count: 4*d^2, within ~0.2%)
 # ---------------------------------------------------------------------------
 class SoftmaxAttn(nn.Module):
-    def __init__(self, d, h):
+    def __init__(self, d, h, rope=False):
         super().__init__()
-        self.h, self.dh = h, d // h
+        self.h, self.dh, self.rope = h, d // h, rope
         self.qkv = nn.Linear(d, 3 * d, bias=False)
         self.o = nn.Linear(d, d, bias=False)
 
@@ -59,16 +89,19 @@ class SoftmaxAttn(nn.Module):
         q = q.view(B, T, self.h, self.dh).transpose(1, 2)
         k = k.view(B, T, self.h, self.dh).transpose(1, 2)
         v = v.view(B, T, self.h, self.dh).transpose(1, 2)
+        if self.rope:
+            q, k = apply_rope(q, k)
         y = F.scaled_dot_product_attention(q, k, v, is_causal=True)
         return self.o(y.transpose(1, 2).reshape(B, T, d))
 
 
 class LinearAttn(nn.Module):
-    """Palimpsest: fixed-size fast-weight state written at runtime."""
+    """Reference per-token scan.  Same parameters as `ChunkedLinearAttn`."""
 
-    def __init__(self, d, h, delta=False):
+    def __init__(self, d, h, delta=False, rule=None):
         super().__init__()
         self.h, self.dh, self.delta = h, d // h, delta
+        self.rule = rule or ("legacy-delta" if delta else "hebbian")
         self.wk = nn.Linear(d, d, bias=False)
         self.wv = nn.Linear(d, d, bias=False)
         self.wq = nn.Linear(d, d, bias=False)
@@ -81,6 +114,8 @@ class LinearAttn(nn.Module):
         B, T, d = x.shape
         H, dh = self.h, self.dh
         k = self.wk(x).view(B, T, H, dh).transpose(1, 2)
+        if self.rule in ("delta", "gated-delta"):
+            k = F.normalize(k, dim=-1)
         v = self.wv(x).view(B, T, H, dh).transpose(1, 2)
         q = self.wq(x).view(B, T, H, dh).transpose(1, 2)
         g = torch.sigmoid(self.wg(x)).transpose(1, 2)      # B,H,T
@@ -91,12 +126,20 @@ class LinearAttn(nn.Module):
         outs = []
         for t in range(T):
             vt = v[:, :, t]
-            if self.delta:
+            if self.rule in ("delta", "legacy-delta"):
                 err = vt - torch.einsum("bhij,bhj->bhi", S, prev)
                 write = err.unsqueeze(-1) * prev.unsqueeze(-2)
+                if self.rule == "delta":
+                    S = S + w[:, :, t, None, None] * write
+                else:
+                    S = g[:, :, t, None, None] * S + w[:, :, t, None, None] * write
+            elif self.rule == "gated-delta":
+                decayed = g[:, :, t, None, None] * S
+                err = vt - torch.einsum("bhij,bhj->bhi", decayed, prev)
+                S = decayed + w[:, :, t, None, None] * err.unsqueeze(-1) * prev.unsqueeze(-2)
             else:
                 write = vt.unsqueeze(-1) * prev.unsqueeze(-2)
-            S = g[:, :, t, None, None] * S + w[:, :, t, None, None] * write
+                S = g[:, :, t, None, None] * S + w[:, :, t, None, None] * write
             outs.append(torch.einsum("bhij,bhj->bhi", S, q[:, :, t]))
             prev = k[:, :, t]
         r = torch.stack(outs, dim=2).transpose(1, 2).reshape(B, T, d)
@@ -104,33 +147,79 @@ class LinearAttn(nn.Module):
 
 
 class Block(nn.Module):
-    def __init__(self, d, h, dff, kind, delta=False):
+    def __init__(self, d, h, dff, kind, delta=False, chunk=64, scan=False,
+                 rope=False, rule="hebbian"):
         super().__init__()
         self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
-        self.attn = SoftmaxAttn(d, h) if kind == "softmax" else LinearAttn(d, h, delta)
+        if kind == "softmax":
+            self.attn = SoftmaxAttn(d, h, rope=rope)
+        elif scan:
+            self.attn = LinearAttn(d, h, delta, rule)
+        else:
+            self.attn = ChunkedLinearAttn(d, h, delta, chunk=chunk, rule=rule)
         self.mlp = nn.Sequential(nn.Linear(d, dff), nn.GELU(), nn.Linear(dff, d))
 
     def forward(self, x):
         x = x + self.attn(self.ln1(x))
         return x + self.mlp(self.ln2(x))
 
+    def forward_stream(self, x, state=None):
+        a, state = self.attn.forward_stream(self.ln1(x), state)
+        x = x + a
+        return x + self.mlp(self.ln2(x)), state
+
 
 class LM(nn.Module):
-    def __init__(self, vocab, d, h, n_layer, dff, kind, delta=False, max_T=4096):
+    def __init__(self, vocab, d, h, n_layer, dff, kind, delta=False,
+                 max_T=4096, chunk=64, scan=False, use_pos=True, rope=False,
+                 rule="hebbian"):
         super().__init__()
+        self.vocab, self.chunk, self.use_pos = vocab, chunk, use_pos
         self.E = nn.Embedding(vocab, d)
-        self.pos = nn.Embedding(max_T, d)
+        self.pos = nn.Embedding(max_T, d) if use_pos else None
         self.blocks = nn.ModuleList(
-            [Block(d, h, dff, kind, delta) for _ in range(n_layer)])
+            [Block(d, h, dff, kind, delta, chunk, scan, rope, rule)
+             for _ in range(n_layer)])
         self.lnf = nn.LayerNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
 
     def forward(self, x):
         B, T = x.shape
-        h = self.E(x) + self.pos(torch.arange(T, device=x.device))[None]
+        h = self.E(x)
+        if self.use_pos:
+            h = h + self.pos(torch.arange(T, device=x.device))[None]
         for b in self.blocks:
             h = b(h)
         return self.head(self.lnf(h))
+
+    def forward_stream(self, x, states=None, last_only=False, pos_offset=0,
+                       return_logits=True):
+        """Constant-memory forward for the linear arm.
+
+        Feeds `x` through all layers in chunks, carrying one (S, prev) state
+        per block.  Only the last chunk is kept when `last_only=True`, so peak
+        memory does not grow with the number of tokens streamed.  With
+        `return_logits=False` the head is skipped entirely: useful for
+        streaming a long document whose outputs are discarded.
+        """
+        B, T = x.shape
+        if states is None:
+            states = [None] * len(self.blocks)
+        outs = []
+        for start in range(0, T, self.chunk):
+            end = min(start + self.chunk, T)
+            h = self.E(x[:, start:end])
+            if self.use_pos:
+                h = h + self.pos(
+                    torch.arange(start, end, device=x.device) + pos_offset)[None]
+            for i, b in enumerate(self.blocks):
+                h, states[i] = b.forward_stream(h, states[i])
+            if not last_only or end == T:
+                outs.append(h)
+        if not return_logits:
+            return None, states
+        h = outs[0] if len(outs) == 1 else torch.cat(outs, dim=1)
+        return self.head(self.lnf(h)), states
 
 
 # ---------------------------------------------------------------------------
@@ -168,30 +257,40 @@ def get_batch(data, T, B, gen, device):
 
 
 @torch.no_grad()
-def evaluate(model, data, T, B, device, iters=20):
+def evaluate(model, data, T, B, device, vocab, iters=20):
     model.eval()
     gen = torch.Generator().manual_seed(1234)
     total = 0.0
     for _ in range(iters):
         x, y = get_batch(data, T, B, gen, device)
-        total += F.cross_entropy(model(x).reshape(-1, 256), y.reshape(-1)).item()
+        total += F.cross_entropy(
+            model(x).reshape(-1, vocab), y.reshape(-1)).item()
     model.train()
     return total / iters
 
 
 # ---------------------------------------------------------------------------
-def train_arm(kind, data, args, device, delta=False):
-    torch.manual_seed(0)
+def train_arm(kind, data, args, device, delta=False, seed=0, arm_name=None,
+              rule="hebbian", rope=False, val_data=None):
+    name = arm_name or ("softmax" if kind == "softmax" else rule)
+    torch.manual_seed(seed)
     model = LM(256, args.d, args.h, args.layers, args.dff, kind,
-               delta=delta, max_T=args.max_T).to(device)
+               delta=delta, max_T=args.max_T, chunk=args.chunk,
+               scan=args.scan, use_pos=not args.no_pos and not rope,
+               rope=rope, rule=rule).to(device)
     n = sum(p.numel() for p in model.parameters())
-    print(f"\n[{kind}] params={n:,}")
+    print(f"\n[{name}] seed={seed} params={n:,}")
+
     opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, args.steps)
     scaler = make_scaler(args.fp16 and device == "cuda")
-    gen = torch.Generator().manual_seed(0)
+    gen = torch.Generator().manual_seed(seed)
+
+    if device == "cuda":
+        torch.cuda.reset_peak_memory_stats()
 
     t0 = time.time()
+    tokens = 0
     for step in range(args.steps):
         x, y = get_batch(data, args.T, args.batch, gen, device)
         with autocast_ctx(args.fp16 and device == "cuda"):
@@ -203,15 +302,101 @@ def train_arm(kind, data, args, device, delta=False):
         scaler.step(opt)
         scaler.update()
         sched.step()
+        tokens += args.batch * args.T
         if step % 200 == 0 or step == args.steps - 1:
             print(f"  step {step:6d}  loss {loss.item():.3f}  {time.time()-t0:.0f}s")
 
+    wall = time.time() - t0
+    train_peak = peak_mb(device)
+
+    if args.eval_T:
+        eval_ts = [int(v) for v in args.eval_T.split(",")]
+    else:
+        eval_ts = [args.T, 2 * args.T, 4 * args.T]
+        if not args.no_pos:
+            eval_ts = [t for t in eval_ts if t <= args.max_T]
+    eval_ts = sorted(set(eval_ts))
+
     print("  length generalisation (train T=%d):" % args.T)
-    for T in (args.T, 2 * args.T, 4 * args.T):
-        if T > args.max_T:
-            break
-        print(f"    T={T:5d}  val_loss {evaluate(model, data, T, args.batch//2, device):.3f}")
-    return model
+    val = {}
+    eval_peak = {}
+    for T in eval_ts:
+        if device == "cuda":
+            torch.cuda.reset_peak_memory_stats()
+        try:
+            v = evaluate(model, val_data if val_data is not None else data,
+                         T, max(1, args.batch // 2), device, 256)
+            val[str(T)] = v
+            eval_peak[str(T)] = peak_mb(device)
+            print(f"    T={T:5d}  val_loss {v:.3f}")
+        except RuntimeError as e:
+            if "out of memory" in str(e).lower():
+                val[str(T)] = None
+                eval_peak[str(T)] = peak_mb(device)
+                print(f"    T={T:5d}  OOM")
+                if device == "cuda":
+                    torch.cuda.empty_cache()
+            else:
+                raise
+
+    result = {
+        "arm": name,
+        "kind": kind,
+        "rule": rule,
+        "rope": rope,
+        "seed": seed,
+        "params": n,
+        "steps": args.steps,
+        "T_train": args.T,
+        "batch": args.batch,
+        "chunk": args.chunk,
+        "scan": args.scan,
+        "use_pos": model.use_pos,
+        "val_tokens": len(val_data) if val_data is not None else len(data),
+        "tokens": tokens,
+        "wall_s": wall,
+        "tokens_per_s": tokens / max(1e-9, wall),
+        "train_loss": loss.item(),
+        "train_peak_mb": train_peak,
+        "val": val,
+        "eval_peak_mb": eval_peak,
+    }
+    print(f"  {tokens/max(1e-9, wall):,.0f} tok/s  "
+          f"peak {train_peak:.0f} MB  {wall:.0f}s")
+    return result
+
+
+def summarize(results):
+    by_arm = {}
+    for r in results:
+        by_arm.setdefault(r["arm"], []).append(r)
+    summary = {}
+    for arm, rs in by_arm.items():
+        entry = {"params": rs[0]["params"], "seeds": len(rs)}
+        for key in ("train_loss", "wall_s", "tokens_per_s", "train_peak_mb"):
+            vals = [r[key] for r in rs]
+            entry[key] = {"mean": sum(vals) / len(vals),
+                          "std": (sum((v - sum(vals) / len(vals)) ** 2
+                                      for v in vals) / len(vals)) ** 0.5}
+        entry["val"] = {}
+        for t in rs[0]["val"]:
+            vals = [r["val"][t] for r in rs if r["val"].get(t) is not None]
+            if vals:
+                m = sum(vals) / len(vals)
+                s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5
+                entry["val"][t] = {"mean": m, "std": s, "n": len(vals)}
+        summary[arm] = entry
+    return summary
+
+
+def print_summary(summary):
+    print("\n=== summary (mean over seeds) ===")
+    for arm, e in summary.items():
+        stages = "  ".join(
+            f"T={t}: {v['mean']:.3f}" for t, v in sorted(
+                e["val"].items(), key=lambda kv: int(kv[0])))
+        print(f"{arm:18} params={e['params']:>10,}  "
+              f"train={e['train_loss']['mean']:.3f}  {stages}")
 
 
 def main():
@@ -227,7 +412,22 @@ def main():
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--fp16", action="store_true")
     ap.add_argument("--chars", type=int, default=20_000_000)
-    ap.add_argument("--arms", default="softmax,palimpsest")
+    ap.add_argument("--val-fraction", type=float, default=0.1,
+                    help="fraction of the text stream held out for validation")
+    ap.add_argument("--arms", default="softmax,rope,hebbian,delta,gated-delta")
+    ap.add_argument("--chunk", type=int, default=64,
+                    help="chunk size for the exact parallel kernel")
+    ap.add_argument("--scan", action="store_true",
+                    help="use the per-token reference scan instead of the kernel")
+    ap.add_argument("--no-pos", action="store_true",
+                    help="drop positional embeddings (allows length extrapolation)")
+    ap.add_argument("--eval-T", default="",
+                    help="comma-separated eval lengths, e.g. 256,512,1024,2048")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--seeds", default="",
+                    help="comma-separated seeds, overrides --seed")
+    ap.add_argument("--out", default="",
+                    help="write JSON results to this path")
     ap.add_argument("--smoke", action="store_true")
     args = ap.parse_args()
 
@@ -235,18 +435,57 @@ def main():
         args.steps, args.T, args.max_T = 20, 128, 256
         args.d, args.h, args.layers, args.chars = 64, 4, 2, 200_000
 
+    seeds = ([int(s) for s in args.seeds.split(",") if s]
+             if args.seeds else [args.seed])
+
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"device={device}  fp16={args.fp16}")
+    print(f"device={device}  fp16={args.fp16}  chunk={args.chunk}  "
+          f"scan={args.scan}  pos={not args.no_pos}  seeds={seeds}")
     if device == "cuda":
         p = torch.cuda.get_device_properties(0)
         print(f"gpu={torch.cuda.get_device_name(0)}  {p.total_memory/1e9:.1f}GB")
 
     data = encode(get_text(args.chars))
-    print(f"tokens={len(data):,}")
+    val_start = int(len(data) * (1.0 - args.val_fraction))
+    if not 0.0 < args.val_fraction < 1.0 or val_start <= args.T or len(data) - val_start <= 4 * args.T:
+        raise ValueError("text split is too small for training or 4x-context validation")
+    train_data, val_data = data[:val_start], data[val_start:]
+    print(f"train_tokens={len(train_data):,}  val_tokens={len(val_data):,}")
 
-    for arm in args.arms.split(","):
-        kind = "softmax" if arm == "softmax" else "linear"
-        train_arm(kind, data, args, device, delta=(arm == "palimpsest-delta"))
+    results = []
+    supported_arms = {
+        "softmax", "rope", "hebbian", "delta", "gated-delta",
+        "palimpsest", "palimpsest-delta",
+    }
+    arms = [arm.strip() for arm in args.arms.split(",") if arm.strip()]
+    invalid_arms = sorted(set(arms) - supported_arms)
+    if not arms or invalid_arms:
+        raise ValueError(f"unknown or empty --arms list: {invalid_arms or args.arms!r}")
+    for seed in seeds:
+        for arm in arms:
+            kind = "softmax" if arm in ("softmax", "rope") else "linear"
+            rule = {
+                "palimpsest": "hebbian",
+                "palimpsest-delta": "legacy-delta",
+                "hebbian": "hebbian",
+                "delta": "delta",
+                "gated-delta": "gated-delta",
+            }.get(arm, "hebbian")
+            results.append(train_arm(
+                kind, train_data, args, device,
+                delta=(arm == "palimpsest-delta"),
+                seed=seed, arm_name=arm, rule=rule, rope=(arm == "rope"),
+                val_data=val_data))
+
+    summary = summarize(results)
+    print_summary(summary)
+
+    if args.out:
+        os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump({"config": vars(args), "results": results,
+                       "summary": summary}, f, indent=2)
+        print(f"\nwrote {args.out}")
 
 
 if __name__ == "__main__":

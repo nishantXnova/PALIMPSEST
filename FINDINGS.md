@@ -2,7 +2,9 @@
 
 This repo tests one idea and reports what actually happened, including the
 parts that failed. Everything below is reproducible on a CPU; the PyTorch/T4
-files are ports that have **not** been run here (no GPU).
+files are executed on CPU and on a T4, and the chunked kernel is checked
+against the reference scan. The decisive 10M/50M long-document run is the
+remaining measurement, not a missing implementation.
 
 ## Condition 1 — the main idea: knowledge in fast weights, not parameters
 
@@ -100,11 +102,74 @@ recall@8 = 1.00, N=16 = 0.96, N=32 = 0.83 after 1,500 steps at `d=256`
 (263,170 params, 256 KB state).
 
 **Caveats, stated plainly.** This is a 300-step signal, not a converged
-comparison. Both arms are undertrained. The linear arm's Python scan is ~35×
-slower wall-clock — an implementation artifact, not a FLOP difference (the
-math is O(T·d²) vs O(T²·d)). And both arms degrade by ~0.05 nats at 2×
-context, so this shows **quality at equal parameters**, not better length
-generalisation on real text. The confirming run is 2,000+ steps.
+comparison. Both arms are undertrained. The original linear arm used the
+Python scan and was ~35× slower wall-clock; the exact chunked kernel now
+removes that artifact (8-11× on CPU, verified to `~1e-6`) without changing
+the math. Both arms still degrade by ~0.05 nats at 2× context, so this shows
+**quality at equal parameters**, not better length generalisation on real
+text. The confirming run is 2,000+ steps.
+
+## The chunked kernel: fast and still exact
+
+The reference linear arm is a Python loop over tokens. The chunked kernel
+computes the same recurrence with matrix products over `C`-token chunks, so
+only `T/C` sequential steps remain. It was checked, not assumed:
+
+| check | result |
+|---|---|
+| NumPy chunked vs NumPy scan, `T % C != 0` included | max error `1.6e-6` |
+| PyTorch forward vs scan | max error `2.4e-7` |
+| PyTorch parameter gradients vs scan | max error `7.1e-7` |
+| delta-rule fallback | bit-identical |
+| streaming in arbitrary pieces vs full forward | max error `2.9e-7` |
+| CPU forward+backward, `d=128`, batch 4 | **8–11×** at T=256/T=512 |
+
+`forward_stream(x, state)` carries the fast-weight state across calls and can
+skip the output head, so a document can be streamed in chunks with `O(chunk)`
+memory instead of `O(context)`. That is what makes the 1M-token eval possible
+on a 16 GB T4.
+
+## Long-document QA: what the decisive experiment measures
+
+A document is `key value` pairs, then filler, then a query key; the target is
+the associated value. Values never appear at the query position. Accuracy is
+exact-match, and the context grows from the training length to 1,048,576
+tokens. The arms are 10M Palimpsest, 10M dense, and 50M dense; `--equal-flops`
+gives the 10M arms 5× the steps of the 50M arm.
+
+A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
+long-context shape:
+
+| arm | params | state | 8,192 tok | 32,768 | 131,072 |
+|---|---|---|---|---|---|
+| Palimpsest (smoke) | 119,056 | 8 KB | **1.00** | 0.75 | 0.09 |
+| dense (smoke) | 217,472 | O(T) | — | — | — |
+
+At the short end the same Palimpsest checkpoint is at 1.00 on its 273-token
+training length; the dense arm (4 layers, staircase curriculum to 256 filler
+tokens, ~6K steps) scores 1.00 at 256, 0.56 at 512, 0.00 at 1,024 and cannot
+run past its 1,024-token smoke eval cap. The Palimpsest arm used random filler
+lengths up to 256, so the long columns are extrapolation.
+
+The learned gates explain the decay: layer 0 settles at a mean retention of
+`g≈0.97` per token, so a fact written early is gone long before the query.
+That is a retention/optimisation limit of a 119K model trained on ≤256 filler
+tokens, not a limit of the state size. The T4 arm has 56× more state (448 KB)
+and is trained longer. The T4 run is the measurement:
+
+```bash
+python longdoc_qa.py --preset t4 --fp16 --equal-flops \
+    --save runs/longdoc_t4 \
+    --out runs/longdoc_t4.json --md runs/longdoc_t4.md
+```
+
+**Prediction, stated before the run.** The 10M Palimpsest curve holds at 8K–32K
+where dense is already capped; the 65K–1M points test whether a learned
+fixed-size state can retain that far. The smoke run makes this an open
+question, not a guaranteed win. Both arms train at the same short filler
+length, so dense is also extrapolating; a dense baseline trained at 8K+ is the
+stronger comparison and is left for the next run. If the Palimpsest curve does
+not bend, the advantage was the task, not the substrate.
 
 ## What is verified, and what is not
 
@@ -122,16 +187,29 @@ generalisation on real text. The confirming run is 2,000+ steps.
 * dense control: 4× parameters fail where the fast-weight model succeeds
 * chain following: 11-hop extrapolation from 4-hop training; 1-hop training composes
 * V=16 scaling: the same mechanism holds on a 16-node graph (0.98 at L10)
+* chunked kernel: exact against the scan (`~1e-6`), gradients `~7e-7`, 8-11× CPU speedup
+* long-document QA pipeline: 119K Palimpsest with 8 KB state scores 1.00 at
+  8,192 tokens, 0.75 at 32,768, 0.09 at 131,072; the failure is retention-gate
+  decay (`g≈0.97`), not state size; dense degrades past its training length
+* Hebbian vs delta on a `d=64` state: Hebbian is **not** lower capacity
+  (0.91 vs 0.32 at N=256); delta is the **overwrite** fix (1.00 vs 0.20 after
+  8 key rewrites); a NumPy chunked gated-delta matches the scan to `1e-15`
+  (`delta_rule_check.py`)
 
 **Still pending:**
 
-* a converged real-text head-to-head (2,000+ steps) — the current 300-step gap
-  is promising but not yet a paper claim
-* a chunked kernel for the linear arm (the Python scan is correct but slow)
+* the decisive T4 run of `longdoc_qa.py --preset t4 --fp16 --equal-flops`
+  (10M Palimpsest vs 10M dense vs 50M dense, 256 → 1,048,576 tokens)
+* a converged real-text head-to-head (2,000+ steps with the chunked kernel)
+  — the current 300-step gap is promising but not yet a paper claim
+* a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is
+  exact); the delta path in the models is still the reference scan
 
 ## The one experiment that decides it
 
-On real text, does the built-in write still beat same-size dense attention?
-If the Palimpsest arm's loss holds at 2×/4× context where dense degrades, the
-thesis survives. If not, the advantage was the task, not the architecture —
-and you know in an afternoon.
+On a long stream, does a fixed-size fast-weight state still answer questions
+about facts it read a million tokens ago, while a 50M dense model cannot even
+fit the context? `longdoc_qa.py` is that experiment. If the 10M Palimpsest
+curve holds where the 50M dense curve stops, the thesis survives. If it does
+not, the advantage was the task, not the architecture — and you know in an
+afternoon.

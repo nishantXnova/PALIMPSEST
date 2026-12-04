@@ -25,8 +25,13 @@ context, no retrieval.
 | `chain.py` | **reasoning**: recurrent fast weights, depth = inference loops |
 | `gradcheck_chain.py` | finite-difference check of the recurrent model |
 | `robust_chain.py` | seeds + extrapolation-to-depth-15 + V=16 scale-up |
-| `palimpsest_torch.py` | PyTorch/fp16 port for the T4 (untested here — no torch) |
+| `palimpsest_torch.py` | PyTorch/fp16 port for the T4 (verified on CPU and T4) |
 | `t4_experiment.py` | **real-data head-to-head**: dense vs Palimpsest at equal params |
+| `chunked_linear_attn.py` | **exact chunked kernel** + streaming state for unbounded context |
+| `test_chunked.py` | kernel oracle/gradient/speed tests (`ALL TESTS PASSED`) |
+| `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
+| `longdoc_qa.py` | **10M-vs-50M long-document QA** harness (accuracy vs context, peak memory) |
+| `eval_longdoc.py` | re-evaluate a saved checkpoint at any lengths, no retraining |
 
 ## Run it
 
@@ -39,6 +44,10 @@ python chain.py                 # depth = loops (CPU, ~2 min)
 python robust_chain.py v8       # 3 seeds, extrapolate to depth 15
 python bench.py --plan          # 10M / 50M equal-compute budgets
 python bench.py --scale smoke   # scaled-down equal-compute run
+python test_chunked.py          # chunked kernel == scan; 8-11x faster
+python delta_rule_check.py      # chunked delta == scan; capacity vs overwrite
+python longdoc_qa.py --preset smoke   # long-document QA pipeline (CPU)
+python eval_longdoc.py runs/smoke_pal_palimpsest10_s0.pt --lens 256,8192,131072
 ```
 
 ## S0 result (real numbers, this machine)
@@ -181,20 +190,119 @@ The GPU port also reproduces the NumPy recall curve exactly
 
 ```bash
 python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
-python t4_experiment.py --fp16 --steps 2000 --T 256    # confirming (~45 min)
+python t4_experiment.py --fp16 --steps 2000 --T 256    # confirming (~10 min with the kernel)
 python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # full
 ```
+
+## The kernel: exact, and 8-11x faster
+
+The reference linear arm writes one token at a time in Python. The chunked
+kernel (`chunked_linear_attn.py`) computes the same recurrence in chunks of
+`C` tokens:
+
+```
+G_t     = prod g
+y_t     = G_t (S0 q_t) + sum_{j<=t} (G_t/G_j) w_j (q_t . k_{j-1}) v_j
+S_end   = G_last S0 + sum_j (G_last/G_j) w_j v_j outer k_{j-1}
+```
+
+Only the inter-chunk state is sequential (`T/C` steps instead of `T`). It is
+checked against the scan, not assumed:
+
+| check | max error |
+|---|---|
+| NumPy chunked vs NumPy scan (incl. `T % C != 0`) | `~1.6e-6` |
+| PyTorch chunked vs scan, forward | `~2.4e-7` |
+| PyTorch chunked vs scan, parameter gradients | `~7.1e-7` |
+| delta-rule fallback | bit-identical |
+| streaming in arbitrary pieces vs full forward | `~3e-7` |
+
+On CPU, forward+backward at `d=128`, batch 4: **8–11×** at `T=256`/`T=512`.
+On the T4 the gap is larger because the scan is Python-bound.
+
+`ChunkedLinearAttn.forward_stream(x, state)` carries the `(S, prev)` state
+across calls and can skip the output head. That is the piece that makes a
+million-token document possible on a 16 GB T4: memory is `O(chunk)`, not
+`O(context)`.
+
+```bash
+python test_chunked.py    # ALL TESTS PASSED
+```
+
+## Long-document QA: the decisive 10M-vs-50M protocol
+
+`longdoc_qa.py` builds a synthetic document that is exactly checkable:
+
+```
+key_1 value_1 ... key_N value_N   filler ...   query_key
+```
+
+The target is the value for `query_key`. Values never appear at the query
+position, so the answer has to come from state written at read time. The
+streams grow from the training length to **1,048,576 tokens**.
+
+The arms are **10M Palimpsest**, **10M dense**, and **50M dense**. Under
+`--equal-flops` the 10M arms get 5× the steps of the 50M arm (same FLOPs, not
+same tokens). Palimpsest streams through a fixed **448 KB** state; dense
+recomputes softmax attention over the whole context and is skipped/OOM past
+`--dense-max-len`.
+
+A local CPU smoke run (not the headline, one seed) shows the long-context
+shape:
+
+| arm | params | state | 8,192 tok | 32,768 | 131,072 |
+|---|---|---|---|---|---|
+| Palimpsest (smoke) | 119,056 | 8 KB | **1.00** | 0.75 | 0.09 |
+| dense (smoke) | 217,472 | O(T) | — | — | — |
+
+At the short end the same Palimpsest checkpoint is at 1.00 on its 273-token
+training length; the dense arm (4 layers, staircase curriculum to 256 filler
+tokens, ~6K steps) scores 1.00 at 256, 0.56 at 512, 0.00 at 1,024 and cannot
+run past its 1,024-token eval cap. The Palimpsest arm was trained on random
+filler lengths up to 256, so the long columns are extrapolation.
+
+The learned gates say why accuracy decays: layer 0 settles at a mean retention
+of `g≈0.97` per token, so a fact written early is decayed long before the
+query. That is a retention/optimisation limit of a 119K model trained on ≤256
+filler tokens, not a limit of the state size. The T4 arm has 56× more state
+(448 KB) and is trained longer, and is the actual measurement.
+
+```bash
+# the decisive run (~1.5-2 h on a T4; writes checkpoints, JSON + Markdown)
+python longdoc_qa.py --preset t4 --fp16 --equal-flops \
+    --save runs/longdoc_t4 \
+    --out runs/longdoc_t4.json --md runs/longdoc_t4.md
+```
+
+Both arms train at the same short filler length (256 tokens), so this is also
+a length-extrapolation test for dense. A dense baseline trained at 8K+ would
+be stronger and is left for the next run; the claim under test here is
+constant-state streaming, not that dense cannot learn long context.
+
+It reports exact-match accuracy, peak GPU memory, and tokens/s at every length.
+The prediction, stated before the run: the 10M Palimpsest curve holds at 8K–32K
+where dense is already capped, and the 65K–1M points test whether a learned
+fixed-size state can retain that far. The smoke run makes that an open
+question, not a guaranteed win. If the curve does not bend, the advantage was
+the task, not the substrate.
 
 Remaining work:
 
 1. ~~Port `palimpsest.py` to PyTorch~~ **done** — fp16 on the T4, recall 1.00.
-2. Swap the Hebbian write for the **chunked delta rule** (error-correcting,
-   higher capacity per byte).
+2. Treat the **delta rule as an overwrite fix, not a capacity win**. On a
+   `d=64` state with one-hot values, Hebbian recall beats delta at high `N`
+   (0.91 vs 0.32 at `N=256`); but when keys are rewritten, delta holds 1.00
+   where Hebbian collapses (0.20 after 8 rewrites). A NumPy chunked
+   gated-delta matches the sequential scan to `1e-15`; PyTorch integration is
+   still open.
 3. ~~Add latent recurrence~~ **done** — `chain.py` shows depth bought with
    loops, not params.
-4. Converged head-to-head: 10M Palimpsest vs 10M dense vs 50M dense on
-   long-document QA, accuracy vs context length. **Prediction: the 10M/50M gap
-   shrinks as context grows.**
+4. ~~Build the 10M/50M long-document QA harness~~ **done** —
+   `longdoc_qa.py --preset t4 --fp16 --equal-flops`. The T4 run is the
+   remaining measurement, not a missing implementation.
+5. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
+   verified to `~1e-6`; `--scan` keeps the reference path.
 
-If that curve bends, it's a new scaling law: *capability ~ f(data streamed),
-not just params.* If it doesn't, the idea is dead and you know in a day.
+If the long-document curve bends, it's a new scaling law: *capability ~
+f(data streamed), not just params.* If it doesn't, the idea is dead and you
+know in a day.

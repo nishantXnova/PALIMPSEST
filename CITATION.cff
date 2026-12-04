@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use this code or the results, please cite it as below."
+type: software
+title: "PALIMPSEST: a model that writes its knowledge while it reads"
+abstract: >-
+  Reference implementation and benchmark suite for a fast-weight neural
+  substrate that writes knowledge into a fixed-size state at read time:
+  constant memory, unbounded context, no retrieval. Includes an exact chunked
+  linear-attention kernel, a recurrent-depth experiment, an equal-parameter
+  dense control, a TinyStories head-to-head, and a long-document QA harness.
+authors:
+  - family-names: Paudel
+    given-names: Nishant
+    website: "https://github.com/nishantXnova"
+repository-code: "https://github.com/nishantXnova/PALIMPSEST"
+url: "https://github.com/nishantXnova/PALIMPSEST"
+keywords:
+  - fast weights
+  - linear attention
+  - delta rule
+  - neural memory
+  - constant memory
+  - unbounded context
+  - recurrent depth
+  - long-context
+  - PyTorch
+  - Tesla T4
+version: 0.2.0
+date-released: 2026-12-04
