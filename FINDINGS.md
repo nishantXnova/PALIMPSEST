@@ -163,6 +163,13 @@ Raising the retention prior alone is not a fix. With `gate_bias=12` the same
 retains filler noise. Retention and write selectivity have to be learned
 together.
 
+Simply training with longer filler is not a free win either. With filler up to
+1,024 tokens (1,500 steps, same 119K model) the run did not learn the task at
+all (0.0 at the 1,041-token training length). The longer gap weakens the
+learning signal and the state has to retain through far more noise. A staged
+curriculum (short → long) is the next thing to try; the T4 preset deliberately
+keeps the short-filler protocol so the comparison stays clean.
+
 The decisive command:
 
 ```bash
