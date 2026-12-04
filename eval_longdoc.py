@@ -46,6 +46,7 @@ def main():
     ev = SimpleNamespace(
         N=saved["N"],
         max_len=saved.get("max_len", 1_200_000),
+        dense_max_len=saved.get("dense_max_len", 16_384),
         eval_batch=args.eval_batch or saved.get("eval_batch", 4),
         eval_batches=args.eval_batches or saved.get("eval_batches", 8),
         fp16=args.fp16,
