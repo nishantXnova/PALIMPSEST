@@ -266,10 +266,10 @@ of `g≈0.97` per token, so a fact written early is decayed long before the
 query. That is a retention/optimisation limit of a 119K model trained on ≤256
 filler tokens, not a limit of the state size. Raising the retention prior
 alone makes it worse (0.00 at 8K with `gate_bias=12`): a state that retains
-everything also retains filler noise. Training with a larger filler cap
-(1,024 tokens) did not learn in the same budget, so the next step is a staged
-short→long curriculum, not just a bigger cap. The T4 arm has 56× more state
-(448 KB) and is trained longer, and is the actual measurement.
+everything also retains filler noise. Longer-filler and staged curricula were
+also worse in the smoke test (0.47 or less at 8K), so the next lever is write
+selectivity, not a bigger filler cap. The T4 arm has 56× more state (448 KB)
+and is trained longer, and is the actual measurement.
 
 ```bash
 # the decisive run (~1.5-2 h on a T4; writes checkpoints, JSON + Markdown)

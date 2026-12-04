@@ -151,24 +151,32 @@ tokens, ~6K steps) scores 1.00 at 256, 0.56 at 512, 0.00 at 1,024 and cannot
 run past its 1,024-token smoke eval cap. The Palimpsest arm used random filler
 lengths up to 256, so the long columns are extrapolation.
 
-The learned gates explain the decay: layer 0 settles at a mean retention of
-`g≈0.97` per token, so a fact written early is gone long before the query.
-That is a retention/optimisation limit of a 119K model trained on ≤256 filler
-tokens, not a limit of the state size. The T4 arm has 56× more state (448 KB)
-and is trained longer, and is the actual measurement.
+The learned gates explain part of the decay: in the best run layer 0 settles
+at a mean retention of `g≈0.97` per token, so a fact written early is gone
+long before the query. But retention is not the whole story: the staircase run
+keeps a head at `g≈0.99999` (a ~200K-token horizon) and still scores only 0.47
+at 8K. Filler writes accumulate in the same state; the model has to learn to
+write facts and ignore filler, and at 131K the residual noise dominates.
+
+**What the smoke runs actually tested.** Same 119K model, 8 KB state, one
+seed, same evaluation:
+
+| training filler | train-length acc | 8,192 | 32,768 | 131,072 |
+|---|---|---|---|---|
+| random 0–256 (`gate_bias=10`) | 1.00 | **1.00** | **0.75** | **0.09** |
+| random 0–1024 | 0.00 | 0.03 | 0.00 | 0.00 |
+| staircase 8→1024 | 1.00 | 0.47 | 0.06 | 0.03 |
+| random 0–256, `gate_bias=12` | 1.00 | 0.00 | 0.00 | 0.00 |
+
+The 256-token random curriculum is the best of the four. More filler or a
+higher retention prior both raise the amount of noise the state keeps, and the
+131K column never holds. The bottleneck is write selectivity, not state size.
 
 Raising the retention prior alone is not a fix. With `gate_bias=12` the same
 119K model trained to 100% at 273 tokens but scored 1.00 at 1,024, 0.88 at
 2,048, 0.25 at 4,096 and 0.00 at 8,192: a state that retains everything also
 retains filler noise. Retention and write selectivity have to be learned
 together.
-
-Simply training with longer filler is not a free win either. With filler up to
-1,024 tokens (1,500 steps, same 119K model) the run did not learn the task at
-all (0.0 at the 1,041-token training length). The longer gap weakens the
-learning signal and the state has to retain through far more noise. A staged
-curriculum (short → long) is the next thing to try; the T4 preset deliberately
-keeps the short-filler protocol so the comparison stays clean.
 
 The decisive command:
 
