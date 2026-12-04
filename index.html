@@ -1,2406 +1,421 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>IMPOSSIBLE / Palimpsest — Fast-Weight Neural Substrate</title>
-  <!-- Editorial & Technical Typography -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 
-  <style>
-    /* ==========================================================================
-       1. DESIGN TOKENS & ARCHIVAL SWISS EDITORIAL SYSTEM
-       ========================================================================== */
-    :root {
-      --bg-paper: #F4F1EA;
-      --bg-stone: #EAE5D9;
-      --bg-stone-deep: #DFD8C8;
-      --ink: #121211;
-      --ink-muted: rgba(18, 18, 17, 0.64);
-      --ink-faint: rgba(18, 18, 17, 0.34);
-      --rule: rgba(18, 18, 17, 0.16);
-      --rule-strong: #121211;
-      --vermilion: #D9381E;
-      --cobalt: #1B4DFF;
-      --ochre: #C88A1E;
-      --emerald: #177245;
+<!-- ======================================================================
+     PRIMARY SEO
+     ====================================================================== -->
+<title>Palimpsest — a model that writes its knowledge while it reads</title>
+<meta name="description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta name="author" content="Nishant Paudel">
+<meta name="application-name" content="Palimpsest">
+<meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="bingbot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+<meta name="theme-color" content="#e8e0cc">
+<meta name="color-scheme" content="light">
+<meta name="format-detection" content="telephone=no">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="keywords" content="Palimpsest, fast weights, linear attention, delta rule, neural memory, constant memory, unbounded context, retrieval-free, recurrent depth, TinyStories, Tesla T4, Nishant Paudel">
 
-      --font-serif: 'Instrument Serif', Georgia, serif;
-      --font-sans: 'Space Grotesk', 'Inter', -apple-system, sans-serif;
-      --font-mono: 'JetBrains Mono', monospace;
+<link rel="canonical" href="/">
+<link rel="author" href="https://github.com/nishantXnova">
+<link rel="me" href="https://github.com/nishantXnova">
+<link rel="alternate" hreflang="en" href="/">
 
-      --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
-      --header-h: 64px;
-    }
+<!-- Icons + installable metadata -->
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+<!-- Open Graph -->
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Palimpsest">
+<meta property="og:title" content="Palimpsest — a model that writes its knowledge while it reads">
+<meta property="og:description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Palimpsest — a model that writes its knowledge while it reads.">
+<meta property="article:author" content="https://github.com/nishantXnova">
+<meta property="article:section" content="Machine Learning">
+<meta property="article:tag" content="fast weights">
+<meta property="article:tag" content="unbounded context">
+<meta property="article:tag" content="recurrent depth">
 
-    html {
-      background-color: var(--bg-paper);
-      color: var(--ink);
-      font-family: var(--font-sans);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      overflow-x: hidden;
-    }
+<!-- Twitter / X card -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Palimpsest — a model that writes its knowledge while it reads">
+<meta name="twitter:description" content="A fixed-size state, streamed with unbounded input. Constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta name="twitter:image" content="https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/og-image.png">
+<meta name="twitter:image:alt" content="Palimpsest — a model that writes its knowledge while it reads.">
 
-    body {
-      background-color: var(--bg-paper);
-      color: var(--ink);
-      overflow-x: hidden;
-      min-height: 100vh;
-    }
-
-    /* Hide native cursor on desktop devices when custom cursor is active */
-    @media (hover: hover) and (pointer: fine) {
-      body.custom-cursor-active,
-      body.custom-cursor-active a,
-      body.custom-cursor-active button,
-      body.custom-cursor-active [data-cursor] {
-        cursor: none !important;
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebSite",
+      "@id": "/#website",
+      "url": "/",
+      "name": "Palimpsest",
+      "alternateName": "Palimpsest — a model that writes its knowledge while it reads",
+      "description": "An empirical research showcase for a fast-weight model with constant memory, unbounded context, and inference-time reasoning depth.",
+      "inLanguage": "en",
+      "publisher": { "@id": "/#person" }
+    },
+    {
+      "@type": "Person",
+      "@id": "/#person",
+      "name": "Nishant Paudel",
+      "url": "https://github.com/nishantXnova",
+      "sameAs": [ "https://github.com/nishantXnova" ]
+    },
+    {
+      "@type": "WebPage",
+      "@id": "/#webpage",
+      "url": "/",
+      "name": "Palimpsest — a model that writes its knowledge while it reads",
+      "isPartOf": { "@id": "/#website" },
+      "inLanguage": "en",
+      "dateModified": "2026-12-04",
+      "about": { "@id": "/#article" },
+      "primaryImageOfPage": {
+        "@type": "ImageObject",
+        "url": "https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/og-image.png",
+        "width": 1200,
+        "height": 630,
+        "caption": "Palimpsest — a model that writes its knowledge while it reads"
       }
-    }
-
-    ::selection {
-      background: var(--vermilion);
-      color: var(--bg-paper);
-    }
-
-    /* Subtle archival paper grain overlay */
-    .paper-grain {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 9990;
-      opacity: 0.032;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-    }
-
-    /* ==========================================================================
-       2. PIXEL TRAIL / PARTICLE GRID OVERLAY CANVAS
-       ========================================================================== */
-    #pixel-trail-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100vw;
-      height: 100vh;
-      pointer-events: none;
-      z-index: 9992;
-    }
-
-    /* ==========================================================================
-       3. DUAL-LAYER CURSOR MORPHING + COLOR INVERSION MAGNIFIER LENS
-       ========================================================================== */
-    .cursor-lens {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background: #FFFFFF;
-      mix-blend-mode: difference;
-      pointer-events: none;
-      z-index: 9998;
-      transform: translate3d(-100px, -100px, 0) translate(-50%, -50%);
-      transition:
-        width 0.35s var(--ease-out-expo),
-        height 0.35s var(--ease-out-expo),
-        border-radius 0.35s var(--ease-out-expo),
-        background-color 0.25s ease;
-      will-change: transform, width, height;
-    }
-
-    .cursor-lens.is-hovering {
-      width: 68px;
-      height: 68px;
-    }
-
-    .cursor-lens.is-magnifier {
-      width: 210px;
-      height: 210px;
-    }
-
-    .cursor-lens.is-pill {
-      width: 112px;
-      height: 44px;
-      border-radius: 999px;
-    }
-
-    .cursor-reticle {
-      position: fixed;
-      top: 0;
-      left: 0;
-      pointer-events: none;
-      z-index: 9999;
-      transform: translate3d(-100px, -100px, 0) translate(-50%, -50%);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      will-change: transform;
-    }
-
-    .cursor-dot {
-      width: 5px;
-      height: 5px;
-      border-radius: 50%;
-      background: var(--vermilion);
-      transition: transform 0.2s ease, opacity 0.2s ease;
-    }
-
-    .cursor-tag {
-      position: absolute;
-      top: 18px;
-      left: 18px;
-      font-family: var(--font-mono);
-      font-size: 10px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      background: var(--ink);
-      color: var(--bg-paper);
-      padding: 3px 7px;
-      border-radius: 3px;
-      white-space: nowrap;
-      opacity: 0;
-      transform: translateY(4px);
-      transition: opacity 0.2s ease, transform 0.2s ease;
-    }
-
-    .cursor-reticle.has-label .cursor-tag {
-      opacity: 1;
-      transform: translateY(0);
-    }
-
-    @media (hover: none), (pointer: coarse) {
-      .cursor-lens,
-      .cursor-reticle {
-        display: none !important;
-      }
-    }
-
-    /* ==========================================================================
-       4. FIXED TOP SWISS INDEX BAR & INTERACTIVE EFFECTS HUD
-       ========================================================================== */
-    .top-bar {
-      position: fixed;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: var(--header-h);
-      background: rgba(244, 241, 234, 0.88);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
-      border-bottom: 1px solid var(--rule-strong);
-      z-index: 9000;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 0 clamp(16px, 3vw, 40px);
-    }
-
-    .brand-mark {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: var(--ink);
-    }
-
-    .brand-code {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      letter-spacing: 0.08em;
-      padding: 3px 7px;
-      border: 1px solid var(--ink);
-      border-radius: 3px;
-      background: var(--bg-stone);
-    }
-
-    .brand-title {
-      font-family: var(--font-sans);
-      font-weight: 700;
-      font-size: 14px;
-      letter-spacing: -0.02em;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .nav-pill {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--ink);
-      text-decoration: none;
-      padding: 8px 12px;
-      border-radius: 4px;
-      border: 1px solid transparent;
-      transition: border-color 0.2s ease, background-color 0.2s ease;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .nav-pill:hover {
-      border-color: var(--ink);
-      background: var(--bg-stone);
-    }
-
-    .nav-pill span.idx {
-      color: var(--vermilion);
-      font-weight: 600;
-    }
-
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    /* Magnetic Button Base */
-    .mag-btn {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 500;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      text-decoration: none;
-      padding: 10px 16px;
-      border-radius: 4px;
-      border: 1px solid var(--ink);
-      background: var(--bg-paper);
-      color: var(--ink);
-      transition: background-color 0.22s ease, color 0.22s ease, border-color 0.22s ease;
-      will-change: transform;
-      user-select: none;
-    }
-
-    .mag-btn .mag-inner {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      pointer-events: none;
-      will-change: transform;
-    }
-
-    .mag-btn:hover {
-      background: var(--ink);
-      color: var(--bg-paper);
-    }
-
-    .mag-btn.primary {
-      background: var(--ink);
-      color: var(--bg-paper);
-    }
-
-    .mag-btn.primary:hover {
-      background: var(--vermilion);
-      border-color: var(--vermilion);
-      color: var(--bg-paper);
-    }
-
-    .mag-btn.active-toggle {
-      background: var(--cobalt);
-      border-color: var(--cobalt);
-      color: #FFFFFF;
-    }
-
-    @media (max-width: 960px) {
-      .nav-links {
-        display: none;
-      }
-    }
-
-    /* ==========================================================================
-       5. SMOOTH MOMENTUM SCROLL VIEWPORT WRAPPER
-       ========================================================================== */
-    #smooth-viewport {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      overflow: hidden;
-      will-change: transform;
-    }
-
-    #smooth-content {
-      width: 100%;
-      padding-top: var(--header-h);
-      will-change: transform;
-    }
-
-    /* Scroll progress hairline */
-    .scroll-meter {
-      position: fixed;
-      top: var(--header-h);
-      left: 0;
-      height: 2px;
-      width: 0%;
-      background: var(--vermilion);
-      z-index: 9001;
-      pointer-events: none;
-    }
-
-    /* ==========================================================================
-       6. STRUCTURAL SWISS GRID & TYPOGRAPHY UTILITIES
-       ========================================================================== */
-    .container {
-      width: 100%;
-      max-width: 1440px;
-      margin: 0 auto;
-      padding: 0 clamp(16px, 3vw, 40px);
-    }
-
-    .section-rule {
-      border-top: 1px solid var(--rule-strong);
-    }
-
-    .eyebrow {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      text-transform: uppercase;
-      letter-spacing: 0.1em;
-      color: var(--ink-muted);
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .eyebrow .dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--vermilion);
-      display: inline-block;
-    }
-
-    .serif-display {
-      font-family: var(--font-serif);
-      font-weight: 400;
-      line-height: 0.96;
-      letter-spacing: -0.025em;
-    }
-
-    .serif-italic {
-      font-family: var(--font-serif);
-      font-style: italic;
-    }
-
-    .mono-num {
-      font-family: var(--font-mono);
-      font-variant-numeric: tabular-nums;
-    }
-
-    /* ==========================================================================
-       7. HERO SECTION + WEBGL LIQUID / RIPPLE SHADER SUBSTRATE
-       ========================================================================== */
-    .hero-section {
-      position: relative;
-      padding: clamp(32px, 5vw, 64px) 0 clamp(48px, 6vw, 80px);
-      border-bottom: 1px solid var(--rule-strong);
-      overflow: hidden;
-    }
-
-    .hero-meta-strip {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      padding-bottom: 20px;
-      margin-bottom: 28px;
-      border-bottom: 1px solid var(--rule);
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--ink-muted);
-    }
-
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.15fr 0.85fr;
-      gap: clamp(24px, 4vw, 56px);
-      align-items: stretch;
-    }
-
-    @media (max-width: 1024px) {
-      .hero-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .hero-headline {
-      font-size: clamp(3.1rem, 6.4vw, 6.4rem);
-      margin: 16px 0 24px;
-      color: var(--ink);
-    }
-
-    .hero-headline em {
-      color: var(--vermilion);
-      font-style: italic;
-    }
-
-    .hero-thesis-box {
-      background: var(--bg-stone);
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      padding: clamp(18px, 2.5vw, 28px);
-      margin-bottom: 28px;
-      position: relative;
-    }
-
-    .hero-thesis-box p {
-      font-size: clamp(1rem, 1.25vw, 1.18rem);
-      line-height: 1.55;
-      color: var(--ink);
-    }
-
-    .hero-cta-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-    }
-
-    /* WebGL Liquid Ripple Substrate Frame */
-    .webgl-substrate-card {
-      position: relative;
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      background: var(--bg-stone);
-      min-height: 440px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      overflow: hidden;
-    }
-
-    #webgl-ripple-canvas {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-
-    .substrate-overlay-top,
-    .substrate-overlay-bottom {
-      position: relative;
-      z-index: 2;
-      padding: 16px 18px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      pointer-events: none;
-      font-family: var(--font-mono);
-      font-size: 11px;
-    }
-
-    .substrate-overlay-top {
-      border-bottom: 1px solid rgba(18, 18, 17, 0.14);
-      background: rgba(244, 241, 234, 0.72);
-      backdrop-filter: blur(6px);
-    }
-
-    .substrate-overlay-bottom {
-      border-top: 1px solid rgba(18, 18, 17, 0.14);
-      background: rgba(244, 241, 234, 0.78);
-      backdrop-filter: blur(6px);
-    }
-
-    .substrate-center-label {
-      position: relative;
-      z-index: 2;
-      pointer-events: none;
-      text-align: center;
-      padding: 20px;
-    }
-
-    .substrate-equation {
-      display: inline-block;
-      font-family: var(--font-mono);
-      font-size: clamp(13px, 1.3vw, 16px);
-      font-weight: 600;
-      background: rgba(244, 241, 234, 0.88);
-      border: 1px solid var(--ink);
-      padding: 10px 18px;
-      border-radius: 4px;
-      box-shadow: 4px 4px 0 var(--ink);
-    }
-
-    /* Key Metrics Strip */
-    .metrics-strip {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      border-top: 1px solid var(--rule-strong);
-      margin-top: 48px;
-    }
-
-    @media (max-width: 900px) {
-      .metrics-strip {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-
-    @media (max-width: 520px) {
-      .metrics-strip {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .metric-cell {
-      padding: 24px 20px;
-      border-right: 1px solid var(--rule);
-      border-bottom: 1px solid var(--rule);
-      position: relative;
-    }
-
-    .metric-cell:last-child {
-      border-right: none;
-    }
-
-    .metric-val {
-      font-family: var(--font-serif);
-      font-size: clamp(2.4rem, 3.6vw, 3.5rem);
-      line-height: 1;
-      margin: 10px 0 8px;
-      color: var(--ink);
-    }
-
-    .metric-val span.accent {
-      color: var(--vermilion);
-    }
-
-    .metric-desc {
-      font-size: 13px;
-      line-height: 1.45;
-      color: var(--ink-muted);
-    }
-
-    /* ==========================================================================
-       8. COLOR INVERSION MAGNIFIER SPECIMEN + PARALLAX ARCHITECTURE SECTION
-       ========================================================================== */
-    .parallax-specimen-section {
-      position: relative;
-      padding: clamp(64px, 9vw, 128px) 0;
-      border-bottom: 1px solid var(--rule-strong);
-      overflow: hidden;
-    }
-
-    .bg-giant-numeral {
-      position: absolute;
-      right: -2vw;
-      top: 10%;
-      font-family: var(--font-serif);
-      font-size: clamp(14rem, 28vw, 28rem);
-      line-height: 0.8;
-      color: rgba(18, 18, 17, 0.045);
-      pointer-events: none;
-      user-select: none;
-      will-change: transform;
-    }
-
-    .specimen-grid {
-      display: grid;
-      grid-template-columns: 1fr 1.1fr;
-      gap: clamp(28px, 5vw, 72px);
-      align-items: center;
-      position: relative;
-      z-index: 2;
-    }
-
-    @media (max-width: 960px) {
-      .specimen-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .inversion-plate {
-      background: var(--ink);
-      color: var(--bg-paper);
-      border-radius: 8px;
-      padding: clamp(28px, 4vw, 48px);
-      position: relative;
-      border: 1px solid var(--ink);
-      overflow: hidden;
-    }
-
-    .inversion-plate-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: rgba(244, 241, 234, 0.65);
-      padding-bottom: 18px;
-      margin-bottom: 24px;
-      border-bottom: 1px solid rgba(244, 241, 234, 0.2);
-    }
-
-    .inversion-quote {
-      font-family: var(--font-serif);
-      font-size: clamp(1.85rem, 3vw, 2.85rem);
-      line-height: 1.12;
-      margin-bottom: 24px;
-    }
-
-    .inversion-quote .highlight {
-      color: #FF6B52;
-      font-style: italic;
-    }
-
-    .inversion-subgrid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
-      padding-top: 20px;
-      border-top: 1px solid rgba(244, 241, 234, 0.2);
-      font-family: var(--font-mono);
-      font-size: 12px;
-    }
-
-    .parallax-card-stack {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-
-    .p-layer-card {
-      background: var(--bg-stone);
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      padding: 22px 24px;
-      will-change: transform;
-    }
-
-    .p-layer-card.accent-card {
-      background: var(--bg-paper);
-      box-shadow: 6px 6px 0 var(--ink);
-    }
-
-    /* ==========================================================================
-       9. STICKY SLIDE / PINNED SECTION — THE THREE EMPIRICAL CONDITIONS
-       ========================================================================== */
-    .sticky-conditions-wrapper {
-      position: relative;
-      height: 340vh; /* Drives 3 distinct pinned empirical condition slides */
-      border-bottom: 1px solid var(--rule-strong);
-    }
-
-    .sticky-conditions-stage {
-      position: sticky;
-      top: var(--header-h);
-      height: calc(100vh - var(--header-h));
-      width: 100%;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      background: var(--bg-paper);
-    }
-
-    .stage-topbar {
-      border-bottom: 1px solid var(--rule-strong);
-      padding: 14px clamp(16px, 3vw, 40px);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      background: var(--bg-stone);
-    }
-
-    .condition-tabs {
-      display: flex;
-      gap: 8px;
-    }
-
-    .cond-tab {
-      font-family: var(--font-mono);
-      font-size: 11px;
-      padding: 6px 12px;
-      border-radius: 4px;
-      border: 1px solid var(--rule-strong);
-      background: transparent;
-      color: var(--ink);
-      transition: all 0.25s ease;
-    }
-
-    .cond-tab.active {
-      background: var(--ink);
-      color: var(--bg-paper);
-    }
-
-    .stage-slides-viewport {
-      position: relative;
-      flex: 1;
-      width: 100%;
-    }
-
-    .condition-slide {
-      position: absolute;
-      inset: 0;
-      padding: clamp(20px, 3.5vw, 48px) clamp(16px, 3vw, 40px);
-      display: grid;
-      grid-template-columns: 1fr 1.15fr;
-      gap: clamp(24px, 4vw, 56px);
-      align-items: center;
-      opacity: 0;
-      transform: translateY(28px);
-      pointer-events: none;
-      transition: opacity 0.55s var(--ease-out-expo), transform 0.55s var(--ease-out-expo);
-    }
-
-    .condition-slide.is-active {
-      opacity: 1;
-      transform: translateY(0);
-      pointer-events: auto;
-    }
-
-    @media (max-width: 960px) {
-      .condition-slide {
-        grid-template-columns: 1fr;
-        overflow-y: auto;
-        align-content: start;
-      }
-    }
-
-    .slide-title {
-      font-family: var(--font-serif);
-      font-size: clamp(2.1rem, 3.8vw, 3.6rem);
-      line-height: 1.02;
-      margin: 12px 0 16px;
-    }
-
-    .slide-body {
-      font-size: 15px;
-      line-height: 1.6;
-      color: var(--ink-muted);
-      margin-bottom: 20px;
-    }
-
-    /* Data Visualization Panel inside Sticky Slide */
-    .data-panel {
-      background: var(--bg-stone);
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      padding: clamp(18px, 2.5vw, 28px);
-    }
-
-    .data-table {
-      width: 100%;
-      border-collapse: collapse;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      margin-top: 14px;
-    }
-
-    .data-table th,
-    .data-table td {
-      padding: 9px 10px;
-      text-align: right;
-      border-bottom: 1px solid var(--rule);
-    }
-
-    .data-table th:first-child,
-    .data-table td:first-child {
-      text-align: left;
-      font-weight: 600;
-    }
-
-    .data-table tr.highlight-row td {
-      background: rgba(217, 56, 30, 0.08);
-      color: var(--ink);
-      font-weight: 600;
-    }
-
-    .bar-chart-group {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-top: 18px;
-    }
-
-    .bar-row {
-      display: grid;
-      grid-template-columns: 95px 1fr 56px;
-      align-items: center;
-      gap: 12px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-    }
-
-    .bar-track {
-      height: 18px;
-      background: var(--bg-paper);
-      border: 1px solid var(--rule-strong);
-      border-radius: 3px;
-      overflow: hidden;
-      position: relative;
-    }
-
-    .bar-fill {
-      height: 100%;
-      background: var(--ink);
-      transition: width 0.75s var(--ease-out-expo);
-    }
-
-    .bar-fill.vermilion {
-      background: var(--vermilion);
-    }
-
-    .bar-fill.cobalt {
-      background: var(--cobalt);
-    }
-
-    .stage-bottombar {
-      border-top: 1px solid var(--rule);
-      padding: 10px clamp(16px, 3vw, 40px);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      color: var(--ink-muted);
-    }
-
-    /* ==========================================================================
-       10. HORIZONTAL SCROLL SECTION — REPOSITORY ARCHITECTURE & FAST-WEIGHT MATRIX
-       ========================================================================== */
-    .horizontal-scroll-wrapper {
-      position: relative;
-      height: 360vh; /* Drives horizontal translation across repository cards */
-      border-bottom: 1px solid var(--rule-strong);
-      background: var(--bg-stone);
-    }
-
-    .horizontal-sticky-stage {
-      position: sticky;
-      top: var(--header-h);
-      height: calc(100vh - var(--header-h));
-      width: 100%;
-      overflow: hidden;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: clamp(20px, 3vw, 36px) 0;
-    }
-
-    .horiz-header {
-      padding: 0 clamp(16px, 3vw, 40px);
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 16px;
-    }
-
-    .horiz-track {
-      display: flex;
-      gap: 24px;
-      padding: 0 clamp(16px, 3vw, 40px);
-      will-change: transform;
-      align-items: stretch;
-    }
-
-    .repo-module-card {
-      flex: 0 0 clamp(320px, 34vw, 460px);
-      background: var(--bg-paper);
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      padding: 26px;
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      box-shadow: 5px 5px 0 rgba(18, 18, 17, 0.9);
-      transition: transform 0.25s ease;
-    }
-
-    .repo-module-card:hover {
-      transform: translateY(-4px);
-    }
-
-    .module-badge-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
-    }
-
-    .module-filename {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
-      padding: 4px 9px;
-      background: var(--ink);
-      color: var(--bg-paper);
-      border-radius: 3px;
-    }
-
-    .module-status {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      color: var(--emerald);
-      font-weight: 600;
-    }
-
-    .module-status.pending {
-      color: var(--ochre);
-    }
-
-    .module-title {
-      font-family: var(--font-serif);
-      font-size: 1.85rem;
-      line-height: 1.1;
-      margin-bottom: 12px;
-    }
-
-    .module-desc {
-      font-size: 14px;
-      line-height: 1.55;
-      color: var(--ink-muted);
-      margin-bottom: 18px;
-    }
-
-    .module-code-snippet {
-      background: var(--bg-stone);
-      border: 1px solid var(--rule);
-      border-radius: 4px;
-      padding: 12px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      line-height: 1.5;
-      color: var(--ink);
-      overflow-x: auto;
-    }
-
-    .horiz-progress-bar {
-      margin: 0 clamp(16px, 3vw, 40px);
-      height: 4px;
-      background: rgba(18, 18, 17, 0.14);
-      border-radius: 2px;
-      overflow: hidden;
-    }
-
-    .horiz-progress-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--cobalt);
-    }
-
-    /* ==========================================================================
-       11. T4 REAL-TEXT BENCHMARK & INTERACTIVE FAST-WEIGHT SIMULATOR
-       ========================================================================== */
-    .t4-section {
-      padding: clamp(64px, 8vw, 112px) 0;
-      border-bottom: 1px solid var(--rule-strong);
-      background: var(--bg-paper);
-    }
-
-    .t4-grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: clamp(24px, 4vw, 56px);
-      margin-top: 36px;
-    }
-
-    @media (max-width: 960px) {
-      .t4-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .simulator-box {
-      background: var(--bg-stone);
-      border: 1px solid var(--rule-strong);
-      border-radius: 6px;
-      padding: 24px;
-    }
-
-    .matrix-grid {
-      display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      gap: 4px;
-      margin: 18px 0;
-      aspect-ratio: 2 / 1;
-    }
-
-    .matrix-cell {
-      border-radius: 2px;
-      border: 1px solid rgba(18, 18, 17, 0.15);
-      transition: background-color 0.35s ease, transform 0.25s ease;
-    }
-
-    .sim-controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      justify-content: space-between;
-    }
-
-    /* ==========================================================================
-       12. HONEST BOUNDARY & FOOTER
-       ========================================================================== */
-    .footer-section {
-      padding: clamp(48px, 6vw, 84px) 0;
-      background: var(--ink);
-      color: var(--bg-paper);
-    }
-
-    .footer-grid {
-      display: grid;
-      grid-template-columns: 1.2fr 0.8fr;
-      gap: 40px;
-      align-items: start;
-    }
-
-    @media (max-width: 860px) {
-      .footer-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .footer-command {
-      background: rgba(244, 241, 234, 0.08);
-      border: 1px solid rgba(244, 241, 234, 0.22);
-      border-radius: 4px;
-      padding: 14px 16px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      line-height: 1.6;
-      color: #EAE5D9;
-      margin-top: 16px;
-    }
-
-    /* Floating Interactive Effect Telemetry HUD */
-    .fx-hud {
-      position: fixed;
-      bottom: 18px;
-      right: 18px;
-      z-index: 9005;
-      background: rgba(244, 241, 234, 0.92);
-      backdrop-filter: blur(10px);
-      border: 1px solid var(--ink);
-      border-radius: 6px;
-      padding: 10px 14px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 10px;
-      box-shadow: 4px 4px 0 var(--ink);
-      font-family: var(--font-mono);
-      font-size: 10px;
-    }
-
-    .fx-hud button {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      text-transform: uppercase;
-      padding: 5px 9px;
-      border-radius: 3px;
-      border: 1px solid var(--ink);
-      background: var(--bg-paper);
-      color: var(--ink);
-      transition: all 0.2s ease;
-    }
-
-    .fx-hud button.is-on {
-      background: var(--vermilion);
-      border-color: var(--vermilion);
-      color: #FFFFFF;
-    }
-
-    @media (max-width: 640px) {
-      .fx-hud {
-        left: 12px;
-        right: 12px;
-        bottom: 12px;
-        justify-content: center;
-      }
-    }
-  </style>
+    },
+    {
+      "@type": "ScholarlyArticle",
+      "@id": "/#article",
+      "headline": "Palimpsest: A Model That Writes Its Knowledge While It Reads",
+      "name": "Palimpsest: A Model That Writes Its Knowledge While It Reads",
+      "description": "A fast-weight neural substrate that writes knowledge into a fixed-size state while it reads, giving constant memory, unbounded context, and inference-time reasoning depth. Four experiments, failures included.",
+      "inLanguage": "en",
+      "author": { "@id": "/#person" },
+      "isPartOf": { "@id": "/#website" },
+      "mainEntityOfPage": { "@id": "/#webpage" },
+      "dateModified": "2026-12-04",
+      "articleSection": "Machine Learning",
+      "keywords": [
+        "fast weights",
+        "linear attention",
+        "delta rule",
+        "neural memory",
+        "constant memory",
+        "unbounded context",
+        "retrieval-free",
+        "recurrent depth",
+        "TinyStories",
+        "Tesla T4"
+      ],
+      "about": [
+        { "@type": "Thing", "name": "Fast-weight neural memory" },
+        { "@type": "Thing", "name": "Linear attention" },
+        { "@type": "Thing", "name": "Delta rule" },
+        { "@type": "Thing", "name": "Unbounded context" },
+        { "@type": "Thing", "name": "Recurrent depth" }
+      ],
+      "sameAs": [ "https://github.com/nishantXnova/PALIMPSEST" ]
+    },
+    {
+      "@type": "SoftwareSourceCode",
+      "@id": "https://github.com/nishantXnova/PALIMPSEST#source",
+      "name": "PALIMPSEST",
+      "description": "Reference implementation and benchmark suite: gated delta-rule fast-weight writer, dense control, recurrent chain extrapolation, TinyStories head-to-head, and a Colab T4 notebook.",
+      "codeRepository": "https://github.com/nishantXnova/PALIMPSEST",
+      "programmingLanguage": [ "Python", "JavaScript" ],
+      "runtimePlatform": [ "NumPy", "PyTorch", "Tesla T4" ],
+      "author": { "@id": "/#person" },
+      "about": { "@id": "/#article" }
+    }
+  ]
+}
+</script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;1,9..144,300;1,9..144,500&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{--p:#e8e0cc;--i:#15120e;--v:#d6361b;color-scheme:light;
+--serif:'Fraunces',Georgia,'Times New Roman',serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--p);color:var(--i);font-family:var(--serif);overflow-x:hidden}
+body{-webkit-font-smoothing:antialiased}
+#app{position:fixed;top:0;left:0;width:100%;will-change:transform}
+a{color:inherit;text-decoration:none}
+.mono{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+nav{position:fixed;z-index:40;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:calc(18px + env(safe-area-inset-top,0px)) 28px 18px;mix-blend-mode:difference;color:#fff}
+.mag{display:inline-block;will-change:transform}
+/* cursor */
+.cur{position:fixed;z-index:100;left:0;top:0;width:16px;height:16px;border-radius:50%;background:#fff;mix-blend-mode:difference;pointer-events:none;transition:width .35s cubic-bezier(.2,.8,.2,1),height .35s cubic-bezier(.2,.8,.2,1),border-radius .35s;display:none}
+.cur.big{width:84px;height:84px}
+.cur.bar{width:3px;height:34px;border-radius:2px}
+@media (hover:hover) and (pointer:fine){.cur{display:block}body,a,button{cursor:none}}
+#trail{position:fixed;inset:0;z-index:50;pointer-events:none;mix-blend-mode:multiply}
+/* hero */
+.hero{position:relative;height:100vh;overflow:hidden}
+.hero canvas{position:absolute;inset:0;width:100%;height:100%}
+.hero h1{position:absolute;left:3vw;bottom:9vh;font-weight:300;font-style:italic;font-size:clamp(64px,17.5vw,330px);line-height:.8;letter-spacing:-.04em;mix-blend-mode:multiply;pointer-events:none}
+.hero h1 span{color:var(--v)}
+.hero .meta{position:absolute;top:90px;left:28px;right:28px;display:flex;justify-content:space-between;gap:20px;pointer-events:none}
+.hero .meta p{max-width:30ch;line-height:1.5}
+/* pins */
+.pin{position:relative}
+.pin>.in{position:absolute;top:0;left:0;right:0;height:100vh;overflow:hidden}
+.thesis{height:380vh}
+.thesis .in{display:flex;align-items:center;padding:0 6vw;background:var(--i);color:var(--p)}
+.thesis p{font-size:clamp(30px,5.4vw,92px);line-height:1.08;font-weight:300;letter-spacing:-.02em;max-width:18em}
+.thesis .w{opacity:.14;transition:opacity .3s}
+.thesis .w.on{opacity:1}.thesis .w.k.on{color:var(--v);font-style:italic}
+.thesis .tag{position:absolute;left:6vw;top:14vh}
+.hs{height:520vh}
+.track{display:flex;height:100%;align-items:stretch;will-change:transform}
+.panel{flex:0 0 74vw;min-width:340px;padding:15vh 4vw 9vh;border-right:1px solid var(--i);position:relative;display:flex;flex-direction:column;justify-content:space-between}
+.panel:first-child{flex-basis:50vw;justify-content:center}
+.panel h2{font-weight:300;font-size:clamp(34px,5vw,80px);letter-spacing:-.03em;line-height:1}
+.panel h2 em{color:var(--v)}
+.panel .num{position:absolute;right:3vw;top:8vh;font-size:clamp(120px,24vw,420px);font-style:italic;font-weight:300;line-height:.8;color:transparent;-webkit-text-stroke:1px var(--i);opacity:.5;pointer-events:none}
+.panel p{max-width:34ch;line-height:1.5;font-size:19px}
+.stats{display:flex;gap:4vw;flex-wrap:wrap}
+.stats b{display:block;font-size:clamp(40px,6vw,96px);font-weight:300;letter-spacing:-.04em;line-height:1}
+.stats .mono{opacity:.6;display:block;margin-top:6px}
+/* grid */
+.grid{position:relative;height:110vh;border-top:1px solid var(--i)}
+.grid canvas{position:absolute;inset:0;width:100%;height:100%}
+.grid .txt{position:absolute;left:5vw;top:14vh;max-width:620px;pointer-events:none}
+.grid h2{font-weight:300;font-size:clamp(34px,5vw,80px);letter-spacing:-.03em;line-height:1;margin:14px 0 22px}
+.grid p{line-height:1.5;font-size:19px;max-width:38ch}
+.ghost{position:absolute;right:2vw;bottom:-4vw;font-size:30vw;font-style:italic;font-weight:300;color:transparent;-webkit-text-stroke:1px var(--i);opacity:.35;line-height:.8;pointer-events:none}
+/* inversion */
+.inv{position:relative;overflow:hidden;background:var(--p);color:var(--i)}
+.inv .lens{position:absolute;inset:0;background:var(--i);color:var(--p);clip-path:circle(0px at 50% 50%);pointer-events:none}
+.inv .c{padding:18vh 5vw 16vh}
+.inv h2{font-weight:300;font-size:clamp(40px,8.4vw,150px);letter-spacing:-.045em;line-height:.92;max-width:12em}
+.inv h2 em{color:var(--v)}
+.inv .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:5vw;margin-top:12vh}
+.inv .cols p{line-height:1.55;font-size:19px}
+.inv table{width:100%;border-collapse:collapse;margin-top:14px;font-family:var(--mono);font-size:14px}
+.inv td,.inv th{padding:8px 0;border-bottom:1px solid currentColor;text-align:left;font-weight:400}
+.inv td:not(:first-child),.inv th:not(:first-child){text-align:right}
+/* footer */
+footer{position:relative;background:var(--v);color:var(--i);padding:18vh 5vw 8vh;overflow:hidden}
+footer h2{font-weight:300;font-style:italic;font-size:clamp(48px,11vw,200px);letter-spacing:-.05em;line-height:.86}
+.btns{display:flex;gap:26px;flex-wrap:wrap;margin:9vh 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;width:190px;height:190px;border-radius:50%;border:1px solid var(--i);font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;text-align:center;transition:background .3s,color .3s}
+.btn:hover{background:var(--i);color:var(--p)}
+footer .small{max-width:60ch;line-height:1.6;font-size:15px}
+.wm{margin-top:12vh;font-style:italic;font-weight:300;line-height:.95;letter-spacing:-.04em;color:transparent;-webkit-text-stroke:1px var(--i);opacity:.55;pointer-events:none;user-select:none}
+.wm .n{display:block;font-size:clamp(44px,12vw,220px)}
+.wm .g{display:block;font-size:clamp(24px,6.6vw,120px);overflow-wrap:anywhere}
+@media (max-width:700px){.panel{flex-basis:88vw}.btn{width:140px;height:140px}.hero .meta p:last-child{display:none}}
+</style>
+<noscript>
+<style>
+/* Crawlable, readable fallback when JavaScript is unavailable. */
+#app{position:static!important;transform:none!important}
+.hero{height:auto!important;min-height:70vh!important}
+.hero h1{position:static!important;display:block!important;padding:18vh 5vw 0!important;font-size:clamp(64px,17vw,220px)!important;line-height:.85!important}
+.hero .meta{position:static!important;display:block!important;padding:28px 28px 0!important}
+.hero .meta p{margin-bottom:10px}
+.hero canvas,#pg,#trail{display:none!important}
+.pin{height:auto!important}
+.pin>.in{position:static!important;height:auto!important;padding:12vh 6vw!important;overflow:visible!important}
+.hs .in{padding:0!important}
+.track{display:block!important;height:auto!important;transform:none!important}
+.panel{width:auto!important;min-width:0!important;flex:none!important;padding:10vh 6vw!important;border-right:0!important;border-bottom:1px solid var(--i)}
+.panel .num{display:none!important}
+.grid{height:auto!important;padding:12vh 5vw 16vh!important}
+.grid .txt{position:static!important;max-width:none!important}
+.grid .ghost{display:none!important}
+.inv .lens{display:none!important}
+.wm{display:none!important}
+</style>
+</noscript>
 </head>
-<body class="custom-cursor-active">
-  <!-- Archival Paper Texture -->
-  <div class="paper-grain" aria-hidden="true"></div>
+<body>
+<div class="cur" id="cur"></div>
+<canvas id="trail" aria-hidden="true"></canvas>
+<nav aria-label="Primary"><a href="#" class="mono mag">Palimpsest</a><a class="mono mag" href="https://github.com/nishantXnova/PALIMPSEST" target="_blank" rel="noopener noreferrer">GitHub ↗</a></nav>
 
-  <!-- Pixel Trail / Particle Grid Hover Canvas -->
-  <canvas id="pixel-trail-canvas" aria-hidden="true"></canvas>
+<div id="app">
+<section class="hero" id="hero">
+  <canvas id="gl" aria-hidden="true"></canvas>
+  <div class="meta mono"><p>A fixed-size state, streamed with unbounded input.</p><p>Constant memory · unbounded context · no retrieval</p></div>
+  <h1>Palimp<span>sest</span></h1>
+</section>
 
-  <!-- Dual-Layer Morphing + Color Inversion Magnifier Cursor -->
-  <div class="cursor-lens" id="cursor-lens" aria-hidden="true"></div>
-  <div class="cursor-reticle" id="cursor-reticle" aria-hidden="true">
-    <div class="cursor-dot"></div>
-    <span class="cursor-tag" id="cursor-tag">INSPECT</span>
+<section class="pin thesis" data-pin>
+  <div class="in">
+    <div class="tag mono">Thesis</div>
+    <p id="thesis" data-cur="text">A model stores no knowledge. It stores a *method* for writing knowledge into itself, and the knowledge lives in *fast weights* that only exist while it is *reading.*</p>
   </div>
+</section>
 
-  <!-- Top Scroll Progress Line -->
-  <div class="scroll-meter" id="scroll-meter"></div>
+<section class="pin hs" data-pin id="hs">
+  <div class="in"><div class="track" id="track">
+    <div class="panel"><div class="mono">Four experiments · scroll →</div><h2>What was measured,<br>and what <em>failed.</em></h2></div>
+    <div class="panel"><div class="num" data-h>01</div>
+      <h2>Memory.<br><em>8× past</em> its training length.</h2>
+      <div><p>A 28,930-parameter writer with a 16&nbsp;KB state, trained on streams of 8 pairs. A fixed window collapses at once.</p><br>
+      <div class="stats"><div><b>0.54</b><span class="mono">recall at N=64</span></div><div><b>0.12</b><span class="mono">window baseline</span></div></div></div></div>
+    <div class="panel"><div class="num" data-h>02</div>
+      <h2>Control.<br>Bias beats <em>parameters.</em></h2>
+      <div><p>A dense transformer with 4× the parameters never learns the task in this budget. A 29K model with a built-in write does.</p><br>
+      <div class="stats"><div><b>0.45</b><span class="mono">palimpsest, N=64</span></div><div><b>0.09</b><span class="mono">dense, 116K params</span></div></div></div></div>
+    <div class="panel"><div class="num" data-h>03</div>
+      <h2>Reasoning.<br>Depth is a <em>runtime</em> knob.</h2>
+      <div><p>Loop the state, one loop per edge. Trained on chains of 0–4 hops, scored to 15, with the same weights.</p><br>
+      <div class="stats"><div><b>0.87</b><span class="mono">accuracy at 15 hops</span></div><div><b>1,730</b><span class="mono">params · 4 KB state</span></div></div></div></div>
+    <div class="panel"><div class="num" data-h>04</div>
+      <h2>Real text.<br>Promising, <em>preliminary.</em></h2>
+      <div><p>Byte-level TinyStories on a T4, equal parameters and steps. 300 steps, one seed, both arms undertrained.</p><br>
+      <div class="stats"><div><b>1.31</b><span class="mono">val loss, palimpsest</span></div><div><b>2.27</b><span class="mono">val loss, dense</span></div></div></div></div>
+  </div></div>
+</section>
 
-  <!-- Fixed Swiss Editorial Header -->
-  <header class="top-bar">
-    <a href="#top" class="brand-mark magnetic-target" data-cursor="pill" data-cursor-text="TOP">
-      <span class="brand-code">ARCH // S0–S1</span>
-      <span class="brand-title">IMPOSSIBLE / Palimpsest</span>
-    </a>
+<section class="grid" id="grid">
+  <canvas id="pg" aria-hidden="true"></canvas>
+  <div class="txt"><div class="mono">S0 · exact capacity law</div><h2>A d-dimensional state holds about <em style="color:var(--v)">d</em> associations.</h2><p>Move through the grid. Each dot is a slot in the state; disturb it and it writes itself back.</p></div>
+  <div class="ghost" data-speed="0.12">d</div>
+</section>
 
-    <nav class="nav-links" aria-label="Primary sections">
-      <a href="#thesis" class="nav-pill magnetic-target" data-cursor="hover"><span class="idx">01</span> Thesis</a>
-      <a href="#conditions" class="nav-pill magnetic-target" data-cursor="hover"><span class="idx">02</span> 3 Conditions</a>
-      <a href="#architecture" class="nav-pill magnetic-target" data-cursor="hover"><span class="idx">03</span> Modules</a>
-      <a href="#t4-benchmark" class="nav-pill magnetic-target" data-cursor="hover"><span class="idx">04</span> T4 Real-Text</a>
-    </nav>
-
-    <div class="header-actions">
-      <button type="button" id="toggle-inversion-btn" class="mag-btn magnetic-target" data-cursor="pill" data-cursor-text="INVERT LENS">
-        <span class="mag-inner">◐ Inversion Lens</span>
-      </button>
-      <a href="#reproduce" class="mag-btn primary magnetic-target" data-cursor="pill" data-cursor-text="RUN CLI">
-        <span class="mag-inner">Verify Claims →</span>
-      </a>
+<section class="inv" id="inv">
+  <div class="base c" id="invBase">
+    <div class="mono">The honest boundary</div><br>
+    <h2>It wins where the data is in the <em>stream.</em></h2>
+    <div class="cols">
+      <p>Long-document QA, streaming comprehension, in-context recall. On static parametric recall, trivia with no document, it loses. You cannot write what you were never given. That boundary is the falsifiable core.</p>
+      <div><div class="mono">Recall vs stream length</div>
+      <table><tr><th>N pairs</th><th>Palimpsest</th><th>Window</th></tr><tr><td>8</td><td>1.00</td><td>1.00</td></tr><tr><td>16</td><td>0.98</td><td>0.50</td></tr><tr><td>32</td><td>0.84</td><td>0.25</td></tr><tr><td>64</td><td>0.54</td><td>0.12</td></tr></table></div>
+      <p>The 300-step real-text gap is not a paper claim yet. The confirming run is 2,000+ steps. If the advantage was the task and not the architecture, you know in an afternoon.</p>
     </div>
-  </header>
-
-  <!-- Floating Interactive Controls for Pixel Trail & Inversion Lens -->
-  <aside class="fx-hud" aria-label="Interactive substrate controls">
-    <span style="font-weight:600;">SUBSTRATE FX:</span>
-    <button type="button" id="hud-pixel-btn" class="is-on magnetic-target" data-cursor="hover">Pixel Grid: ON</button>
-    <button type="button" id="hud-lens-btn" class="magnetic-target" data-cursor="hover">Invert Lens: 36px</button>
-    <button type="button" id="hud-pulse-btn" class="magnetic-target" data-cursor="hover">Ripple Pulse</button>
-  </aside>
-
-  <!-- Smooth Momentum Scroll Viewport -->
-  <div id="smooth-viewport">
-    <main id="smooth-content">
-
-      <!-- ======================================================================
-           SECTION 01: HERO + WEBGL LIQUID / RIPPLE FAST-WEIGHT SUBSTRATE
-           ====================================================================== -->
-      <section id="top" class="hero-section">
-        <div class="container">
-          <div class="hero-meta-strip">
-            <span>MONOGRAPH NO. 04 — FAST-WEIGHT RECURRENT SUBSTRATES</span>
-            <span>GRADCHECK: WRITER 3e-6 · TRANSFORMER 1e-7 · RECURRENT 8e-8</span>
-            <span>STATE: CONSTANT MEMORY / UNBOUNDED STREAM</span>
-          </div>
-
-          <div class="hero-grid">
-            <div>
-              <div class="eyebrow">
-                <span class="dot"></span>
-                <span>EMPIRICAL REPORT — VERIFIED CPU &amp; TESLA T4 FP16</span>
-              </div>
-
-              <h1 class="serif-display hero-headline" data-cursor="magnifier" data-cursor-text="INVERT">
-                A model stores <em>no facts</em> in its weights.
-              </h1>
-
-              <div class="hero-thesis-box" data-cursor="magnifier" data-cursor-text="THESIS">
-                <p>
-                  <strong>Palimpsest</strong> stores only a learned <em>method for writing knowledge into itself at read time</em>. Facts live transiently inside a fixed-size fast-weight matrix <strong>S</strong> that exists only while streaming—yielding <strong>constant memory</strong>, <strong>unbounded context</strong>, and zero external retrieval.
-                </p>
-              </div>
-
-              <div class="hero-cta-row">
-                <a href="#conditions" class="mag-btn primary magnetic-target" data-cursor="pill" data-cursor-text="EXPLORE">
-                  <span class="mag-inner">Inspect 3 Measured Conditions ↓</span>
-                </a>
-                <a href="#architecture" class="mag-btn magnetic-target" data-cursor="pill" data-cursor-text="MODULES">
-                  <span class="mag-inner">Browse 14 Repo Files →</span>
-                </a>
-              </div>
-            </div>
-
-            <!-- Interactive WebGL Liquid / Ripple Shader Canvas -->
-            <div class="webgl-substrate-card" id="webgl-card" data-cursor="pill" data-cursor-text="RIPPLE FIELD">
-              <canvas id="webgl-ripple-canvas"></canvas>
-
-              <div class="substrate-overlay-top">
-                <span>FIG 0.1 — FAST-WEIGHT STATE MATRIX S ∈ ℝ<sup>d×d</sup></span>
-                <span style="color: var(--vermilion); font-weight: 600;">● LIVE GLSL WAVE FIELD</span>
-              </div>
-
-              <div class="substrate-center-label">
-                <div class="substrate-equation">
-                  S<sub>t</sub> = γ<sub>t</sub> S<sub>t−1</sub> + β<sub>t</sub> (v<sub>t</sub> − S<sub>t−1</sub> k<sub>t</sub>) k<sub>t</sub><sup>⊤</sup>
-                </div>
-              </div>
-
-              <div class="substrate-overlay-bottom">
-                <span>MOVE OR CLICK TO WRITE INTO STATE</span>
-                <span id="webgl-coords">S[0.50, 0.50]</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Key Empirical Numbers Strip -->
-          <div class="metrics-strip">
-            <div class="metric-cell" data-cursor="magnifier" data-cursor-text="S0 RECALL">
-              <div class="eyebrow"><span class="dot"></span> CONDITION 01</div>
-              <div class="metric-val">8<span class="accent">×</span></div>
-              <div class="metric-desc">
-                <strong>Length generalisation</strong> on a fixed 16 KB state (28,930 params), trained on N=8 pairs and recalling up to N=64.
-              </div>
-            </div>
-
-            <div class="metric-cell" data-cursor="magnifier" data-cursor-text="CONTROL">
-              <div class="eyebrow"><span class="dot" style="background:var(--cobalt)"></span> CONDITION 02</div>
-              <div class="metric-val">29K <span style="font-size:1.5rem">vs</span> 116K</div>
-              <div class="metric-desc">
-                <strong>Inductive bias beats parameter count:</strong> 29K Palimpsest hits 1.00 recall@8 while 4× larger dense transformer plateaus at 0.14.
-              </div>
-            </div>
-
-            <div class="metric-cell" data-cursor="magnifier" data-cursor-text="REASONING">
-              <div class="eyebrow"><span class="dot"></span> CONDITION 03</div>
-              <div class="metric-val">+11 <span class="accent">hops</span></div>
-              <div class="metric-desc">
-                <strong>Runtime loop depth (z ← S z):</strong> 1,730 params (4 KB state) trained on depth 0–4 extrapolates to depth 15 (0.87 acc).
-              </div>
-            </div>
-
-            <div class="metric-cell" data-cursor="magnifier" data-cursor-text="T4 RUN">
-              <div class="eyebrow"><span class="dot" style="background:var(--emerald)"></span> T4 REAL TEXT</div>
-              <div class="metric-val">1.31 <span style="font-size:1.5rem">nat</span></div>
-              <div class="metric-desc">
-                <strong>TinyStories byte-level val loss</strong> at ~7.5M params (300 steps), beating dense softmax baseline (2.27) by ~1.0 nat.
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================
-           SECTION 02: PARALLAX ARCHITECTURE & COLOR INVERSION MAGNIFIER SPECIMEN
-           ====================================================================== -->
-      <section id="thesis" class="parallax-specimen-section">
-        <div class="bg-giant-numeral parallax-el" data-speed="-0.14" aria-hidden="true">01</div>
-
-        <div class="container">
-          <div class="specimen-grid">
-            <!-- High-Contrast Color Inversion Specimen Plate -->
-            <div class="inversion-plate" data-cursor="magnifier" data-cursor-text="DIFFERENCE LENS">
-              <div class="inversion-plate-header">
-                <span>OPTICAL SUBSTRATE SPECIMEN // MIX-BLEND-MODE: DIFFERENCE</span>
-                <span>HOVER TO INVERT</span>
-              </div>
-
-              <div class="inversion-quote">
-                “Length generalisation is not a property of the <span class="highlight">parameters</span>; it is a property of the <span class="highlight">state</span>.”
-              </div>
-
-              <p style="font-size: 14px; line-height: 1.6; color: rgba(244, 241, 234, 0.78); margin-bottom: 22px;">
-                Pass the circular inversion lens across this plate. Just as a palimpsest parchment is scraped clean and overwritten while preserving structural grain, fast weights separate the <em>operator</em> (static weights) from the <em>content</em> (transient state).
-              </p>
-
-              <div class="inversion-subgrid">
-                <div>
-                  <div style="color: rgba(244,241,234,0.55); font-size:10px;">STATIC WEIGHTS (θ)</div>
-                  <div style="margin-top:4px; font-weight:600;">Write / Update Rule Only</div>
-                </div>
-                <div>
-                  <div style="color: rgba(244,241,234,0.55); font-size:10px;">FAST STATE (S)</div>
-                  <div style="margin-top:4px; font-weight:600;">O(d²) Fixed-Memory Buffer</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Multi-Plane Parallax Explanation Cards -->
-            <div class="parallax-card-stack">
-              <div class="eyebrow">
-                <span class="dot"></span>
-                <span>ARCHITECTURAL THESIS — SUBSTRATE VS. SCALE</span>
-              </div>
-
-              <h2 class="serif-display" style="font-size: clamp(2.2rem, 3.8vw, 3.4rem);">
-                Why standard transformers hit a structural wall.
-              </h2>
-
-              <div class="p-layer-card accent-card parallax-el" data-speed="0.04">
-                <div style="font-family:var(--font-mono); font-size:11px; color:var(--vermilion); font-weight:600; margin-bottom:6px;">
-                  01 // FIXED-WINDOW COLLAPSE (8 / N)
-                </div>
-                <p style="font-size:14px; line-height:1.55; color:var(--ink);">
-                  A standard sliding-window baseline bounded by its training context <strong>L=8</strong> collapses the instant the stream outgrows it—capped strictly at <strong>8/N</strong> accuracy (0.50 at N=16, 0.25 at N=32, 0.12 at N=64).
-                </p>
-              </div>
-
-              <div class="p-layer-card parallax-el" data-speed="0.08">
-                <div style="font-family:var(--font-mono); font-size:11px; color:var(--cobalt); font-weight:600; margin-bottom:6px;">
-                  02 // HEBBIAN &amp; DELTA-RULE WRITER (palimpsest.py)
-                </div>
-                <p style="font-size:14px; line-height:1.55; color:var(--ink);">
-                  With an exact capacity law of ~<em>d</em> associations in a <em>d</em>-dimensional state, a 128-dim Hebbian writer holds 1.00 recall through N=256 without growing a single byte of memory.
-                </p>
-              </div>
-
-              <div class="p-layer-card parallax-el" data-speed="0.12">
-                <div style="font-family:var(--font-mono); font-size:11px; color:var(--emerald); font-weight:600; margin-bottom:6px;">
-                  03 // INFERENCE-TIME COMPUTE KNOB (chain.py)
-                </div>
-                <p style="font-size:14px; line-height:1.55; color:var(--ink);">
-                  Transformers spend a <em>trained layer</em> per reasoning hop. Recurrent Palimpsest iterates <code>z ← S z</code> for <strong>L</strong> loops at inference—turning reasoning depth into a runtime argument.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================
-           SECTION 03: STICKY SLIDE / PINNED SECTION — THE 3 MEASURED CONDITIONS
-           ====================================================================== -->
-      <section id="conditions" class="sticky-conditions-wrapper" aria-label="Three measured empirical conditions">
-        <div class="sticky-conditions-stage">
-          <div class="stage-topbar">
-            <div class="eyebrow">
-              <span class="dot"></span>
-              <span>FINDINGS.MD — PINNED EMPIRICAL DOSSIER (SCROLL TO STEP)</span>
-            </div>
-
-            <div class="condition-tabs" role="tablist">
-              <button type="button" class="cond-tab active" data-slide-target="0">COND. 01: S0 RECALL</button>
-              <button type="button" class="cond-tab" data-slide-target="1">COND. 02: 29K VS 116K</button>
-              <button type="button" class="cond-tab" data-slide-target="2">COND. 03: 15-HOP LOOPS</button>
-            </div>
-          </div>
-
-          <div class="stage-slides-viewport">
-            <!-- SLIDE 1: CONDITION 1 -->
-            <article class="condition-slide is-active" data-slide="0">
-              <div>
-                <div class="eyebrow"><span class="dot"></span> CONDITION 01 // FAST-WEIGHT MEMORY</div>
-                <h3 class="slide-title">8× Length Generalisation on a 16 KB State.</h3>
-                <p class="slide-body">
-                  A <strong>28,930-parameter</strong> writer (<code>s0.py</code>, <code>palimpsest.py</code>) with a fixed <strong>16 KB state</strong> was trained exclusively on streams of <strong>N=8</strong> key→value pairs. At test time, without resizing the state or adding retrieval, it recalls streams up to 64 pairs long.
-                </p>
-                <div style="font-family:var(--font-mono); font-size:12px; padding:12px 14px; background:var(--bg-stone); border-left:3px solid var(--vermilion);">
-                  Finite-difference gradient check verified to <strong>3e-6</strong>.
-                </div>
-              </div>
-
-              <div class="data-panel">
-                <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:11px;">
-                  <span>PANEL B — TRAINED WRITER (N_TRAIN = 8)</span>
-                  <span style="color:var(--vermilion);">16 KB FIXED STATE</span>
-                </div>
-
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Stream Length (N)</th>
-                      <th>N=8 (Train)</th>
-                      <th>N=16 (2×)</th>
-                      <th>N=32 (4×)</th>
-                      <th>N=64 (8×)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr class="highlight-row">
-                      <td>Palimpsest (28.9K)</td>
-                      <td>1.00</td>
-                      <td>0.98</td>
-                      <td>0.84</td>
-                      <td>0.54</td>
-                    </tr>
-                    <tr>
-                      <td>Fixed Window (L=8)</td>
-                      <td>1.00</td>
-                      <td>0.50</td>
-                      <td>0.25</td>
-                      <td>0.12</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <div class="bar-chart-group">
-                  <div class="bar-row">
-                    <span>N=8 (1×)</span>
-                    <div class="bar-track"><div class="bar-fill vermilion" style="width:100%"></div></div>
-                    <span>1.00</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>N=16 (2×)</span>
-                    <div class="bar-track"><div class="bar-fill vermilion" style="width:98%"></div></div>
-                    <span>0.98</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>N=32 (4×)</span>
-                    <div class="bar-track"><div class="bar-fill vermilion" style="width:84%"></div></div>
-                    <span>0.84</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>N=64 (8×)</span>
-                    <div class="bar-track"><div class="bar-fill vermilion" style="width:54%"></div></div>
-                    <span>0.54</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <!-- SLIDE 2: CONDITION 2 -->
-            <article class="condition-slide" data-slide="1">
-              <div>
-                <div class="eyebrow"><span class="dot" style="background:var(--cobalt)"></span> CONDITION 02 // HONEST CONTROL</div>
-                <h3 class="slide-title">Inductive Bias Beats 4× Parameter Count.</h3>
-                <p class="slide-body">
-                  In <code>control_dense.py</code>, a dense transformer with <strong>4× the parameters</strong> (<strong>116,096</strong> vs. <strong>28,930</strong>) and full self-attention was trained on the exact same 8-pair streams. Even with positional embeddings, a 2→4→8 curriculum, and per-token supervision, it plateaus at <strong>0.09–0.16</strong>.
-                </p>
-                <div style="font-family:var(--font-mono); font-size:12px; padding:12px 14px; background:var(--bg-stone); border-left:3px solid var(--cobalt);">
-                  “More parameters did not buy the capability; a different substrate did.”
-                </div>
-              </div>
-
-              <div class="data-panel">
-                <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:11px;">
-                  <span>HEAD-TO-HEAD CONTROL (SAME DATA &amp; BUDGET)</span>
-                  <span style="color:var(--cobalt);">29K VS. 116K PARAMS</span>
-                </div>
-
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Architecture</th>
-                      <th>Params</th>
-                      <th>N=8</th>
-                      <th>N=16</th>
-                      <th>N=32</th>
-                      <th>N=64</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr class="highlight-row">
-                      <td>Palimpsest Writer</td>
-                      <td>28,930</td>
-                      <td>1.00</td>
-                      <td>0.97</td>
-                      <td>0.84</td>
-                      <td>0.45</td>
-                    </tr>
-                    <tr>
-                      <td>Dense Transformer</td>
-                      <td>116,096</td>
-                      <td>0.14</td>
-                      <td>0.08</td>
-                      <td>0.09</td>
-                      <td>0.09</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <div class="bar-chart-group">
-                  <div class="bar-row">
-                    <span>Palimpsest N=8</span>
-                    <div class="bar-track"><div class="bar-fill cobalt" style="width:100%"></div></div>
-                    <span>1.00</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Dense N=8</span>
-                    <div class="bar-track"><div class="bar-fill" style="width:14%"></div></div>
-                    <span>0.14</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Palimpsest N=16</span>
-                    <div class="bar-track"><div class="bar-fill cobalt" style="width:97%"></div></div>
-                    <span>0.97</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Dense N=16</span>
-                    <div class="bar-track"><div class="bar-fill" style="width:8%"></div></div>
-                    <span>0.08</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-
-            <!-- SLIDE 3: CONDITION 3 -->
-            <article class="condition-slide" data-slide="2">
-              <div>
-                <div class="eyebrow"><span class="dot" style="background:var(--emerald)"></span> CONDITION 03 // RECURRENT REASONING</div>
-                <h3 class="slide-title">1,730 Params Extrapolate 11 Hops Past Training.</h3>
-                <p class="slide-body">
-                  Stream a random 8-node permutation graph into a <strong>4 KB fast-weight state</strong> (<code>chain.py</code>, <code>robust_chain.py</code>), then loop <code>z ← S z</code> for <strong>L</strong> iterations using the exact same weights. Trained only on depths <strong>0–4</strong>, it scores <strong>0.87 at depth 15</strong>—and even 1-hop training composes to depth 10!
-                </p>
-                <div style="font-family:var(--font-mono); font-size:12px; padding:12px 14px; background:var(--bg-stone); border-left:3px solid var(--emerald);">
-                  V=16 scale-up (16 KB state, ~3,800 params): <strong>1.00</strong> through L8, <strong>0.98</strong> at L10.
-                </div>
-              </div>
-
-              <div class="data-panel">
-                <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:11px;">
-                  <span>V=8 GRAPH EXTRAPOLATION (TRAINED DEPTH 0–4)</span>
-                  <span style="color:var(--emerald);">1,730 PARAMS / 4 KB</span>
-                </div>
-
-                <table class="data-table">
-                  <thead>
-                    <tr>
-                      <th>Hop Depth (L)</th>
-                      <th>L=1..6</th>
-                      <th>L=8</th>
-                      <th>L=10</th>
-                      <th>L=12</th>
-                      <th>L=15</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr class="highlight-row">
-                      <td>Train L ∈ [0..4]</td>
-                      <td>1.00</td>
-                      <td>0.99</td>
-                      <td>0.97</td>
-                      <td>0.93</td>
-                      <td>0.87</td>
-                    </tr>
-                    <tr>
-                      <td>Train L = 1 Only</td>
-                      <td>1.00→0.85</td>
-                      <td>—</td>
-                      <td>0.58</td>
-                      <td>—</td>
-                      <td>—</td>
-                    </tr>
-                  </tbody>
-                </table>
-
-                <div class="bar-chart-group">
-                  <div class="bar-row">
-                    <span>Depth L=4 (Train)</span>
-                    <div class="bar-track"><div class="bar-fill" style="background:var(--emerald); width:100%"></div></div>
-                    <span>1.00</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Depth L=8 (+4)</span>
-                    <div class="bar-track"><div class="bar-fill" style="background:var(--emerald); width:99%"></div></div>
-                    <span>0.99</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Depth L=12 (+8)</span>
-                    <div class="bar-track"><div class="bar-fill" style="background:var(--emerald); width:93%"></div></div>
-                    <span>0.93</span>
-                  </div>
-                  <div class="bar-row">
-                    <span>Depth L=15 (+11)</span>
-                    <div class="bar-track"><div class="bar-fill" style="background:var(--emerald); width:87%"></div></div>
-                    <span>0.87</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </div>
-
-          <div class="stage-bottombar">
-            <span id="sticky-slide-indicator">SLIDE 01 / 03 — ASSOCIATIVE RECALL CAPACITY LAW</span>
-            <span>CONTINUE SCROLLING TO ADVANCE ↓</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================
-           SECTION 04: HORIZONTAL SCROLL SECTION — REPOSITORY ARCHITECTURE CARDS
-           ====================================================================== -->
-      <section id="architecture" class="horizontal-scroll-wrapper" aria-label="Repository modules horizontal gallery">
-        <div class="horizontal-sticky-stage">
-          <div class="horiz-header">
-            <div>
-              <div class="eyebrow"><span class="dot" style="background:var(--cobalt)"></span> REPOSITORY BLUEPRINT — HORIZONTAL SCROLL TRACK</div>
-              <h2 class="serif-display" style="font-size: clamp(2rem, 3.6vw, 3.2rem); margin-top:8px;">
-                Reproducible Architecture Modules
-              </h2>
-            </div>
-            <div style="font-family:var(--font-mono); font-size:11px; color:var(--ink-muted);">
-              SCROLL VERTICALLY TO TRAVERSE 6 CORE MODULES →
-            </div>
-          </div>
-
-          <div class="horiz-track" id="horiz-track">
-            <!-- Card 1 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="WRITER">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">palimpsest.py</span>
-                  <span class="module-status">● GRADCHECK 4e-7</span>
-                </div>
-                <h3 class="module-title">Gated Delta-Rule Fast-Weight Writer</h3>
-                <p class="module-desc">
-                  Core NumPy implementation of the gated linear-attention state with error-correcting delta updates. Writes key-value bindings into a fixed O(d²) matrix without growing sequence memory.
-                </p>
-              </div>
-              <pre class="module-code-snippet"># Delta-rule state update (constant O(d^2))
-err = v_t - (S @ k_t)
-S = gamma_t * S + beta_t * np.outer(err, k_t)
-y_t = S @ q_t</pre>
-            </article>
-
-            <!-- Card 2 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="S0 TEST">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">s0.py</span>
-                  <span class="module-status">● VERIFIED CPU</span>
-                </div>
-                <h3 class="module-title">S0 Kill-Switch Capacity Experiment</h3>
-                <p class="module-desc">
-                  Proves both Panel A (exact capacity law: d-dim Hebbian state holds ~d pairs up to N=256) and Panel B (28,930-param writer trained at N=8 recalling N=64 on a 16 KB state).
-                </p>
-              </div>
-              <pre class="module-code-snippet">python s0.py
-# N=8: 1.00 | N=16: 0.98 | N=32: 0.84 | N=64: 0.54
-# Window baseline collapses at 8/N (0.12 @ N=64)</pre>
-            </article>
-
-            <!-- Card 3 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="CONTROL">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">control_dense.py</span>
-                  <span class="module-status">● VERIFIED CPU</span>
-                </div>
-                <h3 class="module-title">Honest 4× Parameter Dense Control</h3>
-                <p class="module-desc">
-                  116,096-parameter full-attention transformer trained on identical 8-pair streams with positional embeddings and 2→4→8 curriculum. Plateaus at 0.09–0.16, isolating substrate advantage.
-                </p>
-              </div>
-              <pre class="module-code-snippet"># 116K Dense Transformer vs 29K Palimpsest
-# Dense:      N=8 -> 0.14 | N=16 -> 0.08
-# Palimpsest: N=8 -> 1.00 | N=16 -> 0.97</pre>
-            </article>
-
-            <!-- Card 4 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="RECURRENT">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">chain.py</span>
-                  <span class="module-status">● GRADCHECK 8e-8</span>
-                </div>
-                <h3 class="module-title">Latent State Recurrence (z ← S z)</h3>
-                <p class="module-desc">
-                  Streams an 8-node directed graph into a 4 KB fast-weight state (1,730 params) and iterates the state L times at inference. Each loop traverses one graph edge without extra layers.
-                </p>
-              </div>
-              <pre class="module-code-snippet">for step in range(L_hops):
-    z = S @ z   # Runtime compute knob, 0 new params
-logits = decoder(z)</pre>
-            </article>
-
-            <!-- Card 5 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="SCALE V16">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">robust_chain.py</span>
-                  <span class="module-status">● VERIFIED CPU</span>
-                </div>
-                <h3 class="module-title">Multi-Seed &amp; V=16 Graph Scale-Up</h3>
-                <p class="module-desc">
-                  Validates 3 random seeds out to depth L=15 (0.87 acc) and scales to 16-node graphs with a 16 KB state (~3,800 params), achieving 1.00 accuracy through L8 and 0.98 at L10.
-                </p>
-              </div>
-              <pre class="module-code-snippet">python robust_chain.py v8   # 3 seeds -> L=15 (0.87)
-python robust_chain.py v16  # 16 nodes -> L=10 (0.98)</pre>
-            </article>
-
-            <!-- Card 6 -->
-            <article class="repo-module-card" data-cursor="pill" data-cursor-text="TESLA T4">
-              <div>
-                <div class="module-badge-row">
-                  <span class="module-filename">t4_experiment.py</span>
-                  <span class="module-status pending">◐ 300-STEP SIGNAL</span>
-                </div>
-                <h3 class="module-title">Real-Text TinyStories Head-to-Head</h3>
-                <p class="module-desc">
-                  PyTorch fp16 port comparing ~7.5M dense softmax vs. ~7.5M Palimpsest linear on 20M chars of byte-level TinyStories. Reaches 1.31 val loss vs. 2.27 dense at 300 steps.
-                </p>
-              </div>
-              <pre class="module-code-snippet">python t4_experiment.py --fp16 --steps 2000 --T 256
-# Preliminary 300-step val T=256:
-# Dense: 2.27 nats | Palimpsest: 1.31 nats</pre>
-            </article>
-          </div>
-
-          <div class="horiz-progress-bar">
-            <div class="horiz-progress-fill" id="horiz-progress-fill"></div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================
-           SECTION 05: T4 BENCHMARK & INTERACTIVE FAST-WEIGHT MATRIX INSPECTOR
-           ====================================================================== -->
-      <section id="t4-benchmark" class="t4-section">
-        <div class="container">
-          <div class="eyebrow"><span class="dot" style="background:var(--emerald)"></span> S1 REAL-TEXT TELEMETRY &amp; LIVE STATE INSPECTOR</div>
-          <h2 class="serif-display" style="font-size: clamp(2.2rem, 4vw, 3.6rem); margin-top: 10px;">
-            Preliminary T4 Results &amp; Interactive Fast-Weight State
-          </h2>
-
-          <div class="t4-grid">
-            <!-- T4 Table & Caveats -->
-            <div class="data-panel">
-              <div style="display:flex; justify-content:space-between; font-family:var(--font-mono); font-size:11px;">
-                <span>TINYSTORIES (20M CHARS, FP16 TESLA T4)</span>
-                <span>300 STEPS, T=256</span>
-              </div>
-
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th>Model Arm</th>
-                    <th>Params</th>
-                    <th>Train Loss</th>
-                    <th>Val T=256</th>
-                    <th>Val T=512</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>Dense Softmax</td>
-                    <td>7,485,696</td>
-                    <td>2.28</td>
-                    <td>2.27</td>
-                    <td>2.33</td>
-                  </tr>
-                  <tr class="highlight-row">
-                    <td>Palimpsest Linear</td>
-                    <td>7,504,176</td>
-                    <td>1.36</td>
-                    <td>1.31</td>
-                    <td>1.37</td>
-                  </tr>
-                </tbody>
-              </table>
-
-              <p style="font-size:13px; line-height:1.55; color:var(--ink-muted); margin-top:18px;">
-                <strong>Stated Plainly (Caveats):</strong> This is a preliminary 300-step signal where both arms are undertrained. Both arms degrade by ~0.05 nats at 2× context (T=512), showing superior <em>sample/parameter quality</em> at equal budget rather than confirmed length generalisation on natural language yet. The confirming run requires 2,000+ steps with a chunked kernel.
-              </p>
-            </div>
-
-            <!-- Interactive Fast-Weight State Matrix Simulator -->
-            <div class="simulator-box" data-cursor="hover">
-              <div style="display:flex; justify-content:space-between; align-items:center; font-family:var(--font-mono); font-size:11px;">
-                <span>INTERACTIVE FAST-WEIGHT MATRIX S (8×4 SLICE)</span>
-                <span id="sim-step-counter" style="color:var(--vermilion); font-weight:600;">STREAM TOKENS: 0</span>
-              </div>
-
-              <div class="matrix-grid" id="matrix-grid" aria-label="Fast-weight matrix cells"></div>
-
-              <div class="sim-controls">
-                <button type="button" id="sim-write-btn" class="mag-btn primary magnetic-target" data-cursor="pill" data-cursor-text="WRITE">
-                  <span class="mag-inner">+ Stream Key→Value</span>
-                </button>
-                <button type="button" id="sim-loop-btn" class="mag-btn magnetic-target" data-cursor="pill" data-cursor-text="HOP">
-                  <span class="mag-inner">↻ Run Hop (z ← Sz)</span>
-                </button>
-                <button type="button" id="sim-reset-btn" class="mag-btn magnetic-target" data-cursor="hover">
-                  <span class="mag-inner">Clear S</span>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================
-           SECTION 06: THE FALSIFIABLE BOUNDARY & REPRODUCIBILITY FOOTER
-           ====================================================================== -->
-      <footer id="reproduce" class="footer-section">
-        <div class="container">
-          <div class="footer-grid">
-            <div>
-              <div class="eyebrow" style="color:rgba(244,241,234,0.65);">
-                <span class="dot"></span> THE HONEST FALSIFIABLE BOUNDARY
-              </div>
-              <h2 class="serif-display" style="font-size: clamp(2rem, 3.6vw, 3.2rem); margin: 14px 0 18px;">
-                Grounded streaming vs. static trivia.
-              </h2>
-              <p style="font-size: 15px; line-height: 1.65; color: rgba(244, 241, 234, 0.8); max-width: 60ch;">
-                Palimpsest wins on <strong>grounded tasks</strong>—long-document QA, streaming comprehension, and in-context graph traversal where evidence arrives in the stream. It loses on <strong>static parametric trivia</strong> with no input document: <em>you cannot write into fast weights what you were never given</em>.
-              </p>
-            </div>
-
-            <div>
-              <div style="font-family:var(--font-mono); font-size:11px; color:rgba(244,241,234,0.65); text-transform:uppercase;">
-                REPRODUCE LOCALLY (CPU / COLAB T4)
-              </div>
-              <pre class="footer-command">python gradcheck_palimpsest.py  # PASS ~4e-7
-python s0.py                    # 8x recall on 16 KB
-python control_dense.py         # 29K vs 116K dense
-python robust_chain.py v8       # 11-hop extrapolation
-python t4_experiment.py --fp16 --steps 2000 --T 256</pre>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-    </main>
   </div>
-
-  <!-- ==========================================================================
-       INTERACTIVE ARCHITECTURE ENGINE (ALL 8 REQUESTED EFFECTS IN VANILLA JS/GLSL)
-       ========================================================================== -->
-  <script>
-    (function () {
-      'use strict';
-
-      /* ------------------------------------------------------------------------
-         1. SMOOTH MOMENTUM SCROLLING ENGINE (Inertial Lerp + Anchor & Resize Sync)
-         ------------------------------------------------------------------------ */
-      const smoothViewport = document.getElementById('smooth-viewport');
-      const smoothContent = document.getElementById('smooth-content');
-      const scrollMeter = document.getElementById('scroll-meter');
-
-      let targetScrollY = 0;
-      let currentScrollY = 0;
-      const scrollEase = 0.088;
-      let maxScroll = 0;
-
-      function updateBodyHeight() {
-        if (!smoothContent) return;
-        const contentHeight = smoothContent.getBoundingClientRect().height;
-        document.body.style.height = contentHeight + 'px';
-        maxScroll = Math.max(0, contentHeight - window.innerHeight);
-      }
-
-      window.addEventListener('resize', updateBodyHeight);
-      window.addEventListener('load', updateBodyHeight);
-      const resizeObserver = new ResizeObserver(updateBodyHeight);
-      resizeObserver.observe(smoothContent);
-
-      window.addEventListener('scroll', () => {
-        targetScrollY = window.scrollY || window.pageYOffset;
-      }, { passive: true });
-
-      // Smooth anchor navigation
-      document.querySelectorAll('a[href^="#"]').forEach((anchor) => {
-        anchor.addEventListener('click', (e) => {
-          const targetId = anchor.getAttribute('href');
-          if (!targetId || targetId === '#') return;
-          const el = document.querySelector(targetId);
-          if (!el) return;
-          e.preventDefault();
-          const rect = el.getBoundingClientRect();
-          const destination = Math.min(maxScroll, Math.max(0, currentScrollY + rect.top - 64));
-          window.scrollTo({ top: destination, behavior: 'auto' });
-          targetScrollY = destination;
-        });
-      });
-
-      /* ------------------------------------------------------------------------
-         2. DUAL-LAYER CURSOR MORPHING + COLOR INVERSION MAGNIFIER LENS
-         ------------------------------------------------------------------------ */
-      const cursorLens = document.getElementById('cursor-lens');
-      const cursorReticle = document.getElementById('cursor-reticle');
-      const cursorTag = document.getElementById('cursor-tag');
-      const toggleInversionBtn = document.getElementById('toggle-inversion-btn');
-      const hudLensBtn = document.getElementById('hud-lens-btn');
-
-      let mouseX = window.innerWidth * 0.5;
-      let mouseY = window.innerHeight * 0.5;
-      let lensX = mouseX;
-      let lensY = mouseY;
-      let persistentMagnifier = false;
-
-      function setLensMode(mode, labelText) {
-        cursorLens.classList.remove('is-hovering', 'is-magnifier', 'is-pill');
-        cursorReticle.classList.remove('has-label');
-
-        if (persistentMagnifier) {
-          cursorLens.classList.add('is-magnifier');
-          if (labelText) {
-            cursorTag.textContent = labelText;
-            cursorReticle.classList.add('has-label');
-          }
-          return;
-        }
-
-        if (mode === 'hover') {
-          cursorLens.classList.add('is-hovering');
-        } else if (mode === 'magnifier') {
-          cursorLens.classList.add('is-magnifier');
-        } else if (mode === 'pill') {
-          cursorLens.classList.add('is-pill');
-        }
-
-        if (labelText) {
-          cursorTag.textContent = labelText;
-          cursorReticle.classList.add('has-label');
-        }
-      }
-
-      function togglePersistentInversion() {
-        persistentMagnifier = !persistentMagnifier;
-        toggleInversionBtn.classList.toggle('active-toggle', persistentMagnifier);
-        hudLensBtn.classList.toggle('is-on', persistentMagnifier);
-        hudLensBtn.textContent = persistentMagnifier ? 'Invert Lens: 210px' : 'Invert Lens: 36px';
-        setLensMode(persistentMagnifier ? 'magnifier' : null, persistentMagnifier ? 'INVERT LENS' : '');
-      }
-
-      toggleInversionBtn.addEventListener('click', togglePersistentInversion);
-      hudLensBtn.addEventListener('click', togglePersistentInversion);
-
-      document.querySelectorAll('[data-cursor]').forEach((el) => {
-        el.addEventListener('mouseenter', () => {
-          setLensMode(el.getAttribute('data-cursor'), el.getAttribute('data-cursor-text'));
-        });
-        el.addEventListener('mouseleave', () => {
-          setLensMode(null, '');
-        });
-      });
-
-      /* ------------------------------------------------------------------------
-         3. PIXEL TRAIL / PARTICLE GRID HOVER EFFECT (High-DPI 14px Coordinate Grid)
-         ------------------------------------------------------------------------ */
-      const pixelCanvas = document.getElementById('pixel-trail-canvas');
-      const pCtx = pixelCanvas.getContext('2d');
-      const hudPixelBtn = document.getElementById('hud-pixel-btn');
-
-      let pixelTrailEnabled = true;
-      const gridSize = 14;
-      const pixelPalette = ['#D9381E', '#1B4DFF', '#121211', '#C88A1E', '#177245'];
-      const activePixels = new Map();
-      let lastGridKey = '';
-
-      function resizePixelCanvas() {
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        pixelCanvas.width = window.innerWidth * dpr;
-        pixelCanvas.height = window.innerHeight * dpr;
-        pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-      window.addEventListener('resize', resizePixelCanvas);
-      resizePixelCanvas();
-
-      function spawnPixelBlock(clientX, clientY, burst = false) {
-        if (!pixelTrailEnabled) return;
-        const gx = Math.floor(clientX / gridSize) * gridSize;
-        const gy = Math.floor(clientY / gridSize) * gridSize;
-        const key = `${gx},${gy}`;
-
-        if (!burst && key === lastGridKey) return;
-        lastGridKey = key;
-
-        const count = burst ? 10 : 1;
-        for (let i = 0; i < count; i++) {
-          const offsetX = burst ? (Math.floor(Math.random() * 5) - 2) * gridSize : 0;
-          const offsetY = burst ? (Math.floor(Math.random() * 5) - 2) * gridSize : 0;
-          const px = gx + offsetX;
-          const py = gy + offsetY;
-          const cellKey = `${px},${py}`;
-          activePixels.set(cellKey, {
-            x: px,
-            y: py,
-            alpha: burst ? 0.95 : 0.82,
-            decay: 0.022 + Math.random() * 0.018,
-            color: pixelPalette[Math.floor(Math.random() * pixelPalette.length)]
-          });
-        }
-      }
-
-      hudPixelBtn.addEventListener('click', () => {
-        pixelTrailEnabled = !pixelTrailEnabled;
-        hudPixelBtn.classList.toggle('is-on', pixelTrailEnabled);
-        hudPixelBtn.textContent = pixelTrailEnabled ? 'Pixel Grid: ON' : 'Pixel Grid: OFF';
-        if (!pixelTrailEnabled) activePixels.clear();
-      });
-
-      window.addEventListener('mousemove', (e) => {
-        mouseX = e.clientX;
-        mouseY = e.clientY;
-        spawnPixelBlock(mouseX, mouseY, false);
-      }, { passive: true });
-
-      window.addEventListener('mousedown', (e) => {
-        spawnPixelBlock(e.clientX, e.clientY, true);
-      }, { passive: true });
-
-      /* ------------------------------------------------------------------------
-         4. MAGNETIC BUTTONS (Spring/Lerp Field Attraction + Inner Text Parallax)
-         ------------------------------------------------------------------------ */
-      const magneticTargets = Array.from(document.querySelectorAll('.magnetic-target')).map((el) => ({
-        el,
-        inner: el.querySelector('.mag-inner'),
-        x: 0,
-        y: 0,
-        innerX: 0,
-        innerY: 0
-      }));
-
-      function updateMagneticButtons() {
-        for (let i = 0; i < magneticTargets.length; i++) {
-          const item = magneticTargets[i];
-          const rect = item.el.getBoundingClientRect();
-          const centerX = rect.left + rect.width * 0.5;
-          const centerY = rect.top + rect.height * 0.5;
-          const dx = mouseX - centerX;
-          const dy = mouseY - centerY;
-          const dist = Math.hypot(dx, dy);
-          const triggerRadius = Math.max(rect.width, rect.height) * 0.72 + 24;
-
-          let targetX = 0;
-          let targetY = 0;
-          let targetInnerX = 0;
-          let targetInnerY = 0;
-
-          if (dist < triggerRadius) {
-            const pull = (1 - dist / triggerRadius) * 0.34;
-            targetX = dx * pull;
-            targetY = dy * pull;
-            targetInnerX = dx * pull * 0.45;
-            targetInnerY = dy * pull * 0.45;
-          }
-
-          item.x += (targetX - item.x) * 0.18;
-          item.y += (targetY - item.y) * 0.18;
-          item.el.style.transform = `translate3d(${item.x.toFixed(2)}px, ${item.y.toFixed(2)}px, 0)`;
-
-          if (item.inner) {
-            item.innerX += (targetInnerX - item.innerX) * 0.18;
-            item.innerY += (targetInnerY - item.innerY) * 0.18;
-            item.inner.style.transform = `translate3d(${item.innerX.toFixed(2)}px, ${item.innerY.toFixed(2)}px, 0)`;
-          }
-        }
-      }
-
-      /* ------------------------------------------------------------------------
-         5. WEBGL LIQUID / RIPPLE SHADERS ("The Palimpsest Fast-Weight Field")
-         ------------------------------------------------------------------------ */
-      const glCanvas = document.getElementById('webgl-ripple-canvas');
-      const webglCard = document.getElementById('webgl-card');
-      const webglCoords = document.getElementById('webgl-coords');
-      const hudPulseBtn = document.getElementById('hud-pulse-btn');
-
-      const gl = glCanvas.getContext('webgl') || glCanvas.getContext('experimental-webgl');
-      let glProgram = null;
-      let uTimeLoc, uResLoc, uMouseLoc, uPulseLoc;
-      let glMouse = { x: 0.5, y: 0.5, targetX: 0.5, targetY: 0.5 };
-      let pulseStrength = 0.0;
-
-      if (gl) {
-        const vsSource = `
-          attribute vec2 a_pos;
-          void main() {
-            gl_Position = vec4(a_pos, 0.0, 1.0);
-          }
-        `;
-
-        const fsSource = `
-          precision highp float;
-          uniform float u_time;
-          uniform vec2 u_res;
-          uniform vec2 u_mouse;
-          uniform float u_pulse;
-
-          void main() {
-            vec2 uv = gl_FragCoord.xy / u_res.xy;
-            float aspect = u_res.x / max(u_res.y, 1.0);
-            vec2 p = vec2(uv.x * aspect, uv.y);
-            vec2 m = vec2(u_mouse.x * aspect, 1.0 - u_mouse.y);
-
-            float dist = distance(p, m);
-
-            // Liquid wave interference + mouse displacement ripple
-            float wave1 = sin(dist * 34.0 - u_time * 3.2) * exp(-dist * 4.2);
-            float wave2 = cos((p.x * 14.0 + p.y * 14.0) + u_time * 1.1) * 0.012;
-            float burst = sin(dist * 48.0 - u_time * 6.0) * exp(-dist * 3.0) * u_pulse;
-
-            vec2 displacedUV = uv + normalize(p - m + 0.0001) * (wave1 * 0.032 + burst * 0.05) + wave2;
-
-            // Crisp architectural fast-weight memory grid lines
-            vec2 grid = abs(fract(displacedUV * vec2(18.0, 12.0) - 0.5) - 0.5) / fwidth(displacedUV * vec2(18.0, 12.0));
-            float line = min(grid.x, grid.y);
-            float gridMask = 1.0 - min(line, 1.0);
-
-            // Archival stone paper base (#EAE5D9) + ink grid + vermilion/cobalt wave interference
-            vec3 paperCol = vec3(0.918, 0.898, 0.851);
-            vec3 inkCol   = vec3(0.071, 0.071, 0.067);
-            vec3 vermCol  = vec3(0.851, 0.220, 0.118);
-            vec3 cobCol   = vec3(0.106, 0.302, 1.000);
-
-            vec3 color = mix(paperCol, inkCol, gridMask * 0.22);
-
-            // Color the active ripple crest
-            float crest = smoothstep(0.01, 0.16, abs(wave1 + burst));
-            vec3 accent = mix(cobCol, vermCol, sin(u_time * 0.7 + dist * 6.0) * 0.5 + 0.5);
-            color = mix(color, accent, crest * 0.42);
-
-            gl_FragColor = vec4(color, 1.0);
-          }
-        `;
-
-        function compileShader(type, src) {
-          const s = gl.createShader(type);
-          gl.shaderSource(s, src);
-          gl.compileShader(s);
-          return s;
-        }
-
-        const vs = compileShader(gl.VERTEX_SHADER, vsSource);
-        const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
-        glProgram = gl.createProgram();
-        gl.attachShader(glProgram, vs);
-        gl.attachShader(glProgram, fs);
-        gl.linkProgram(glProgram);
-        gl.useProgram(glProgram);
-
-        const buf = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-
-        const posLoc = gl.getAttribLocation(glProgram, 'a_pos');
-        gl.enableVertexAttribArray(posLoc);
-        gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
-
-        uTimeLoc = gl.getUniformLocation(glProgram, 'u_time');
-        uResLoc = gl.getUniformLocation(glProgram, 'u_res');
-        uMouseLoc = gl.getUniformLocation(glProgram, 'u_mouse');
-        uPulseLoc = gl.getUniformLocation(glProgram, 'u_pulse');
-      }
-
-      function resizeWebGL() {
-        if (!gl || !glCanvas) return;
-        const rect = webglCard.getBoundingClientRect();
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        glCanvas.width = rect.width * dpr;
-        glCanvas.height = rect.height * dpr;
-        gl.viewport(0, 0, glCanvas.width, glCanvas.height);
-      }
-      window.addEventListener('resize', resizeWebGL);
-      resizeWebGL();
-
-      webglCard.addEventListener('mousemove', (e) => {
-        const rect = webglCard.getBoundingClientRect();
-        glMouse.targetX = (e.clientX - rect.left) / rect.width;
-        glMouse.targetY = (e.clientY - rect.top) / rect.height;
-        webglCoords.textContent = `S[${glMouse.targetX.toFixed(2)}, ${glMouse.targetY.toFixed(2)}]`;
-      }, { passive: true });
-
-      webglCard.addEventListener('click', () => {
-        pulseStrength = 1.25;
-      });
-
-      hudPulseBtn.addEventListener('click', () => {
-        pulseStrength = 1.5;
-      });
-
-      /* ------------------------------------------------------------------------
-         6, 7, 8. PARALLAX SCROLLING + STICKY SLIDE CONDITIONS + HORIZONTAL TRACK
-         ------------------------------------------------------------------------ */
-      const parallaxEls = Array.from(document.querySelectorAll('.parallax-el'));
-      const stickyWrapper = document.getElementById('conditions');
-      const conditionSlides = Array.from(document.querySelectorAll('.condition-slide'));
-      const condTabs = Array.from(document.querySelectorAll('.cond-tab'));
-      const stickyIndicator = document.getElementById('sticky-slide-indicator');
-
-      const slideMeta = [
-        'SLIDE 01 / 03 — ASSOCIATIVE RECALL CAPACITY LAW (S0.PY)',
-        'SLIDE 02 / 03 — HONEST DENSE CONTROL: 29K VS 116K (CONTROL_DENSE.PY)',
-        'SLIDE 03 / 03 — RUNTIME LOOP DEPTH: 11-HOP EXTRAPOLATION (CHAIN.PY)'
-      ];
-
-      let activeConditionIndex = 0;
-
-      function setActiveCondition(idx) {
-        if (idx === activeConditionIndex) return;
-        activeConditionIndex = idx;
-        conditionSlides.forEach((s, i) => s.classList.toggle('is-active', i === idx));
-        condTabs.forEach((t, i) => t.classList.toggle('active', i === idx));
-        if (stickyIndicator) stickyIndicator.textContent = slideMeta[idx];
-      }
-
-      condTabs.forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const targetIdx = Number(tab.getAttribute('data-slide-target'));
-          if (!stickyWrapper) return;
-          const wrapperTop = currentScrollY + stickyWrapper.getBoundingClientRect().top;
-          const scrollableSpan = stickyWrapper.offsetHeight - window.innerHeight;
-          const targetPos = wrapperTop + (targetIdx / 2.2) * scrollableSpan;
-          window.scrollTo({ top: targetPos, behavior: 'auto' });
-          targetScrollY = targetPos;
-          setActiveCondition(targetIdx);
-        });
-      });
-
-      const horizWrapper = document.getElementById('architecture');
-      const horizTrack = document.getElementById('horiz-track');
-      const horizProgressFill = document.getElementById('horiz-progress-fill');
-
-      function updateScrollDrivenSections() {
-        // 1. Multi-Plane Parallax Elements
-        const vh = window.innerHeight;
-        for (let i = 0; i < parallaxEls.length; i++) {
-          const el = parallaxEls[i];
-          const speed = parseFloat(el.getAttribute('data-speed') || '0.06');
-          const rect = el.getBoundingClientRect();
-          const offsetFromCenter = rect.top + rect.height * 0.5 - vh * 0.5;
-          el.style.transform = `translate3d(0, ${(offsetFromCenter * speed).toFixed(2)}px, 0)`;
-        }
-
-        // 2. Sticky Pinned Section (3 Empirical Conditions)
-        if (stickyWrapper) {
-          const rect = stickyWrapper.getBoundingClientRect();
-          const totalTravel = rect.height - window.innerHeight;
-          if (totalTravel > 0) {
-            const progress = Math.min(1, Math.max(0, -rect.top / totalTravel));
-            const slideIdx = progress < 0.34 ? 0 : progress < 0.68 ? 1 : 2;
-            setActiveCondition(slideIdx);
-          }
-        }
-
-        // 3. Horizontal Scroll Section (Repository Modules)
-        if (horizWrapper && horizTrack) {
-          const rect = horizWrapper.getBoundingClientRect();
-          const totalTravel = rect.height - window.innerHeight;
-          if (totalTravel > 0) {
-            const progress = Math.min(1, Math.max(0, -rect.top / totalTravel));
-            const maxTranslateX = Math.max(0, horizTrack.scrollWidth - window.innerWidth + 48);
-            horizTrack.style.transform = `translate3d(${(-progress * maxTranslateX).toFixed(2)}px, 0, 0)`;
-            if (horizProgressFill) {
-              horizProgressFill.style.width = `${(progress * 100).toFixed(1)}%`;
-            }
-          }
-        }
-      }
-
-      /* ------------------------------------------------------------------------
-         INTERACTIVE FAST-WEIGHT MATRIX SIMULATOR (Section 05)
-         ------------------------------------------------------------------------ */
-      const matrixGrid = document.getElementById('matrix-grid');
-      const simStepCounter = document.getElementById('sim-step-counter');
-      const simWriteBtn = document.getElementById('sim-write-btn');
-      const simLoopBtn = document.getElementById('sim-loop-btn');
-      const simResetBtn = document.getElementById('sim-reset-btn');
-
-      const cellCount = 32;
-      const matrixCells = [];
-      let streamCount = 0;
-
-      for (let i = 0; i < cellCount; i++) {
-        const cell = document.createElement('div');
-        cell.className = 'matrix-cell';
-        cell.style.backgroundColor = 'rgba(18, 18, 17, 0.05)';
-        matrixGrid.appendChild(cell);
-        matrixCells.push(cell);
-      }
-
-      function renderMatrixState(mode) {
-        const colors = ['#D9381E', '#1B4DFF', '#121211', '#177245'];
-        matrixCells.forEach((cell, idx) => {
-          const activation = Math.sin(streamCount * 1.7 + idx * 0.65) * 0.5 + 0.5;
-          if (streamCount === 0) {
-            cell.style.backgroundColor = 'rgba(18, 18, 17, 0.05)';
-            cell.style.transform = 'scale(1)';
-          } else if (activation > 0.48) {
-            const c = mode === 'loop' ? '#177245' : colors[(idx + streamCount) % colors.length];
-            cell.style.backgroundColor = c;
-            cell.style.transform = 'scale(0.94)';
-          } else {
-            cell.style.backgroundColor = 'rgba(18, 18, 17, 0.08)';
-            cell.style.transform = 'scale(1)';
-          }
-        });
-      }
-
-      simWriteBtn.addEventListener('click', () => {
-        streamCount += 1;
-        simStepCounter.textContent = `STREAM TOKENS: ${streamCount} (16 KB FIXED)`;
-        renderMatrixState('write');
-      });
-
-      simLoopBtn.addEventListener('click', () => {
-        if (streamCount === 0) streamCount = 1;
-        streamCount += 1;
-        simStepCounter.textContent = `INFERENCE LOOP z ← S z (DEPTH ${streamCount})`;
-        renderMatrixState('loop');
-      });
-
-      simResetBtn.addEventListener('click', () => {
-        streamCount = 0;
-        simStepCounter.textContent = 'STREAM TOKENS: 0';
-        renderMatrixState('reset');
-      });
-
-      /* ------------------------------------------------------------------------
-         MASTER 60FPS ANIMATION LOOP
-         ------------------------------------------------------------------------ */
-      const startTime = performance.now();
-
-      function masterLoop(now) {
-        const elapsed = (now - startTime) * 0.001;
-
-        // 1. Smooth Momentum Scroll Transform
-        currentScrollY += (targetScrollY - currentScrollY) * scrollEase;
-        if (Math.abs(targetScrollY - currentScrollY) < 0.05) {
-          currentScrollY = targetScrollY;
-        }
-        smoothContent.style.transform = `translate3d(0, ${(-currentScrollY).toFixed(2)}px, 0)`;
-
-        if (maxScroll > 0 && scrollMeter) {
-          scrollMeter.style.width = `${((currentScrollY / maxScroll) * 100).toFixed(2)}%`;
-        }
-
-        // 2. Update Parallax, Sticky Conditions & Horizontal Track
-        updateScrollDrivenSections();
-
-        // 3. Smooth Cursor Lens & Reticle Lerp
-        lensX += (mouseX - lensX) * 0.18;
-        lensY += (mouseY - lensY) * 0.18;
-        cursorLens.style.transform = `translate3d(${lensX.toFixed(2)}px, ${lensY.toFixed(2)}px, 0) translate(-50%, -50%)`;
-        cursorReticle.style.transform = `translate3d(${mouseX.toFixed(2)}px, ${mouseY.toFixed(2)}px, 0) translate(-50%, -50%)`;
-
-        // 4. Magnetic Buttons Spring Physics
-        updateMagneticButtons();
-
-        // 5. Pixel Trail Grid Decay & Render
-        pCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-        if (pixelTrailEnabled && activePixels.size > 0) {
-          activePixels.forEach((p, key) => {
-            p.alpha -= p.decay;
-            if (p.alpha <= 0) {
-              activePixels.delete(key);
-            } else {
-              pCtx.globalAlpha = p.alpha;
-              pCtx.fillStyle = p.color;
-              pCtx.fillRect(p.x + 1, p.y + 1, gridSize - 2, gridSize - 2);
-            }
-          });
-          pCtx.globalAlpha = 1;
-        }
-
-        // 6. WebGL Liquid / Ripple Shader Render
-        if (gl && glProgram) {
-          glMouse.x += (glMouse.targetX - glMouse.x) * 0.12;
-          glMouse.y += (glMouse.targetY - glMouse.y) * 0.12;
-          pulseStrength *= 0.94;
-
-          gl.uniform1f(uTimeLoc, elapsed);
-          gl.uniform2f(uResLoc, glCanvas.width, glCanvas.height);
-          gl.uniform2f(uMouseLoc, glMouse.x, glMouse.y);
-          gl.uniform1f(uPulseLoc, pulseStrength);
-          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        }
-
-        requestAnimationFrame(masterLoop);
-      }
-
-      updateBodyHeight();
-      requestAnimationFrame(masterLoop);
-    })();
-  </script>
+</section>
+
+<footer>
+  <div class="mono">Open source · NumPy + PyTorch</div><br>
+  <h2 data-speed="-0.06">Run it<br>yourself.</h2>
+  <div class="btns">
+    <a class="btn mag" href="https://github.com/nishantXnova/PALIMPSEST" target="_blank" rel="noopener noreferrer">Read the<br>code ↗</a>
+    <a class="btn mag" href="https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb" target="_blank" rel="noopener noreferrer">Open in<br>Colab ↗</a>
+  </div>
+  <p class="small">Palimpsest by Nishant Paudel. Every result on this page comes from the repo’s README and FINDINGS, failures included.</p>
+  <div class="wm" aria-hidden="true"><span class="n">Nishant Paudel</span><span class="g">github.com/nishantXnova</span></div>
+</footer>
+</div>
+
+<script>
+(function(){
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const app=$('#app'),clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+let vw=innerWidth,vh=innerHeight,y=0,mx=vw/2,my=vh/2,cx=mx,cy=my;
+/* thesis words */
+const th=$('#thesis');
+th.innerHTML=th.textContent.trim().split(/\s+/).map(w=>{const k=w.includes('*');return `<span class="w${k?' k':''}">${w.replace(/\*/g,'')}</span>`}).join(' ');
+/* *method* spans multi-word markers: re-mark by original text */
+const orig='A model stores no knowledge. It stores a *method* for writing knowledge into itself, and the knowledge lives in *fast weights* that only exist while it is *reading.*';
+let inK=false;const marks=[];orig.split(/\s+/).forEach(w=>{const s=w.startsWith('*'),e=w.endsWith('*')&&w.length>1;if(s)inK=true;marks.push(inK);if(e||(s&&e))inK=false;if(s&&w.endsWith('*')&&w.length>2)inK=false});
+const words=$$('.w');words.forEach((w,i)=>{w.classList.toggle('k',!!marks[i])});
+/* layout caches */
+let pins=[],pars=[],total=0;
+function measure(){vw=innerWidth;vh=innerHeight;
+ pins=$$('[data-pin]').map(el=>{const r=el.getBoundingClientRect();return{el,in:el.firstElementChild,top:r.top+y,h:el.offsetHeight}});
+ pars=$$('[data-speed]').map(el=>{const r=el.getBoundingClientRect();return{el,s:+el.dataset.speed,mid:r.top+y-(parseFloat(el.dataset.t)||0)+r.height/2}});
+ const tr=$('#track');tr._w=tr.scrollWidth;
+ total=app.offsetHeight;document.body.style.height=total+'px';
+ sizeGrid();sizeTrail();sizeGL()}
+/* cursor + magnets */
+const cur=$('#cur');
+addEventListener('mousemove',e=>{mx=e.clientX;my=e.clientY;trailAdd(mx,my);rippleMove(e)});
+document.addEventListener('mouseover',e=>{const t=e.target;
+ cur.classList.toggle('big',!!t.closest('a,.btn'));
+ cur.classList.toggle('bar',!!t.closest('[data-cur=text]'))});
+const mags=$$('.mag').map(el=>({el,x:0,y:0,tx:0,ty:0}));
+addEventListener('mousemove',e=>{mags.forEach(m=>{const r=m.el.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=Math.hypot(dx,dy),R=Math.max(r.width,r.height)*.9;
+ if(d<R){m.tx=dx*.4;m.ty=dy*.4}else{m.tx=0;m.ty=0}})});
+/* pixel trail */
+const tc=$('#trail'),tx=tc.getContext('2d');let cells=[],lastC='';const PX=16;
+function sizeTrail(){tc.width=vw;tc.height=vh}
+function trailAdd(x,y){const gx=Math.floor(x/PX),gy=Math.floor(y/PX),k=gx+','+gy;if(k===lastC)return;lastC=k;cells.push({gx,gy,a:1})}
+/* particle grid */
+const pg=$('#pg'),pc=pg.getContext('2d');let dots=[];
+function sizeGrid(){const r=pg.getBoundingClientRect(),dpr=Math.min(devicePixelRatio,2);pg.width=pg.clientWidth*dpr;pg.height=pg.clientHeight*dpr;pc.setTransform(dpr,0,0,dpr,0,0);
+ dots=[];const g=26,W=pg.clientWidth,H=pg.clientHeight;for(let i=g/2;i<W;i+=g)for(let j=g/2;j<H;j+=g)dots.push({hx:i,hy:j,x:i,y:j,vx:0,vy:0})}
+function drawGrid(){const r=pg.getBoundingClientRect();if(r.bottom<0||r.top>vh)return;
+ const px=mx-r.left,py=my-r.top;pc.clearRect(0,0,pg.clientWidth,pg.clientHeight);
+ for(const d of dots){const dx=d.x-px,dy=d.y-py,dist=Math.hypot(dx,dy);
+  if(dist<140){const f=(140-dist)/140;d.vx+=dx/dist*f*5;d.vy+=dy/dist*f*5}
+  d.vx+=(d.hx-d.x)*.06;d.vy+=(d.hy-d.y)*.06;d.vx*=.84;d.vy*=.84;d.x+=d.vx;d.y+=d.vy;
+  const off=Math.hypot(d.x-d.hx,d.y-d.hy),s=2+Math.min(off*.12,5);
+  pc.fillStyle=off>3?'#d6361b':'#15120e';pc.globalAlpha=off>3?1:.55;pc.fillRect(d.x-s/2,d.y-s/2,s,s)}
+ pc.globalAlpha=1}
+/* inversion lens */
+const inv=$('#inv'),base=$('#invBase'),lens=base.cloneNode(true);lens.className='lens c';lens.removeAttribute('id');lens.setAttribute('aria-hidden','true');
+lens.style.cssText='position:absolute;inset:0;background:var(--i);color:var(--p)';inv.appendChild(lens);
+let lr=0,lrt=0,lx=0,ly=0;
+inv.addEventListener('mouseenter',()=>lrt=170);inv.addEventListener('mouseleave',()=>lrt=0);
+lens.className='lens c';
+/* WebGL ripple */
+const gl=$('#gl'),g=gl.getContext('webgl');let prog,uT,uR,uRes,rips=[],tex,src=document.createElement('canvas'),last=[0,0],T0=performance.now();
+function paintSrc(){const w=src.width=1600,h=src.height=900,c=src.getContext('2d');
+ c.fillStyle='#e8e0cc';c.fillRect(0,0,w,h);
+ const lines=['a model stores no knowledge','a method for writing knowledge into itself','fast weights that only exist while reading','constant memory unbounded context no retrieval'];
+ for(let L=0;L<4;L++){c.save();c.translate(w/2,h/2);c.rotate((L-1.5)*.05);c.font=`italic 300 ${34+L*6}px Fraunces, Georgia, serif`;c.fillStyle=L===3?'rgba(21,18,14,.55)':`rgba(21,18,14,${.07+L*.04})`;
+  for(let r=-12;r<13;r++){const t=lines[(r+L+40)%4];c.fillText((t+'   ').repeat(4),-w/2-L*90+(r%2)*60,r*(40+L*5))}c.restore()}
+ c.fillStyle='rgba(214,54,27,.5)';c.font='italic 300 40px Fraunces, Georgia, serif';c.fillText('overwritten',w*.62,h*.3);c.fillText('overwritten',w*.12,h*.72)}
+function initGL(){if(!g)return;
+ const vs='attribute vec2 p;varying vec2 u;void main(){u=p*.5+.5;gl_Position=vec4(p,0,1);}';
+ const fs=`precision mediump float;varying vec2 u;uniform sampler2D t;uniform vec3 r[8];uniform float T;uniform vec2 res;
+ void main(){vec2 uv=vec2(u.x,1.-u.y),a=vec2(res.x/res.y,1.),o=vec2(0.);float hl=0.;
+ for(int i=0;i<8;i++){float age=T-r[i].z;if(age<0.||age>3.)continue;vec2 d=(uv-r[i].xy)*a;float L=length(d);float ring=exp(-pow((L-age*.35)*9.,2.))*exp(-age*1.3);o+=normalize(d+1e-4)*ring*.03;hl+=ring;}
+ vec3 c=texture2D(t,uv+o).rgb;c=mix(c,vec3(.84,.21,.11),clamp(hl*.35,0.,.4));gl_FragColor=vec4(c,1.);}`;
+ const mk=(t,s)=>{const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);return x};
+ prog=g.createProgram();g.attachShader(prog,mk(g.VERTEX_SHADER,vs));g.attachShader(prog,mk(g.FRAGMENT_SHADER,fs));g.linkProgram(prog);g.useProgram(prog);
+ const b=g.createBuffer();g.bindBuffer(g.ARRAY_BUFFER,b);g.bufferData(g.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),g.STATIC_DRAW);
+ const l=g.getAttribLocation(prog,'p');g.enableVertexAttribArray(l);g.vertexAttribPointer(l,2,g.FLOAT,false,0,0);
+ uT=g.getUniformLocation(prog,'T');uR=g.getUniformLocation(prog,'r');uRes=g.getUniformLocation(prog,'res');
+ tex=g.createTexture();g.bindTexture(g.TEXTURE_2D,tex);
+ g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_S,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_WRAP_T,g.CLAMP_TO_EDGE);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MIN_FILTER,g.LINEAR);g.texParameteri(g.TEXTURE_2D,g.TEXTURE_MAG_FILTER,g.LINEAR);
+ paintSrc();g.texImage2D(g.TEXTURE_2D,0,g.RGB,g.RGB,g.UNSIGNED_BYTE,src);
+ for(let i=0;i<8;i++)rips.push([0,0,-99])}
+function sizeGL(){const d=Math.min(devicePixelRatio,1.5);gl.width=gl.clientWidth*d;gl.height=gl.clientHeight*d;if(g)g.viewport(0,0,gl.width,gl.height)}
+let ri=0;function rippleMove(e){const r=gl.getBoundingClientRect();if(r.bottom<0||r.top>vh)return;
+ if(Math.hypot(e.clientX-last[0],e.clientY-last[1])<70)return;last=[e.clientX,e.clientY];
+ rips[ri++%8]=[(e.clientX-r.left)/r.width,(e.clientY-r.top)/r.height,(performance.now()-T0)/1000]}
+addEventListener('click',e=>{rippleMove({clientX:e.clientX,clientY:e.clientY});last=[-999,-999]});
+function drawGL(){if(!g)return;const r=gl.getBoundingClientRect();if(r.bottom<0||r.top>vh)return;
+ g.uniform1f(uT,(performance.now()-T0)/1000);g.uniform2f(uRes,gl.width,gl.height);g.uniform3fv(uR,new Float32Array(rips.flat()));g.drawArrays(g.TRIANGLE_STRIP,0,4)}
+/* main loop */
+function frame(){
+ y+=(scrollY-y)*.085;if(Math.abs(scrollY-y)<.05)y=scrollY;
+ app.style.transform=`translate3d(0,${-y}px,0)`;
+ for(const p of pins){const max=p.h-vh,pr=clamp((y-p.top)/max,0,1),off=clamp(y-p.top,0,max);p.in.style.transform=`translate3d(0,${off}px,0)`;
+  if(p.el.id==='hs'){const tr=$('#track');tr.style.transform=`translate3d(${-pr*(tr._w-vw)}px,0,0)`;
+   $$('[data-h]').forEach((n,i)=>n.style.transform=`translateX(${(pr*2-i*.5)*90}px)`)}
+  else{const n=Math.round(pr*1.25*words.length);words.forEach((w,i)=>w.classList.toggle('on',i<n))}}
+ for(const p of pars){p.el.style.transform=`translate3d(0,${(p.mid-y-vh/2)*p.s*-1}px,0)`}
+ $('#hero h1').style.transform=`translate3d(0,${y*.25}px,0)`;
+ cx+=(mx-cx)*.2;cy+=(my-cy)*.2;
+ const hw=cur.offsetWidth/2,hh=cur.offsetHeight/2;cur.style.transform=`translate3d(${cx-hw}px,${cy-hh}px,0)`;
+ for(const m of mags){m.x+=(m.tx-m.x)*.15;m.y+=(m.ty-m.y)*.15;m.el.style.transform=`translate3d(${m.x}px,${m.y}px,0)`}
+ tx.clearRect(0,0,vw,vh);tx.fillStyle='#d6361b';
+ cells=cells.filter(c=>(c.a-=.025)>0);for(const c of cells){tx.globalAlpha=c.a;tx.fillRect(c.gx*PX,c.gy*PX,PX-2,PX-2)}tx.globalAlpha=1;
+ const ir=inv.getBoundingClientRect();lr+=(lrt-lr)*.15;lens.style.clipPath=`circle(${lr}px at ${mx-ir.left}px ${my-ir.top}px)`;
+ drawGrid();drawGL();requestAnimationFrame(frame)}
+function start(){initGL();measure();frame()}
+addEventListener('resize',measure);addEventListener('load',()=>setTimeout(measure,200));
+(document.fonts&&document.fonts.ready?document.fonts.ready:Promise.resolve()).then(()=>{start();if(g){paintSrc();g.bindTexture(g.TEXTURE_2D,tex);g.texImage2D(g.TEXTURE_2D,0,g.RGB,g.RGB,g.UNSIGNED_BYTE,src)}setTimeout(measure,300)});
+})();
+</script>
 </body>
 </html>

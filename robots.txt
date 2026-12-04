@@ -1,0 +1,7 @@
+# Palimpsest — single-page empirical research showcase.
+# All content is public and crawlable. No staging or private paths exist.
+
+User-agent: *
+Allow: /
+
+# The canonical page is served at the site root (/).
