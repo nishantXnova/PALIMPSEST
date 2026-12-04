@@ -175,7 +175,18 @@ def test_chunked_delta_rules():
 
 
 def test_rope_baseline():
-    from t4_experiment import LM
+    from t4_experiment import LM, apply_rope
+    q = torch.tensor([[[[1.0, 2.0, 3.0, 4.0],
+                        [5.0, 6.0, 7.0, 8.0]]]])
+    q_rot, _ = apply_rope(q, q)
+    c1, s1 = torch.cos(torch.tensor(1.0)), torch.sin(torch.tensor(1.0))
+    c2, s2 = torch.cos(torch.tensor(0.01)), torch.sin(torch.tensor(0.01))
+    expected = torch.tensor([[
+        [5 * c1 - 6 * s1, 6 * c1 + 5 * s1,
+         7 * c2 - 8 * s2, 8 * c2 + 7 * s2]
+    ]])
+    assert torch.allclose(q_rot[0, 0, 1], expected[0, 0], atol=1e-6)
+
     model = LM(vocab=32, d=32, h=4, n_layer=1, dff=64, kind="softmax",
                max_T=64, use_pos=False, rope=True)
     x = torch.randint(0, 32, (2, 17))
