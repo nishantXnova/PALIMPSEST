@@ -255,8 +255,8 @@ shape:
 | Palimpsest (smoke) | 119,056 | 8 KB | **1.00** | 0.75 | 0.09 |
 | dense (smoke) | 217,472 | O(T) | — | — | — |
 
-At the short end the same Palimpsest checkpoint is at 1.00 on its 273-token
-training length; the dense arm (4 layers, staircase curriculum to 256 filler
+At the short end the same Palimpsest checkpoint scores 1.00 at 273, 512 and
+1,024 tokens; the dense arm (4 layers, staircase curriculum to 256 filler
 tokens, ~6K steps) scores 1.00 at 256, 0.56 at 512, 0.00 at 1,024 and cannot
 run past its 1,024-token eval cap. The Palimpsest arm was trained on random
 filler lengths up to 256, so the long columns are extrapolation.
@@ -264,8 +264,10 @@ filler lengths up to 256, so the long columns are extrapolation.
 The learned gates say why accuracy decays: layer 0 settles at a mean retention
 of `g≈0.97` per token, so a fact written early is decayed long before the
 query. That is a retention/optimisation limit of a 119K model trained on ≤256
-filler tokens, not a limit of the state size. The T4 arm has 56× more state
-(448 KB) and is trained longer, and is the actual measurement.
+filler tokens, not a limit of the state size. Raising the retention prior
+alone makes it worse (0.00 at 8K with `gate_bias=12`): a state that retains
+everything also retains filler noise. The T4 arm has 56× more state (448 KB)
+and is trained longer, and is the actual measurement.
 
 ```bash
 # the decisive run (~1.5-2 h on a T4; writes checkpoints, JSON + Markdown)

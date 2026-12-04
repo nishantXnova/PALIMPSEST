@@ -261,7 +261,7 @@ def retention_stats(model, cfg, args, device):
                 "gate_mean": float(g.mean()),
                 "gate_min": float(g.min()),
                 "gate_max": gmax,
-                "write_mean": float(w.mean()),
+                "filler_write_mean": float(w.mean()),
                 "horizon_tokens": 1.0 / max(1e-9, 1.0 - gmax),
             })
     return stats
@@ -362,7 +362,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         for i, s in enumerate(retention):
             print(f"  retention L{i}: gate mean {s['gate_mean']:.6f} "
                   f"[{s['gate_min']:.6f}, {s['gate_max']:.6f}]  "
-                  f"write {s['write_mean']:.4f}  "
+                  f"filler write {s['filler_write_mean']:.4f}  "
                   f"horizon ~{s['horizon_tokens']:,.0f} tok")
 
     # Training-length accuracy (a sanity check, not the headline).
