@@ -21,6 +21,13 @@ Presets
 The 10M arm gets 5x the steps of the 50M arm under `--equal-flops` (the
 equal-compute contract: same FLOPs, not same tokens).
 
+Vocabulary size matters: `K` sets how many distinct key (and value) tokens
+exist.  With `K=256` the target is a 256-way copy and both arms collapse to
+the uniform value marginal (loss -> ln 256) without ever learning the
+association.  `K=64` trains the association (Palimpsest -> 1.00 at short
+length) while dense still plateaus at the marginal, so the T4 preset uses 64.
+`--k` overrides it for experiments.
+
 Usage
 -----
   python longdoc_qa.py --preset smoke
@@ -59,7 +66,11 @@ PRESETS = {
         },
     },
     "t4": {
-        "K": 256, "FV": 32,
+        # K is the number of distinct key (and value) tokens.  K=256 makes the
+        # output a 256-way copy, and both arms collapse to the uniform value
+        # marginal (loss -> ln K) and never learn the association.  K=64 keeps
+        # the task a genuine 32-fact associative recall while being learnable.
+        "K": 64, "FV": 32,
         "N": 32, "F_train": 256, "M": 4,
         "steps": 4000, "batch": 16, "lr": 1e-3,
         "lens": [256, 512, 1024, 4096, 16384, 65536, 262144, 1048576],
@@ -301,12 +312,19 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     tokens = 0
     loss = None
     for step in range(steps):
-        use_stair = args.f_staircase or (
+        # Deep/wide arms get stuck at the uniform value marginal when trained
+        # on long filler from step 0 (see FINDINGS.md).  A short ramp from 0 to
+        # F_train lets them learn the retrieval circuit; random filler after
+        # that hardens it against noise (and is what gave the best long-context
+        # smoke result).  `--random-f` restores the old from-step-0 behaviour.
+        # Both arms get the same schedule; otherwise the substrate comparison
+        # is confounded by the curriculum.
+        use_stair = args.f_staircase
+        use_ramp = args.f_curriculum
+        use_ramp_random = args.ramp_random or (
             args.auto_curriculum and not (
-                args.random_f or args.f_curriculum) and kind == "softmax")
-        use_random = args.random_f or (
-            args.auto_curriculum and not (
-                args.f_staircase or args.f_curriculum) and kind == "linear")
+                args.random_f or args.f_staircase or args.f_curriculum))
+        use_random = args.random_f
         if use_stair:
             stages = []
             v = 8
@@ -316,15 +334,31 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             stages.append(args.F_train)
             idx = min(len(stages) - 1, int(step / max(1, steps / len(stages))))
             Ffill = stages[idx]
-        elif args.f_curriculum:
+        elif use_ramp:
             frac = min(1.0, step / max(1.0, 0.7 * steps))
             Ffill = int(args.F_train * frac)
+        elif use_ramp_random:
+            rwarm = max(1, int(args.ramp_frac * steps))
+            if step < rwarm:
+                Ffill = int(args.F_train * step / rwarm)
+            else:
+                Ffill = int(torch.randint(0, args.F_train + 1, (1,)).item())
         elif use_random:
             Ffill = int(torch.randint(0, args.F_train + 1, (1,)).item())
         else:
             Ffill = args.F_train
+        # Grow the number of facts from 2 to N early.  At small N the read has
+        # few distractors, so even deep/wide arms learn the association instead
+        # of collapsing to the uniform value marginal; the facts then grow
+        # while the retrieval circuit is already in place.
+        n_cur, m_cur = args.N, args.M
+        if args.n_curriculum:
+            nfrac = min(1.0, step / max(1.0, args.n_ramp_frac * steps))
+            floor = min(2, args.N)
+            n_cur = max(floor, int(floor + (args.N - floor) * nfrac))
+            m_cur = min(args.M, n_cur)
         x, y, mask = make_train_batch(
-            args.batch, args.N, Ffill, args.M,
+            args.batch, n_cur, Ffill, m_cur,
             cfg["K"], cfg["FV"], gen, device)
         with autocast_ctx(args.fp16 and device == "cuda"):
             logits = model(x)
@@ -370,6 +404,10 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     train_eval = eval_length(model, args, cfg, L_train, device, gen, kind)
     print(f"  train-length acc ({L_train} tok): "
           f"{train_eval.get('acc', train_eval['status'])}")
+    if kind == "linear" and train_eval.get("acc", 1.0) < 0.5:
+        print("  WARNING: the linear arm did not learn even the training "
+              "length. The long-context table below is measuring an "
+              "untrained model. If K > 96, re-run with --k 64.")
 
     evals = []
     for L in args.lens:
@@ -488,6 +526,12 @@ def main():
                     help="comma-separated input lengths")
     ap.add_argument("--n-facts", type=int, default=0,
                     help="override preset N (facts per document)")
+    ap.add_argument("--k", type=int, default=0,
+                    help="override preset K (distinct key/value tokens). Large "
+                         "K makes the output a K-way copy and can stall at the "
+                         "uniform marginal; K=64 is verified to train.")
+    ap.add_argument("--fv", type=int, default=0,
+                    help="override preset FV (filler-vocabulary size)")
     ap.add_argument("--f-train", type=int, default=0,
                     help="override preset filler tokens during training")
     ap.add_argument("--m-queries", type=int, default=0,
@@ -497,21 +541,40 @@ def main():
                          "cheap curriculum that stops filler writes drowning "
                          "the fact signal early in training")
     ap.add_argument("--f-curriculum", action="store_true",
-                    help="grow the filler length linearly to F_train")
+                    help="grow the filler length linearly to F_train (no "
+                         "random phase)")
+    ap.add_argument("--ramp-random", action="store_true",
+                    help="ramp filler 0->F_train, then sample random filler "
+                         "(the default)")
+    ap.add_argument("--ramp-frac", type=float, default=0.2,
+                    help="fraction of steps spent ramping before the random "
+                         "phase in --ramp-random")
+    ap.add_argument("--n-curriculum", dest="n_curriculum",
+                    action="store_true", default=True,
+                    help="grow the fact count 2->N over the first "
+                         "--n-ramp-frac of steps")
+    ap.add_argument("--no-n-curriculum", dest="n_curriculum",
+                    action="store_false")
+    ap.add_argument("--n-ramp-frac", type=float, default=0.5,
+                    help="fraction of steps spent growing the fact count")
     ap.add_argument("--f-staircase", action="store_true",
                     help="train at 8,16,...,F_train filler lengths in stages")
     ap.add_argument("--layers", type=int, default=0,
                     help="override preset layer count (debugging)")
     ap.add_argument("--auto-curriculum", dest="auto_curriculum",
                     action="store_true", default=True,
-                    help="random filler for linear arms, staircase for dense")
+                    help="ramp+random filler, identical for both arms")
     ap.add_argument("--no-auto-curriculum", dest="auto_curriculum",
                     action="store_false")
     ap.add_argument("--max-len", type=int, default=1_200_000)
     ap.add_argument("--gate-bias", type=float, default=10.0,
                     help="initial retention-gate bias for the linear arm")
-    ap.add_argument("--write-bias", type=float, default=-4.0,
-                    help="initial write-gate bias for the linear arm")
+    ap.add_argument("--write-bias", type=float, default=0.0,
+                    help="initial write-gate bias for the linear arm.  -4 "
+                         "(write=0.018) starves the read signal and makes "
+                         "deep/wide arms collapse to the uniform value "
+                         "marginal; 0 (write=0.5) trains and also improves "
+                         "short-context recall in the smoke")
     ap.add_argument("--equal-flops", dest="equal_flops", action="store_true",
                     default=True)
     ap.add_argument("--no-equal-flops", dest="equal_flops",
@@ -526,6 +589,12 @@ def main():
     args = ap.parse_args()
 
     preset = PRESETS[args.preset]
+    args.K = args.k or preset["K"]
+    args.FV = args.fv or preset["FV"]
+    if args.K > 96:
+        print(f"WARNING: K={args.K} makes the target a {args.K}-way copy. "
+              f"This recipe collapses to the uniform value marginal above "
+              f"K~96; use --k 64 for a run that trains.")
     args.N = args.n_facts or preset["N"]
     args.F_train = args.f_train or preset["F_train"]
     args.M = args.m_queries or preset["M"]
@@ -540,7 +609,7 @@ def main():
                  if args.lens else preset["lens"])
     arms = (args.arms.split(",") if args.arms
             else list(preset["arms"]))
-    vocab = vocab_size(preset["K"], preset["FV"])
+    vocab = vocab_size(args.K, args.FV)
     seeds = [int(s) for s in args.seeds.split(",") if s]
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -555,7 +624,7 @@ def main():
     arm_cfgs = {}
     for a in arms:
         arm_cfgs[a] = {**preset["arms"][a],
-                       "K": preset["K"], "FV": preset["FV"]}
+                       "K": args.K, "FV": args.FV}
         if args.layers:
             arm_cfgs[a]["layers"] = args.layers
         print(f"  {a:16} {preset['arms'][a]}  "

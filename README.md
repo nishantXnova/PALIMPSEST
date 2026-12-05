@@ -247,6 +247,34 @@ same tokens). Palimpsest streams through a fixed **448 KB** state; dense
 recomputes softmax attention over the whole context and is skipped/OOM past
 `--dense-max-len`.
 
+The vocabulary knob `K` (distinct key/value tokens) is set to **64**. The
+first T4 attempt used `K=256` and every arm scored 0.00: the target was a
+256-way copy and both arms collapsed to the uniform value marginal
+(`loss → ln 256`) without ever learning the association. That is a task-design
+failure, not a result. With `K=64` the task still has 32 facts and up to 256
+filler tokens, but a CPU control reaches **1.00** while dense still plateaus at
+the marginal, so the long-context measurement is finally meaningful. `--k`
+overrides it.
+
+**Both arms train on the same schedule**, so the substrate comparison is fair.
+The number of facts grows 2 → 32 over the first half of training, and filler
+grows 0 → 256 over the first 20% then becomes random. Training a deep/wide arm
+at 32 facts and 256 filler from step 0 makes it collapse to the uniform value
+marginal (`loss → ln 64`) and never learn the association — even on the easiest
+`F=32` task. Growing the facts first gives the read few distractors, so the
+retrieval circuit forms; the filler ramp and random phase then harden it
+against noise. At `d=128, 4 layers` (stuck for 900 steps without it) this
+reaches **1.00 by step 440**. The 10M arm also needs a stronger initial write:
+`--write-bias 0` instead of `-4`, because `sigmoid(-4)=0.018` starves the read
+signal at this width. `--no-n-curriculum` / `--random-f` restore the old
+schedule; `--n-ramp-frac` and `--ramp-frac` set the lengths.
+
+The dense arm fails this task under every schedule tried on CPU (random,
+staircase, ramp+random, and the fact curriculum), so the short-length contrast
+is not a curriculum artifact. Its T4 arm uses the same schedule and a much
+larger step budget, and the run reports its training loss so an untrained
+baseline is visible rather than hidden.
+
 A local CPU smoke run (not the headline, one seed) shows the long-context
 shape:
 
@@ -260,6 +288,11 @@ At the short end the same Palimpsest checkpoint scores 1.00 at 273, 512 and
 tokens, ~6K steps) scores 1.00 at 256, 0.56 at 512, 0.00 at 1,024 and cannot
 run past its 1,024-token eval cap. The Palimpsest arm was trained on random
 filler lengths up to 256, so the long columns are extrapolation.
+
+Those numbers use the older `write_bias=-4` smoke recipe, which gives the best
+tiny-model long-context shape but cannot train the 10M-width arm. The current
+defaults (`write_bias=0` plus the curriculum) are chosen so the 10M arm learns;
+the smoke preset is now a pipeline test, and the 10M arm is the measurement.
 
 The learned gates say why accuracy decays: layer 0 settles at a mean retention
 of `g≈0.97` per token, so a fact written early is decayed long before the

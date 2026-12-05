@@ -172,11 +172,76 @@ The 256-token random curriculum is the best of the four. More filler or a
 higher retention prior both raise the amount of noise the state keeps, and the
 131K column never holds. The bottleneck is write selectivity, not state size.
 
+These smoke numbers use the older `write_bias=-4` recipe. That recipe learns
+and extrapolates at 119K but cannot train the 10M-width arm, which needs
+`write_bias=0` and a curriculum (below). The width fix changes the tiny model's
+curve, so the smoke preset is now only a pipeline test; the 10M arm is the
+actual measurement. The two facts are consistent: the init that lets a wide
+model escape the marginal is not the init that gives the best tiny-model
+extrapolation.
+
 Raising the retention prior alone is not a fix. With `gate_bias=12` the same
 119K model trained to 100% at 273 tokens but scored 1.00 at 1,024, 0.88 at
 2,048, 0.25 at 4,096 and 0.00 at 8,192: a state that retains everything also
 retains filler noise. Retention and write selectivity have to be learned
 together.
+
+### Task calibration: `K=256` was not learnable
+
+The first T4 run used `K=256` distinct key/value tokens and returned **0.00
+for all three arms**. It is reproducible on CPU, and it is not a memory or
+retention effect: the training loss sits at `ln 256 = 5.545`, i.e. the model
+outputs a uniform distribution over the 256 value tokens and never learns the
+association. The failure tracks the vocabulary size, not the model width.
+Holding `N=32`, 700 steps and the same recipe:
+
+| `K` | vocab | Palimpsest eval | dense eval |
+|---|---|---|---|
+| 64 | 160 | **1.00** | 0.02 |
+| 128 | 288 | 0.02 | — |
+| 256 | 544 | 0.02 | — |
+
+At `K=64` the linear arm learns the association in ~400 steps (1.00 at
+`d=128`, `N=32`), while the dense arm with RoPE (`d=128`, 2 layers) stays at
+the `ln 64` marginal — 0.02–0.05 even after 2,500 steps (loss 3.9–4.2). Depth
+and step budget matter for dense (a 4-layer arm with ~6K steps does learn
+short-range recall), so the T4 comparison uses the 4-layer dense arm.
+Raising the learning rate to 3e-3 or the write-gate bias from -4 to -2/0/+2
+does not move the `K=256` plateau, so this is a representational/optimisation
+barrier of the K-way copy, not an under-powered write. The T4 preset now uses
+`K=64`; the task still has 32 facts and up to 256 filler tokens, so the
+long-context question is unchanged. `--k` overrides it.
+
+### The second wall: initial write strength and curricula
+
+With `K=64` the small model trains, but the **T4-sized** arm (`d=448`,
+4 layers, 9.8M params) still sat at `ln 64 = 4.16` for its whole run. The
+architecture is fine: the same model fits one fixed batch to 1.00 in 50 steps,
+and a NumPy/torch gradient check passes. Two things unblock it:
+
+1. **Initial write gate.** The old default `write_bias=-4` starts the write at
+   `sigmoid(-4)=0.018`; at 256 filler tokens the fact signal is too weak to
+   beat the uniform marginal. `write_bias=0` starts it at 0.5 and the full
+   `d=448, 4-layer` model reaches **1.00 by step 200**.
+2. **Fact curriculum.** Growing the number of facts 2 → 32 over the first half
+   of training gives the read few distractors early. The `d=128, 4-layer`
+   model that was stuck for 900 steps reaches **1.00 by step 440**; `d=256`
+   reaches 1.00 by step 140.
+
+Filler length also matters: training a deep/wide arm at 256 filler from step 0
+collapses to the marginal, while a 0 → 256 ramp lets `d=96, 4 layers` reach
+0.95. LR warmup alone does nothing. The smoke-scale model keeps the best
+long-context behaviour when filler is sampled randomly from `0..F_train`
+throughout (1.00 at 8K), which is why the schedule still has a random phase.
+
+The dense arm fails this task under **every** schedule tried — random,
+staircase, ramp+random, and the fact curriculum — with loss stuck at
+`ln 64` and accuracy 0.02–0.05. Raising the supervised queries from 4 to 16
+per document also leaves it at the marginal (loss 3.89), so sparse query
+gradients are not the only cause. The T4 dense arms are 4–7 layers and train
+for thousands of steps, so they get a much larger optimisation budget than
+these CPU controls; the run reports their loss as well as accuracy so an
+untrained baseline is visible rather than hidden.
 
 The decisive command:
 
