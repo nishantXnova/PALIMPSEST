@@ -230,9 +230,11 @@ and a NumPy/torch gradient check passes. Two things unblock it:
 
 Filler length also matters: training a deep/wide arm at 256 filler from step 0
 collapses to the marginal, while a 0 → 256 ramp lets `d=96, 4 layers` reach
-0.95. LR warmup alone does nothing. The smoke-scale model keeps the best
-long-context behaviour when filler is sampled randomly from `0..F_train`
-throughout (1.00 at 8K), which is why the schedule still has a random phase.
+0.95. LR warmup alone does nothing. Sampling random filler from step 0 does
+**not** rescue the full-width arm either: at `d=448`, `write_bias=0` and plain
+random filler stays at `ln 64` (loss 4.17, acc 0.02) for 900 steps. The ramp is
+therefore required to create the circuit, and the random phase that follows is
+what hardens it.
 
 The dense arm fails this task under **every** schedule tried — random,
 staircase, ramp+random, and the fact curriculum — with loss stuck at
@@ -243,13 +245,107 @@ for thousands of steps, so they get a much larger optimisation budget than
 these CPU controls; the run reports their loss as well as accuracy so an
 untrained baseline is visible rather than hidden.
 
-The decisive command:
+### The 10M arm: recall is solved, retention is not
+
+A 1,000-step CPU probe of the exact T4 arm (`d=448`, 4 layers, 9.8M params,
+448 KB state; `K=64`, `N=32`, `F_train=256`, `write_bias=0`, ramp+random)
+learns the task completely — loss 0.00 and batch accuracy 1.00 from step 150 —
+and scores:
+
+| 321 tok | 1,024 | 8,192 | 32,768 |
+|---|---|---|---|
+| **1.00** | **1.00** | 0.75 | 0.00 |
+
+The learned gates say why the long columns fall: the mean filler write is
+**0.40** (the model never learned to close the write gate on filler) and the
+per-layer retention horizons are **≈6K tokens**. Filler outer products
+accumulate in the same state as the facts, so the read is clean at short range
+and drowned at 32K. This is the write-selectivity bottleneck, now measured at
+the real model size rather than inferred from the 119K smoke.
+
+Training only at `F_train=256` does not force selectivity: the noise is
+tolerable at that length, the loss is already zero, and there is no gradient
+pressure to close the gate. Two candidate fixes were measured and neither
+closed the gap on its own:
+
+* **Longer filler.** Train at `F_train=512` or `1,024` so the model has to
+  keep the facts above the noise (`F=512` reaches 1.00 at 8K but only 0.12 at
+  32K).
+* **Selectivity penalty.** Add an auxiliary loss that pushes the write gate to
+  zero on filler tokens. The model can learn the rule "filler vocabulary ⇒ do
+  not write", which transfers to filler lengths never seen in training
+  (`--filler-write-penalty`, 0 = off; best 32K was 0.38).
+
+The T4 preset keeps `F_train=256`; the two-stage recipe below is what makes
+the gate exact.
+
+### The ceiling, and the two-stage fix
+
+A diagnostic isolates the failure. Force the write gate to zero at every
+non-value token at *inference* on the same `probe448` checkpoint
+(`eval_longdoc.py --hard-write-mask`; this is an oracle and is not shipped):
+
+| 1,024 tok | 8,192 | 32,768 | 131,072 |
+|---|---|---|---|
+| **1.00** | **1.00** | **1.00** | **1.00** |
+
+The read circuit and the 448 KB state hold all 32 facts perfectly at 131K. The
+filler writes are the entire failure; nothing about the substrate is short.
+The same oracle mask applied during *training* fails (accuracy 0.375), so the
+stage-1 writes are load-bearing at short range and cannot simply be removed.
+
+The production fix is a **two-stage recipe**:
+
+1. **Stage 1** trains the read normally. A learned selector `LM.wn` (one linear
+   head on the token embedding, shared by every block, initialised to ~1) is
+   frozen and therefore has no effect.
+2. **Stage 2** freezes the whole checkpoint and fits *only* `wn` with binary
+   cross-entropy on token role (value id vs not), using `--gate-calib-steps`.
+   Token role is position-local, so the embedding separates it exactly: after
+   ~100 steps the selector is 1.0000 accurate with non-value output `~1e-5`,
+   and a per-id check confirms every one of the 160 ids is classified
+   correctly. It is then deployed as a hard 0/1 mask (`hard_selector`).
+
+`--no-forget` additionally pins the retention gate at exactly 1 after stage 1.
+With writes restricted to value tokens and nothing decaying, the state is a
+clean sum of the facts at any document length: the selector reproduces the
+oracle ceiling above without a test-time oracle. The only supervision is the
+token role (which ids are values), disclosed as an auxiliary policy; it is a
+write *mask*, not retrieval, and the read still happens from the fixed-size
+fast-weight state.
+
+The verified end-to-end result on `probe448_sel2.pt` (learned selector, hard
+mask, `--no-forget`, no oracle):
+
+| 321 tok | 1,024 | 8,192 | 32,768 | 131,072 | 262,144 |
+|---|---|---|---|---|---|
+| **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+
+The selector was trained for 1,200 frozen-model steps; it reached 1.0000
+per-token accuracy at step 100 and every one of the 160 token ids is
+classified correctly. At `d=448` a linear id classifier is far below its
+capacity, so this is not a knife-edge fit: the T4 run's 300-step stage 2 uses
+the same recipe.
+
+`gate_stats.py` shows the mechanism directly. The raw learned write gate is
+still wide open on filler (mean 0.30–0.43 across layers, as in stage 1), but
+the selector is `1.0000` on values and `0.00000` elsewhere (p99.9 `4e-5`), so
+the *effective* (selector × gate) non-value write is exactly 0 at every layer.
+Stage 1 never needed to close the gate at its short training length; stage 2
+closes it without touching the read.
+
+The decisive command (stage 2 adds <1% to the FLOPs):
 
 ```bash
 python longdoc_qa.py --preset t4 --fp16 --equal-flops \
+    --gate-calib-steps 300 --no-forget \
     --save runs/longdoc_t4 \
     --out runs/longdoc_t4.json --md runs/longdoc_t4.md
 ```
+
+Checkpoints saved by this run record the selector metadata, so a later
+`eval_longdoc.py runs/longdoc_t4_palimpsest10_s0.pt --no-forget` re-enables
+the hard mask automatically.
 
 **Prediction, stated before the run.** The 10M Palimpsest curve holds at 8K–32K
 where dense is already capped; the 65K–1M points test whether a learned
@@ -277,8 +373,15 @@ not bend, the advantage was the task, not the substrate.
 * V=16 scaling: the same mechanism holds on a 16-node graph (0.98 at L10)
 * chunked kernel: exact against the scan (`~1e-6`), gradients `~7e-7`, 8-11× CPU speedup
 * long-document QA pipeline: 119K Palimpsest with 8 KB state scores 1.00 at
-  8,192 tokens, 0.75 at 32,768, 0.09 at 131,072; the failure is retention-gate
-  decay (`g≈0.97`), not state size; dense degrades past its training length
+  8,192 tokens, 0.75 at 32,768, 0.09 at 131,072; before stage 2 the failure is
+  retention-gate decay (`g≈0.97`), not state size; dense degrades past its
+  training length
+* 10M Palimpsest arm (`d=448`, 448 KB state), two-stage recipe: with the
+  learned token-role selector deployed as a hard write mask and retention
+  pinned to 1, **1.00 at 321, 1,024, 8,192, 32,768, 131,072 and 262,144
+  tokens** with no test-time oracle; the same checkpoint's oracle mask already
+  scores 1.00 at 131K, and the selector is 1.0000 per-id accurate (0 wrong ids
+  / 160)
 * Hebbian vs delta on a `d=64` state: Hebbian is **not** lower capacity
   (0.91 vs 0.32 at N=256); delta is the **overwrite** fix (1.00 vs 0.20 after
   8 key rewrites); a NumPy chunked gated-delta matches the scan to `1e-15`

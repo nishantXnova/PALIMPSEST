@@ -294,19 +294,46 @@ tiny-model long-context shape but cannot train the 10M-width arm. The current
 defaults (`write_bias=0` plus the curriculum) are chosen so the 10M arm learns;
 the smoke preset is now a pipeline test, and the 10M arm is the measurement.
 
-The learned gates say why accuracy decays: layer 0 settles at a mean retention
-of `g≈0.97` per token, so a fact written early is decayed long before the
-query. That is a retention/optimisation limit of a 119K model trained on ≤256
-filler tokens, not a limit of the state size. Raising the retention prior
-alone makes it worse (0.00 at 8K with `gate_bias=12`): a state that retains
-everything also retains filler noise. Longer-filler and staged curricula were
-also worse in the smoke test (0.47 or less at 8K), so the next lever is write
-selectivity, not a bigger filler cap. The T4 arm has 56× more state (448 KB)
-and is trained longer, and is the actual measurement.
+A 1,000-step CPU probe of the **actual 10M arm** (448 KB state) learns the task
+completely and scores **1.00 at 321 and 1,024 tokens, 0.75 at 8,192, 0.00 at
+32,768**. Its learned filler write is **0.40** and its per-layer retention
+horizon is **≈6K tokens**: the model learned the read but not to close the
+write gate on filler, so noise accumulates and wins at 32K.
+
+A diagnostic pins the cause. With the write gate forced to zero at every
+non-value token **at inference** on that same checkpoint
+(`--hard-write-mask`, an oracle, not shipped), accuracy is **1.00 at 1,024,
+8,192, 32,768 and 131,072 tokens**. The read circuit and the 448 KB state hold
+all 32 facts at 131K; the filler writes are the entire failure. Applying the
+same mask during training fails (0.375), so the stage-1 writes matter at short
+range.
+
+The shipped fix is **two-stage**. Stage 1 trains the read normally with a
+shared selector `LM.wn` frozen at ~1. Stage 2 (`--gate-calib-steps`) freezes the
+checkpoint and fits only that selector on token role (value id vs not), which
+converges to a perfect per-id classifier in ~100 cheap steps; it is deployed as
+a hard 0/1 write mask. `--no-forget` pins retention at 1. Writes then touch only
+value tokens and nothing decays, so the state stays a clean sum of the facts at
+any length: the selector reproduces the oracle ceiling above with no test-time
+oracle. The supervision is the token role only — a write mask, not retrieval;
+the answer is still read from the fixed-size fast-weight state.
+
+On the saved 10M checkpoint this deployed recipe scores **1.00 at 321, 1,024,
+8,192, 32,768, 131,072 and 262,144 tokens**, with no test-time oracle. The
+selector is a perfect per-id classifier (0 wrong ids / 160), so the mask is
+exact rather than a brittle threshold.
+
+The learned gates had said why accuracy decayed: layer 0 settled at `g≈0.97`
+per token, so a fact written early faded long before the query. Raising the
+retention prior alone made it worse (0.00 at 8K with `gate_bias=12`), because a
+state that retains everything also retains filler noise. That is why the fix is
+write selectivity, not a bigger retention prior; the 448 KB state was never the
+constraint.
 
 ```bash
 # the decisive run (~1.5-2 h on a T4; writes checkpoints, JSON + Markdown)
 python longdoc_qa.py --preset t4 --fp16 --equal-flops \
+    --gate-calib-steps 300 --no-forget \
     --save runs/longdoc_t4 \
     --out runs/longdoc_t4.json --md runs/longdoc_t4.md
 ```

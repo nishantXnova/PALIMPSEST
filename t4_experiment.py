@@ -110,7 +110,7 @@ class LinearAttn(nn.Module):
         self.ww = nn.Linear(d, h)      # per-head write gate
         nn.init.constant_(self.wg.bias, 1.0)
 
-    def forward(self, x):
+    def forward(self, x, sel=None):
         B, T, d = x.shape
         H, dh = self.h, self.dh
         k = self.wk(x).view(B, T, H, dh).transpose(1, 2)
@@ -119,7 +119,10 @@ class LinearAttn(nn.Module):
         v = self.wv(x).view(B, T, H, dh).transpose(1, 2)
         q = self.wq(x).view(B, T, H, dh).transpose(1, 2)
         g = torch.sigmoid(self.wg(x)).transpose(1, 2)      # B,H,T
-        w = torch.sigmoid(self.ww(x)).transpose(1, 2)
+        w = torch.sigmoid(self.ww(x))                      # B,T,H
+        if sel is not None:
+            w = w * sel                                    # token-role mask
+        w = w.transpose(1, 2)
 
         S = torch.zeros(B, H, dh, dh, device=x.device, dtype=x.dtype)
         prev = torch.zeros(B, H, dh, device=x.device, dtype=x.dtype)
@@ -159,12 +162,18 @@ class Block(nn.Module):
             self.attn = ChunkedLinearAttn(d, h, delta, chunk=chunk, rule=rule)
         self.mlp = nn.Sequential(nn.Linear(d, dff), nn.GELU(), nn.Linear(dff, d))
 
-    def forward(self, x):
-        x = x + self.attn(self.ln1(x))
+    def forward(self, x, sel=None):
+        if sel is None:
+            x = x + self.attn(self.ln1(x))
+        else:
+            x = x + self.attn(self.ln1(x), sel)
         return x + self.mlp(self.ln2(x))
 
-    def forward_stream(self, x, state=None):
-        a, state = self.attn.forward_stream(self.ln1(x), state)
+    def forward_stream(self, x, state=None, sel=None):
+        if sel is None:
+            a, state = self.attn.forward_stream(self.ln1(x), state)
+        else:
+            a, state = self.attn.forward_stream(self.ln1(x), state, sel)
         x = x + a
         return x + self.mlp(self.ln2(x)), state
 
@@ -177,19 +186,39 @@ class LM(nn.Module):
         self.vocab, self.chunk, self.use_pos = vocab, chunk, use_pos
         self.E = nn.Embedding(vocab, d)
         self.pos = nn.Embedding(max_T, d) if use_pos else None
+        # One token-role selector, computed from the embedding and shared by
+        # every block.  Token role is position-local, so layer 0 has all the
+        # information; deeper layers would only add noise.  It starts at ~1
+        # (bias 10, zero weights), so stage-1 training is unchanged.
+        self.wn = None
+        self.hard_selector = False
+        if kind == "linear":
+            self.wn = nn.Linear(d, h)
+            nn.init.zeros_(self.wn.weight)
+            nn.init.constant_(self.wn.bias, 10.0)
         self.blocks = nn.ModuleList(
             [Block(d, h, dff, kind, delta, chunk, scan, rope, rule)
              for _ in range(n_layer)])
         self.lnf = nn.LayerNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
 
+    def _selector(self, h):
+        """Token-role mask from the embedding; hard at deployment."""
+        if self.wn is None:
+            return None
+        sel = torch.sigmoid(self.wn(h))
+        if self.hard_selector:
+            sel = (sel > 0.5).to(sel.dtype)
+        return sel
+
     def forward(self, x):
         B, T = x.shape
         h = self.E(x)
+        sel = self._selector(h)
         if self.use_pos:
             h = h + self.pos(torch.arange(T, device=x.device))[None]
         for b in self.blocks:
-            h = b(h)
+            h = b(h, sel)
         return self.head(self.lnf(h))
 
     def forward_stream(self, x, states=None, last_only=False, pos_offset=0,
@@ -209,11 +238,12 @@ class LM(nn.Module):
         for start in range(0, T, self.chunk):
             end = min(start + self.chunk, T)
             h = self.E(x[:, start:end])
+            sel = self._selector(h)
             if self.use_pos:
                 h = h + self.pos(
                     torch.arange(start, end, device=x.device) + pos_offset)[None]
             for i, b in enumerate(self.blocks):
-                h, states[i] = b.forward_stream(h, states[i])
+                h, states[i] = b.forward_stream(h, states[i], sel)
             if not last_only or end == T:
                 outs.append(h)
         if not return_logits:

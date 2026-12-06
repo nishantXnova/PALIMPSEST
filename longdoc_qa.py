@@ -28,6 +28,26 @@ association.  `K=64` trains the association (Palimpsest -> 1.00 at short
 length) while dense still plateaus at the marginal, so the T4 preset uses 64.
 `--k` overrides it for experiments.
 
+Write/retention controls
+------------------------
+The Hebbian state accumulates filler writes and decays early facts, which caps
+long-context recall at ~8K even after the task is learned perfectly.  Two
+optional auxiliary losses fix the two leaks directly:
+
+  --filler-write-penalty  push the write gate to ~0 on every non-value token,
+                          so the state is a sum of the key/value facts only.
+  --retention-penalty     push the retention gate to 1, so those facts never
+                          decay however long the filler gets.
+
+Both have a warmup fraction so the recall circuit forms before the pressure
+ramps up.  They default to 0 (off), so the baseline recipe is unchanged.
+
+A more reliable alternative is a two-stage recipe: train the read as usual,
+then run `--gate-calib-steps N` to freeze the checkpoint and fit *only* the
+write gates to token roles (value vs non-value), optionally with
+`--no-forget` to pin the retention gate at 1.  The read cannot regress, and
+the state becomes a clean sum of the facts at any document length.
+
 Usage
 -----
   python longdoc_qa.py --preset smoke
@@ -252,6 +272,92 @@ def eval_length(model, args, cfg, L, device, gen, kind):
 # ---------------------------------------------------------------------------
 # training
 # ---------------------------------------------------------------------------
+def install_hard_write_mask(model, K):
+    """Force the write gate to zero at every non-value token.
+
+    Value tokens are ids in `[K, 2K)`.  The model remembers the current token
+    ids via an embedding hook, so the same mask works for a full sequence and
+    for chunked streaming.  Returns the hooks so the caller can remove them.
+    """
+    ctx = {"x": None}
+
+    def _remember_ids(_mod, inp, _out):
+        ctx["x"] = inp[0]
+
+    def _mask_writes(_mod, _inp, out):
+        ids = ctx["x"]
+        if ids is None or ids.shape[:2] != out.shape[:2]:
+            return out
+        keep = (ids >= K) & (ids < 2 * K)
+        return out.masked_fill(~keep[:, :, None], -20.0)
+
+    hooks = [model.E.register_forward_hook(_remember_ids)]
+    for b in model.blocks:
+        hooks.append(b.attn.ww.register_forward_hook(_mask_writes))
+    return hooks
+
+
+def calibrate_write_gates(model, cfg, args, steps, filler, lr, device):
+    """Stage 2: fit the token-role selector that multiplies the write gate.
+
+    Stage 1 learns the read but never has to learn *when* to write: at a short
+    filler the noise is tolerable and the loss is already zero.  The selector
+    `wn` is initialised to ~1, so stage 1 is unchanged.  Here the checkpoint is
+    frozen and only `wn` is trained (BCE: value token vs not).  At ~0 on every
+    non-value token the fast-weight state becomes a clean sum of the facts,
+    whatever the document length; short-context accuracy cannot regress because
+    the read circuit is untouched.
+    """
+    for p in model.parameters():
+        p.requires_grad_(False)
+    model.wn.weight.requires_grad_(True)
+    model.wn.bias.requires_grad_(True)
+    sel_params = [model.wn.weight, model.wn.bias]
+
+    captures = []
+    hooks = [model.wn.register_forward_hook(
+        lambda _m, _i, out: captures.append(out))]
+
+    opt = torch.optim.Adam(sel_params, lr=lr)
+    gen = torch.Generator(device=device).manual_seed(7)
+    K = cfg["K"]
+    for step in range(steps):
+        # Half the batches use a long filler so the selector sees many
+        # negatives; the rest sample the full range it will meet at test.
+        Ffill = filler if step % 2 == 0 else int(
+            torch.randint(0, filler + 1, (1,)).item())
+        x, _y, _mask = make_train_batch(
+            args.batch, args.N, Ffill, min(args.M, args.N),
+            K, cfg["FV"], gen, device)
+        captures.clear()
+        model(x)
+        is_value = (x >= K) & (x < 2 * K)
+        pos_weight = torch.tensor(
+            float((~is_value).sum()) / max(1.0, float(is_value.sum())),
+            device=device)
+        logit = captures[0]
+        target = is_value.float().unsqueeze(-1).expand_as(logit)
+        loss = F.binary_cross_entropy_with_logits(
+            logit.float(), target, pos_weight=pos_weight)
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        if step % max(1, steps // 4) == 0 or step == steps - 1:
+            with torch.no_grad():
+                sel = torch.sigmoid(logit.float())
+                acc = ((sel > 0.5)
+                       == is_value.unsqueeze(-1)).float().mean()
+                print(f"  gate calib {step:4d}/{steps}  "
+                      f"v {float(sel[is_value].mean()):.3f} "
+                      f"nv {float(sel[~is_value].mean()):.2e} "
+                      f"acc {float(acc):.4f}")
+
+    for h in hooks:
+        h.remove()
+    for p in model.parameters():
+        p.requires_grad_(True)
+
+
 def retention_stats(model, cfg, args, device):
     """Learned gate/write means and the implied retention horizon."""
     if cfg["kind"] != "linear":
@@ -264,9 +370,11 @@ def retention_stats(model, cfg, args, device):
     stats = []
     with torch.no_grad():
         h = model.E(fill)
+        sel = torch.sigmoid(model.wn(h)) if model.wn is not None else 1.0
         for b in model.blocks:
-            g = torch.sigmoid(b.attn.wg(b.ln1(h))).mean((0, 1))
-            w = torch.sigmoid(b.attn.ww(b.ln1(h))).mean((0, 1))
+            hl = b.ln1(h)
+            g = torch.sigmoid(b.attn.wg(hl)).mean((0, 1))
+            w = (torch.sigmoid(b.attn.ww(hl)) * sel).mean((0, 1))
             gmax = float(g.max())
             stats.append({
                 "gate_mean": float(g.mean()),
@@ -293,6 +401,35 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         for b in model.blocks:
             b.attn.wg.bias.data.fill_(args.gate_bias)
             b.attn.ww.bias.data.fill_(args.write_bias)
+        # The token-role selector stays at its ~1 initialisation during stage
+        # 1; only stage-2 calibration trains it.
+        model.wn.weight.requires_grad_(False)
+        model.wn.bias.requires_grad_(False)
+
+    # Optional selector: penalise the write gate on filler tokens.  The model
+    # can learn "filler vocabulary -> do not write", which is a rule that
+    # transfers to filler lengths never seen in training.  Without it, training
+    # at F=256 never has to close the gate and the state drowns at long range.
+    w_captures, write_hooks = [], []
+    g_captures, gate_hooks = [], []
+    if kind == "linear" and args.filler_write_penalty > 0:
+        def _capture_write(_mod, _inp, out):
+            w_captures.append(out)
+
+        for b in model.blocks:
+            write_hooks.append(b.attn.ww.register_forward_hook(_capture_write))
+    if kind == "linear" and args.retention_penalty > 0:
+        def _capture_gate(_mod, _inp, out):
+            g_captures.append(out)
+
+        for b in model.blocks:
+            gate_hooks.append(b.attn.wg.register_forward_hook(_capture_gate))
+    # Diagnostic: hard-suppress writes at every non-value token.  If the model
+    # still learns, filler writes are not load-bearing and the ceiling is a
+    # clean sum of facts.  Uses token ids remembered by the embedding hook.
+    hard_hooks = []
+    if kind == "linear" and args.hard_write_mask:
+        hard_hooks = install_hard_write_mask(model, cfg["K"])
 
     n = sum(p.numel() for p in model.parameters())
     state_kb = (cfg["layers"] * cfg["h"] * (cfg["d"] // cfg["h"]) ** 2
@@ -360,9 +497,41 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         x, y, mask = make_train_batch(
             args.batch, n_cur, Ffill, m_cur,
             cfg["K"], cfg["FV"], gen, device)
+        w_captures.clear()
+        g_captures.clear()
         with autocast_ctx(args.fp16 and device == "cuda"):
             logits = model(x)
-            loss = F.cross_entropy(logits[mask], y[mask])
+            ce_loss = F.cross_entropy(logits[mask], y[mask])
+        loss = ce_loss
+        if w_captures and args.filler_write_penalty > 0:
+            # Only value tokens should write: they are the tokens whose
+            # previous token is the key.  Keys, filler and query keys write
+            # junk into the same state.
+            write_mask = ~((x >= cfg["K"]) & (x < 2 * cfg["K"]))
+            if write_mask.any():
+                # Squared hinge: once filler writes are below the target the
+                # penalty is zero, so a large weight cannot starve fact writes.
+                tgt = args.filler_write_target
+                pen = sum(
+                    torch.relu(
+                        torch.sigmoid(w.float())[write_mask] - tgt
+                    ).pow(2).mean()
+                    for w in w_captures
+                ) / len(w_captures)
+                # Let the read circuit form before forcing selectivity.
+                pw = min(1.0, step / max(
+                    1.0, args.filler_write_warmup * steps))
+                loss = loss + args.filler_write_penalty * pw * pen
+        if g_captures and args.retention_penalty > 0:
+            # Push the retention gate to 1: a clean sum of facts never decays,
+            # so the answer stays readable however long the filler is.
+            pen_g = sum(
+                (1.0 - torch.sigmoid(g.float())).pow(2).mean()
+                for g in g_captures
+            ) / len(g_captures)
+            pw_g = min(1.0, step / max(
+                1.0, args.retention_warmup * steps))
+            loss = loss + args.retention_penalty * pw_g * pen_g
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
@@ -375,8 +544,31 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             with torch.no_grad():
                 pred = logits[mask].argmax(-1)
                 acc = (pred == y[mask]).float().mean().item()
-            print(f"  step {step:6d}/{steps}  loss {loss.item():.3f}  "
+            print(f"  step {step:6d}/{steps}  loss {ce_loss.item():.3f}  "
                   f"batch_acc {acc:.2f}  {time.time()-t0:.0f}s")
+
+    for h in write_hooks + gate_hooks + hard_hooks:
+        h.remove()
+
+    # Stage 2: with the read frozen, teach the write gate to ignore non-value
+    # tokens and (optionally) pin retention to 1.  Cheap, and it is what makes
+    # the state a clean sum of facts at any document length.
+    if kind == "linear" and args.no_forget:
+        with torch.no_grad():
+            for b in model.blocks:
+                b.attn.wg.weight.zero_()
+                b.attn.wg.bias.fill_(20.0)
+    calibration = None
+    if kind == "linear" and args.gate_calib_steps > 0:
+        calibrate_write_gates(
+            model, cfg, args, args.gate_calib_steps, args.gate_calib_filler,
+            args.gate_calib_lr, device)
+        # Deploy the learned selector as a hard 0/1 mask: with no decay, even
+        # a small tail of non-value writes accumulates over 100K tokens.
+        model.hard_selector = True
+        calibration = {"kind": "selector", "steps": args.gate_calib_steps,
+                       "filler": args.gate_calib_filler,
+                       "no_forget": args.no_forget}
 
     train_peak = peak_mb(device)
     train_s = time.time() - t0
@@ -388,7 +580,8 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         save_path = f"{args.save}_{arm}_s{seed}.pt"
         os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
         torch.save({"model": model.state_dict(), "cfg": cfg,
-                    "args": vars(args)}, save_path)
+                    "args": vars(args), "calibration": calibration},
+                   save_path)
         print(f"  saved {save_path}")
 
     retention = retention_stats(model, cfg, args, device)
@@ -575,6 +768,39 @@ def main():
                          "deep/wide arms collapse to the uniform value "
                          "marginal; 0 (write=0.5) trains and also improves "
                          "short-context recall in the smoke")
+    ap.add_argument("--filler-write-penalty", type=float, default=0.0,
+                    help="weight of an auxiliary loss that pushes the write "
+                         "gate to zero on every non-value token (keys, filler "
+                         "and query keys).  Directly teaches the selectivity "
+                         "that short-filler training never has to learn; "
+                         "0 disables it.")
+    ap.add_argument("--filler-write-target", type=float, default=0.02,
+                    help="non-value write gate level below which the "
+                         "selectivity penalty stops pushing (squared hinge)")
+    ap.add_argument("--filler-write-warmup", type=float, default=0.3,
+                    help="fraction of steps before the selectivity penalty "
+                         "ramps to full strength")
+    ap.add_argument("--retention-penalty", type=float, default=0.0,
+                    help="weight of an auxiliary loss that pushes the "
+                         "retention gate to 1, so facts written early survive "
+                         "arbitrarily long filler; 0 disables it.")
+    ap.add_argument("--retention-warmup", type=float, default=0.3,
+                    help="fraction of steps before the retention penalty "
+                         "ramps to full strength")
+    ap.add_argument("--hard-write-mask", action="store_true",
+                    help="diagnostic: force the write gate to zero at every "
+                         "non-value token during train and eval.  Tests "
+                         "whether filler writes are load-bearing.")
+    ap.add_argument("--gate-calib-steps", type=int, default=0,
+                    help="stage-2 steps that fit only the token-role write "
+                         "selector after the main training loop; 0 = off")
+    ap.add_argument("--gate-calib-filler", type=int, default=128,
+                    help="max filler length used by stage-2 gate calibration")
+    ap.add_argument("--gate-calib-lr", type=float, default=1e-1,
+                    help="learning rate for the stage-2 selector fit")
+    ap.add_argument("--no-forget", action="store_true",
+                    help="pin the retention gate to 1 after training, so "
+                         "facts written early never decay")
     ap.add_argument("--equal-flops", dest="equal_flops", action="store_true",
                     default=True)
     ap.add_argument("--no-equal-flops", dest="equal_flops",

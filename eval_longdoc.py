@@ -15,7 +15,7 @@ from types import SimpleNamespace
 
 import torch
 
-from longdoc_qa import eval_length, vocab_size
+from longdoc_qa import eval_length, install_hard_write_mask, vocab_size
 from t4_experiment import LM
 
 
@@ -27,6 +27,12 @@ def main():
     ap.add_argument("--eval-batches", type=int, default=0)
     ap.add_argument("--stream-chunk", type=int, default=0)
     ap.add_argument("--fp16", action="store_true")
+    ap.add_argument("--hard-write-mask", action="store_true",
+                    help="diagnostic: force the write gate to zero at every "
+                         "non-value token at inference")
+    ap.add_argument("--no-forget", action="store_true",
+                    help="pin the retention gate to 1 on load, matching the "
+                         "stage-2 recipe")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
 
@@ -40,8 +46,23 @@ def main():
         chunk=saved.get("chunk", 64), use_pos=False,
         rope=(cfg["kind"] == "softmax"),
     ).to(device)
-    model.load_state_dict(ck["model"])
+    missing, unexpected = model.load_state_dict(ck["model"], strict=False)
+    if missing:
+        print(f"initialised missing keys: {missing}")
+    if unexpected:
+        print(f"ignored unexpected keys: {unexpected}")
     model.eval()
+    if (ck.get("calibration") or {}).get("kind") == "selector":
+        model.hard_selector = True
+        print("calibration: learned token-role selector deployed as a hard "
+              "0/1 write mask")
+    if args.no_forget and cfg["kind"] == "linear":
+        with torch.no_grad():
+            for b in model.blocks:
+                b.attn.wg.weight.zero_()
+                b.attn.wg.bias.fill_(20.0)
+    if args.hard_write_mask and cfg["kind"] == "linear":
+        install_hard_write_mask(model, cfg["K"])
 
     ev = SimpleNamespace(
         N=saved["N"],

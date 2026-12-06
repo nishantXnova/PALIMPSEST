@@ -145,7 +145,7 @@ if torch is not None:
             nn.init.constant_(self.wg.bias, 1.0)
 
         # -- projections -----------------------------------------------------
-        def _project(self, x):
+        def _project(self, x, sel=None):
             B, T, _ = x.shape
             H, dh = self.h, self.dh
             k = self.wk(x).view(B, T, H, dh).transpose(1, 2)
@@ -154,8 +154,10 @@ if torch is not None:
             v = self.wv(x).view(B, T, H, dh).transpose(1, 2)
             q = self.wq(x).view(B, T, H, dh).transpose(1, 2)
             g = torch.sigmoid(self.wg(x)).transpose(1, 2)   # B,H,T
-            w = torch.sigmoid(self.ww(x)).transpose(1, 2)
-            return q, k, v, g, w
+            w = torch.sigmoid(self.ww(x))                   # B,T,H
+            if sel is not None:
+                w = w * sel                                 # token-role mask
+            return q, k, v, g, w.transpose(1, 2)
 
         # -- one chunk -------------------------------------------------------
         def _chunk_forward(self, qc, kc, vc, kpc, gc, wc, S):
@@ -194,13 +196,13 @@ if torch is not None:
             return y, S
 
         # -- full sequence ---------------------------------------------------
-        def forward(self, x):
+        def forward(self, x, sel=None):
             if self.rule == "legacy-delta":
-                return self._scan(x)
+                return self._scan(x, sel)
 
             B, T, d = x.shape
             H, dh, C = self.h, self.dh, self.chunk
-            q, k, v, g, w = self._project(x)
+            q, k, v, g, w = self._project(x, sel)
 
             if self.rule in ("delta", "gated-delta"):
                 from files.chunked_delta_torch import chunk_delta
@@ -234,7 +236,7 @@ if torch is not None:
             return self.o(y.to(x.dtype).transpose(1, 2).reshape(B, T, d))
 
         # -- streaming -------------------------------------------------------
-        def forward_stream(self, x, state=None):
+        def forward_stream(self, x, state=None, sel=None):
             """Run a chunk (or any prefix) with a carried (S, prev) state.
 
             `state` is (S, prev) from a previous call, or None to start empty.
@@ -247,7 +249,7 @@ if torch is not None:
 
             B, T, d = x.shape
             H, dh, C = self.h, self.dh, self.chunk
-            q, k, v, g, w = self._project(x)
+            q, k, v, g, w = self._project(x, sel)
 
             if state is None:
                 S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
@@ -275,10 +277,10 @@ if torch is not None:
             )
 
         # -- reference delta path -------------------------------------------
-        def _scan(self, x):
+        def _scan(self, x, sel=None):
             B, T, d = x.shape
             H, dh = self.h, self.dh
-            q, k, v, g, w = self._project(x)
+            q, k, v, g, w = self._project(x, sel)
             S = torch.zeros(B, H, dh, dh, device=x.device, dtype=x.dtype)
             prev = torch.zeros(B, H, dh, device=x.device, dtype=x.dtype)
             outs = []
