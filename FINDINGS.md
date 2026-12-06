@@ -181,7 +181,17 @@ transformers cannot do long context in general.
 **Caveats.** One seed; a synthetic associative-recall task; the selector is
 supervised on token role (a disclosed auxiliary write policy, not retrieval);
 and the dense marginal may be specific to this curriculum. The length and
-memory result for the Palimpsest arm does not depend on the dense failure.
+memory result for the Palimpsest arm does not depend on the dense failure. The
+replication that closes the seed caveat:
+
+```bash
+python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
+    --seeds 0,1,2 --gate-calib-steps 300 --no-forget \
+    --out runs/longdoc_t4_seeds.json --md runs/longdoc_t4_seeds.md
+```
+
+Multi-seed output is `mean ± std`; `--batch` trades steps for batch under
+`--equal-flops` so total tokens stay fixed.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:
@@ -440,7 +450,8 @@ not bend, the advantage was the task, not the substrate.
 
 **Still pending:**
 
-* more seeds on the decisive run (the executed run is one seed)
+* more seeds on the decisive run — the 3-seed command is in the README and
+  above; it has not been executed yet (the recorded run is seed 0)
 * a converged real-text head-to-head (2,000+ steps with the chunked kernel)
   — the current 300-step gap is promising but not yet a paper claim
 * a dense curriculum that escapes the value marginal, so the dense comparison

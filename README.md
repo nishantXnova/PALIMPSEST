@@ -350,16 +350,33 @@ python longdoc_qa.py --preset t4 --fp16 --equal-flops \
     --out runs/longdoc_t4.json --md runs/longdoc_t4.md
 ```
 
+Replicate the headline arm on three seeds — the error bar a reviewer asks for
+(~75-90 min on a T4). When more than one seed is present the Markdown and JSON
+switch to `mean ± std`:
+
+```bash
+python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
+    --seeds 0,1,2 --gate-calib-steps 300 --no-forget \
+    --save runs/longdoc_t4_seeds \
+    --out runs/longdoc_t4_seeds.json --md runs/longdoc_t4_seeds.md
+```
+
+`--batch` is a pure throughput lever under `--equal-flops`: raising it (e.g.
+`--batch 32`) halves the step count so total tokens and FLOPs stay fixed, and
+per-seed checkpoints still save as `<prefix>_<arm>_s<seed>.pt`. Eval now runs at
+`chunk=128` (bit-identical to 64, ~1.4-1.7x faster).
+
 Both dense arms train at the same short filler length (256 tokens), but they
 never escape the value marginal even at that length, so the dense side is a
 capability comparison under this curriculum, not a length-degradation curve. A
 dense curriculum strong enough to learn the task is the fair length comparison
 and is left for the next run.
 
-The honest caveats: one seed, a synthetic associative-recall task, and the
-selector is supervised on token role (a disclosed auxiliary write policy, not
-retrieval). The 1M length and flat-memory result for the Palimpsest arm does
-not depend on the dense failure.
+The honest caveats: the decisive run is one seed (the 3-seed replication above
+adds the error bar), a synthetic associative-recall task, and the selector is
+supervised on token role (a disclosed auxiliary write policy, not retrieval).
+The 1M length and flat-memory result for the Palimpsest arm does not depend on
+the dense failure.
 
 Remaining work:
 

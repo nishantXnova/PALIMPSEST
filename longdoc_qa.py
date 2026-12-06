@@ -391,8 +391,14 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     kind = cfg["kind"]
     steps = args.steps
     if args.equal_flops:
+        # Equal FLOPs = params x batch x steps held constant.  The 10M arms
+        # get more steps (fewer params); a larger --batch trades steps for
+        # batch so total tokens, and therefore compute, stay fixed.  This
+        # makes --batch a pure throughput lever instead of silently doubling
+        # the budget.
         max_p = max(est_params(c, vocab) for c in presets["arms"].values())
-        steps = max(1, round(args.steps * max_p / est_params(cfg, vocab)))
+        steps = max(1, round(args.steps * max_p / est_params(cfg, vocab)
+                              * presets["batch"] / args.batch))
 
     torch.manual_seed(seed)
     model = LM(vocab, cfg["d"], cfg["h"], cfg["layers"], cfg["dff"], kind,
@@ -666,18 +672,44 @@ def print_table(results):
 
 def markdown(results):
     lens = [e["L"] for e in results[0]["evals"]]
+    by_arm = {}
+    for r in results:
+        by_arm.setdefault(r["arm"], []).append(r)
+    multi = any(len(rs) > 1 for rs in by_arm.values())
     lines = []
     lines.append("| arm | params | state | " + " | ".join(
         f"{L:,} tok" for L in lens) + " |")
     lines.append("|---|---|---|" + "---|" * len(lens))
-    for r in results:
-        state = f"{r['state_kb']:.0f} KB" if r["state_kb"] else "O(T)"
-        cols = []
-        for e in r["evals"]:
-            cols.append(f"{e['acc']:.2f}" if e["status"] == "ok"
-                        else ("OOM" if e["status"] == "oom" else "—"))
-        lines.append(f"| {r['arm']} | {r['params']:,} | {state} | "
-                     + " | ".join(cols) + " |")
+    if multi:
+        # Aggregate over seeds: mean ± std per length.
+        for arm, rs in by_arm.items():
+            r0 = rs[0]
+            state = f"{r0['state_kb']:.0f} KB" if r0["state_kb"] else "O(T)"
+            cols = []
+            for L in lens:
+                vals = [e["acc"] for r in rs for e in r["evals"]
+                        if e["L"] == L and e["status"] == "ok"]
+                if vals:
+                    m = sum(vals) / len(vals)
+                    s = (sum((v - m) ** 2 for v in vals) / len(vals)) ** 0.5
+                    cols.append(f"{m:.2f} ± {s:.2f}" if len(vals) > 1
+                                else f"{m:.2f}")
+                else:
+                    cols.append("-")
+            lines.append(f"| {arm} | {r0['params']:,} | {state} | "
+                         + " | ".join(cols) + " |")
+        n = max(len(rs) for rs in by_arm.values())
+        lines.append("")
+        lines.append(f"_mean ± std over {n} seeds._")
+    else:
+        for r in results:
+            state = f"{r['state_kb']:.0f} KB" if r["state_kb"] else "O(T)"
+            cols = []
+            for e in r["evals"]:
+                cols.append(f"{e['acc']:.2f}" if e["status"] == "ok"
+                            else ("OOM" if e["status"] == "oom" else "—"))
+            lines.append(f"| {r['arm']} | {r['params']:,} | {state} | "
+                         + " | ".join(cols) + " |")
     return "\n".join(lines)
 
 
@@ -709,7 +741,11 @@ def main():
                     help="comma-separated subset of preset arms")
     ap.add_argument("--steps", type=int, default=0,
                     help="steps for the largest arm (0 = preset default)")
-    ap.add_argument("--batch", type=int, default=0)
+    ap.add_argument("--batch", type=int, default=0,
+                    help="training batch. Under --equal-flops a larger batch "
+                         "halves the step count so total tokens (and FLOPs) "
+                         "stay fixed; use it to raise GPU utilisation, not to "
+                         "buy more compute")
     ap.add_argument("--lr", type=float, default=0.0)
     ap.add_argument("--chunk", type=int, default=0,
                     help="chunk size for the exact chunked kernel (0 = preset)")
