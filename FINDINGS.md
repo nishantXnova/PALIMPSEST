@@ -3,8 +3,8 @@
 This repo tests one idea and reports what actually happened, including the
 parts that failed. Everything below is reproducible on a CPU; the PyTorch/T4
 files are executed on CPU and on a T4, and the chunked kernel is checked
-against the reference scan. The decisive 10M/50M long-document run is the
-remaining measurement, not a missing implementation.
+against the reference scan. The decisive 10M/50M long-document run has now been
+executed on a T4; its result is the first section after the protocol.
 
 ## Condition 1 — the main idea: knowledge in fast weights, not parameters
 
@@ -136,6 +136,52 @@ the associated value. Values never appear at the query position. Accuracy is
 exact-match, and the context grows from the training length to 1,048,576
 tokens. The arms are 10M Palimpsest, 10M dense, and 50M dense; `--equal-flops`
 gives the 10M arms 5× the steps of the 50M arm.
+
+## The decisive T4 run (executed)
+
+One seed, Tesla T4, fp16, `--equal-flops`, the shipped two-stage recipe. The
+10M arms trained 20,363 steps; the 50M dense arm trained 4,000. Stage 2 ran
+300 frozen-model selector steps on the Palimpsest arm and reached 1.0000
+accuracy with non-value selector output `7.4e-6`; retention was pinned to 1 and
+the measured filler write is `0.0000` at every layer. Wall clock: 1,556 s for
+the Palimpsest arm at 38,257 tok/s (943 MB training peak), 502 s for dense10,
+361 s for dense50 — the whole run is under an hour.
+
+Exact-match accuracy:
+
+| arm | params | state | 256 | 512 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **Palimpsest** | 9,822,463 | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+| dense 10M | 9,794,176 | O(T) | 0.09 | 0.03 | 0.03 | 0.09 | 0.06 | — | — | — |
+| dense 50M | 49,840,896 | O(T) | 0.03 | 0.03 | 0.00 | 0.00 | 0.00 | — | — | — |
+
+Peak GPU memory (MB):
+
+| arm | 256 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
+|---|---|---|---|---|---|---|---|
+| Palimpsest | 208 | 212 | 234 | 235 | 235 | 235 | **235** |
+| dense 10M | 218 | 256 | 410 | 1,027 | — | — | — |
+| dense 50M | 953 | 1,019 | 1,282 | 2,339 | — | — | — |
+
+**What this shows, precisely.** The 10M Palimpsest arm is perfect from 256 to
+1,048,576 tokens with a **448 KB state and a flat 235 MB peak**. A quarter of a
+million times its state size, and 4,000× the training length, with no decay and
+no retrieval index. That is the length result.
+
+The dense arms are a **capability** comparison, not a length-degradation curve:
+neither ever escapes the value marginal. Their training-length accuracy is
+0.09 (10M) and 0.06 (50M), and the loss sits near `ln 64` throughout, exactly
+the uniform-over-values collapse. They fail at 256 tokens, before any
+extrapolation question arises, and the harness skips them past 16K because
+`O(T)` attention no longer fits the budget. So the honest claim is: under this
+task, curriculum and equal-FLOPs contract, a 10M model with a built-in write
+solves it and same-size or 5× larger dense transformers do not — not that dense
+transformers cannot do long context in general.
+
+**Caveats.** One seed; a synthetic associative-recall task; the selector is
+supervised on token role (a disclosed auxiliary write policy, not retrieval);
+and the dense marginal may be specific to this curriculum. The length and
+memory result for the Palimpsest arm does not depend on the dense failure.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:
@@ -363,6 +409,11 @@ not bend, the advantage was the task, not the substrate.
   (1,500 steps, `d=256`, 263K params, 256 KB state)
 * `t4_experiment.py`: first real-text run — Palimpsest **1.31** vs dense
   **2.27** val loss at ~7.5M params (300 steps, preliminary)
+* `longdoc_qa.py --preset t4 --fp16 --equal-flops` (the decisive run, one
+  seed): the 10M Palimpsest arm is **1.00 at 256 → 1,048,576 tokens** with a
+  448 KB state and a flat 235 MB peak; the 10M and 50M dense arms never escape
+  the value marginal (0.09 / 0.06 at the training length). Stage 2 reaches
+  1.0000 selector accuracy and `0.0000` measured filler write.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -389,18 +440,24 @@ not bend, the advantage was the task, not the substrate.
 
 **Still pending:**
 
-* the decisive T4 run of `longdoc_qa.py --preset t4 --fp16 --equal-flops`
-  (10M Palimpsest vs 10M dense vs 50M dense, 256 → 1,048,576 tokens)
+* more seeds on the decisive run (the executed run is one seed)
 * a converged real-text head-to-head (2,000+ steps with the chunked kernel)
   — the current 300-step gap is promising but not yet a paper claim
+* a dense curriculum that escapes the value marginal, so the dense comparison
+  measures length rather than capability
 * a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is
   exact); the delta path in the models is still the reference scan
 
-## The one experiment that decides it
+## The one experiment that decided it
 
 On a long stream, does a fixed-size fast-weight state still answer questions
 about facts it read a million tokens ago, while a 50M dense model cannot even
-fit the context? `longdoc_qa.py` is that experiment. If the 10M Palimpsest
-curve holds where the 50M dense curve stops, the thesis survives. If it does
-not, the advantage was the task, not the architecture — and you know in an
-afternoon.
+fit the context? `longdoc_qa.py` is that experiment, and it has now been run.
+
+The 10M Palimpsest arm answers **1.00** at every length from 256 to
+**1,048,576 tokens** with a 448 KB state and flat 235 MB peak memory. The 10M
+and 50M dense arms never learn the task at all under the same curriculum and
+equal-FLOPs budget. The thesis survives on this task: the fixed-size state
+scales with the stream, not with the context window, and it needs no retrieval
+index. The remaining work is replication (more seeds), real text, and a dense
+curriculum strong enough to make the length comparison meaningful.

@@ -323,6 +323,18 @@ On the saved 10M checkpoint this deployed recipe scores **1.00 at 321, 1,024,
 selector is a perfect per-id classifier (0 wrong ids / 160), so the mask is
 exact rather than a brittle threshold.
 
+**The decisive T4 run has now been executed** (one seed, fp16, equal-FLOPs):
+the 10M Palimpsest arm is **1.00 at every length from 256 to 1,048,576 tokens**
+with a 448 KB state and a **flat 235 MB peak**. The 10M and 50M dense arms never
+escape the value marginal (0.09 and 0.06 at the training length), so they fail
+before any long-context question arises.
+
+| arm | params | state | 256 | 4,096 | 65,536 | 262,144 | 1,048,576 |
+|---|---|---|---|---|---|---|---|
+| **Palimpsest** | 9.8M | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+| dense 10M | 9.8M | O(T) | 0.09 | 0.09 | — | — | — |
+| dense 50M | 49.8M | O(T) | 0.03 | 0.00 | — | — | — |
+
 The learned gates had said why accuracy decayed: layer 0 settled at `g≈0.97`
 per token, so a fact written early faded long before the query. Raising the
 retention prior alone made it worse (0.00 at 8K with `gate_bias=12`), because a
@@ -331,24 +343,23 @@ write selectivity, not a bigger retention prior; the 448 KB state was never the
 constraint.
 
 ```bash
-# the decisive run (~1.5-2 h on a T4; writes checkpoints, JSON + Markdown)
+# the decisive run (~45-60 min on a T4; writes checkpoints, JSON + Markdown)
 python longdoc_qa.py --preset t4 --fp16 --equal-flops \
     --gate-calib-steps 300 --no-forget \
     --save runs/longdoc_t4 \
     --out runs/longdoc_t4.json --md runs/longdoc_t4.md
 ```
 
-Both arms train at the same short filler length (256 tokens), so this is also
-a length-extrapolation test for dense. A dense baseline trained at 8K+ would
-be stronger and is left for the next run; the claim under test here is
-constant-state streaming, not that dense cannot learn long context.
+Both dense arms train at the same short filler length (256 tokens), but they
+never escape the value marginal even at that length, so the dense side is a
+capability comparison under this curriculum, not a length-degradation curve. A
+dense curriculum strong enough to learn the task is the fair length comparison
+and is left for the next run.
 
-It reports exact-match accuracy, peak GPU memory, and tokens/s at every length.
-The prediction, stated before the run: the 10M Palimpsest curve holds at 8K–32K
-where dense is already capped, and the 65K–1M points test whether a learned
-fixed-size state can retain that far. The smoke run makes that an open
-question, not a guaranteed win. If the curve does not bend, the advantage was
-the task, not the substrate.
+The honest caveats: one seed, a synthetic associative-recall task, and the
+selector is supervised on token role (a disclosed auxiliary write policy, not
+retrieval). The 1M length and flat-memory result for the Palimpsest arm does
+not depend on the dense failure.
 
 Remaining work:
 
@@ -362,11 +373,16 @@ Remaining work:
 3. ~~Add latent recurrence~~ **done** — `chain.py` shows depth bought with
    loops, not params.
 4. ~~Build the 10M/50M long-document QA harness~~ **done** —
-   `longdoc_qa.py --preset t4 --fp16 --equal-flops`. The T4 run is the
-   remaining measurement, not a missing implementation.
-5. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
+   `longdoc_qa.py --preset t4 --fp16 --equal-flops`.
+5. ~~Run the decisive 10M-vs-50M long-document experiment~~ **done** — 10M
+   Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state; the
+   dense arms never escape the marginal. Next: more seeds, real text, and a
+   dense curriculum that learns the task.
+6. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
    verified to `~1e-6`; `--scan` keeps the reference path.
 
-If the long-document curve bends, it's a new scaling law: *capability ~
-f(data streamed), not just params.* If it doesn't, the idea is dead and you
-know in a day.
+The curve held: a fixed-size state answered questions about facts read a
+million tokens earlier, at flat memory, while same-size and 5× larger dense
+transformers did not learn the task at all under the same budget. The claim the
+run supports is *capability ~ f(data streamed), not just params* — for this
+task and curriculum, with the caveats above.

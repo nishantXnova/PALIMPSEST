@@ -8,7 +8,7 @@
      PRIMARY SEO
      ====================================================================== -->
 <title>Palimpsest — a model that writes its knowledge while it reads</title>
-<meta name="description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta name="description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Five experiments, including 1M-token recall with a 448 KB state.">
 <meta name="author" content="Nishant Paudel">
 <meta name="application-name" content="Palimpsest">
 <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
@@ -36,7 +36,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Palimpsest">
 <meta property="og:title" content="Palimpsest — a model that writes its knowledge while it reads">
-<meta property="og:description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta property="og:description" content="A model that writes knowledge into a fixed state while it reads: constant memory, unbounded context, no retrieval. Five experiments, including 1M-token recall with a 448 KB state.">
 <meta property="og:locale" content="en_US">
 <meta property="og:image" content="https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/og-image.png">
 <meta property="og:image:type" content="image/png">
@@ -52,7 +52,7 @@
 <!-- Twitter / X card -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Palimpsest — a model that writes its knowledge while it reads">
-<meta name="twitter:description" content="A fixed-size state, streamed with unbounded input. Constant memory, unbounded context, no retrieval. Four experiments, failures included.">
+<meta name="twitter:description" content="A fixed-size state, streamed with unbounded input. Constant memory, unbounded context, no retrieval. Five experiments, including 1M-token recall.">
 <meta name="twitter:image" content="https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/og-image.png">
 <meta name="twitter:image:alt" content="Palimpsest — a model that writes its knowledge while it reads.">
 
@@ -131,7 +131,7 @@
       "@type": "SoftwareSourceCode",
       "@id": "https://github.com/nishantXnova/PALIMPSEST#source",
       "name": "PALIMPSEST",
-      "description": "Reference implementation and benchmark suite: gated delta-rule fast-weight writer, dense control, recurrent chain extrapolation, TinyStories head-to-head, and a Colab T4 notebook.",
+      "description": "Reference implementation and benchmark suite: gated delta-rule fast-weight writer, dense control, recurrent chain extrapolation, TinyStories head-to-head, and 1M-token long-document QA on a T4.",
       "codeRepository": "https://github.com/nishantXnova/PALIMPSEST",
       "programmingLanguage": [ "Python", "JavaScript" ],
       "runtimePlatform": [ "NumPy", "PyTorch", "Tesla T4" ],
@@ -263,7 +263,7 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
 
 <section class="pin hs" data-pin id="hs">
   <div class="in"><div class="track" id="track">
-    <div class="panel"><div class="mono">Four experiments · scroll →</div><h2>What was measured,<br>and what <em>failed.</em></h2></div>
+    <div class="panel"><div class="mono">Five experiments · scroll →</div><h2>What was measured,<br>and what <em>failed.</em></h2></div>
     <div class="panel"><div class="num" data-h>01</div>
       <h2>Memory.<br><em>8× past</em> its training length.</h2>
       <div><p>A 28,930-parameter writer with a 16&nbsp;KB state, trained on streams of 8 pairs. A fixed window collapses at once.</p><br>
@@ -280,6 +280,10 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <h2>Real text.<br>Promising, <em>preliminary.</em></h2>
       <div><p>Byte-level TinyStories on a T4, equal parameters and steps. 300 steps, one seed, both arms undertrained.</p><br>
       <div class="stats"><div><b>1.31</b><span class="mono">val loss, palimpsest</span></div><div><b>2.27</b><span class="mono">val loss, dense</span></div></div></div></div>
+    <div class="panel"><div class="num" data-h>05</div>
+      <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
+      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense transformers never learn the task. One seed; write selector supervised on token role.</p><br>
+      <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M tokens</span></div><div><b>448 KB</b><span class="mono">state · 235 MB peak</span></div></div></div></div>
   </div></div>
 </section>
 
