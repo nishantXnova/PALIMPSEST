@@ -125,35 +125,47 @@ def vocab_size(K, FV):
     return 2 * K + FV
 
 
-def _base_batch(B, N, K, gen, device):
+def _base_batch(B, N, K, gen, device, kk=None):
+    # `kk` restricts the *active* key alphabet to [0, kk) during a curriculum
+    # while keeping the model's full vocab (values stay in [K, 2K)).  A small
+    # active key set is what lets a dense arm form the induction circuit; it
+    # then generalises as kk grows to K (see FINDINGS.md).
+    kk = K if kk is None else max(1, min(int(kk), K))
+    n = min(N, kk)
     keys = torch.argsort(
-        torch.rand(B, K, generator=gen, device=device), dim=1)[:, :N]
-    vals = torch.randint(K, 2 * K, (B, N), generator=gen, device=device)
+        torch.rand(B, kk, generator=gen, device=device), dim=1)[:, :n]
+    vals = torch.randint(K, 2 * K, (B, n), generator=gen, device=device)
     return keys, vals
 
 
-def make_train_batch(B, N, F, M, K, FV, gen, device):
-    """Pairs, filler, then M query keys; supervise each query value."""
-    keys, vals = _base_batch(B, N, K, gen, device)
+def make_train_batch(B, N, F, M, K, FV, gen, device, kk=None):
+    """Pairs, filler, then M query keys; supervise each query value.
+
+    `kk` (optional) is the active key-alphabet size for the key curriculum.
+    The number of pairs is clamped to the active alphabet, so an early
+    curriculum naturally uses fewer facts as well as fewer keys."""
+    keys, vals = _base_batch(B, N, K, gen, device, kk)
+    n = keys.shape[1]
+    m = min(M, n)
     qidx = torch.argsort(
-        torch.rand(B, N, generator=gen, device=device), dim=1)[:, :M]
+        torch.rand(B, n, generator=gen, device=device), dim=1)[:, :m]
     qkeys = keys.gather(1, qidx)
     qvals = vals.gather(1, qidx)
 
-    T = 2 * N + F + 2 * M
+    T = 2 * n + F + 2 * m
     full = torch.empty(B, T, dtype=torch.long, device=device)
-    full[:, 0:2 * N:2] = keys
-    full[:, 1:2 * N:2] = vals
+    full[:, 0:2 * n:2] = keys
+    full[:, 1:2 * n:2] = vals
     if F:
-        full[:, 2 * N:2 * N + F] = (
+        full[:, 2 * n:2 * n + F] = (
             fill_base(K) + torch.randint(0, FV, (B, F),
                                          generator=gen, device=device))
-    full[:, 2 * N + F::2] = qkeys
-    full[:, 2 * N + F + 1::2] = qvals
+    full[:, 2 * n + F::2] = qkeys
+    full[:, 2 * n + F + 1::2] = qvals
 
     x, y = full[:, :-1], full[:, 1:]
     mask = torch.zeros(B, T - 1, dtype=torch.bool, device=device)
-    mask[:, 2 * N + F:2 * N + F + 2 * M:2] = True
+    mask[:, 2 * n + F:2 * n + F + 2 * m:2] = True
     return x, y, mask
 
 
@@ -455,6 +467,8 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     t0 = time.time()
     tokens = 0
     loss = None
+    last_finite_loss = None
+    skipped = 0
     for step in range(steps):
         # Deep/wide arms get stuck at the uniform value marginal when trained
         # on long filler from step 0 (see FINDINGS.md).  A short ramp from 0 to
@@ -501,9 +515,21 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             floor = min(2, args.N)
             n_cur = max(floor, int(floor + (args.N - floor) * nfrac))
             m_cur = min(args.M, n_cur)
+        # Key-alphabet curriculum: a dense arm cannot form the induction
+        # circuit when it must match among the full K keys from step 0 (it
+        # collapses to the value marginal).  Starting with a small active key
+        # set and growing it multiplicatively to K lets the circuit form and
+        # then generalise.  Both arms share the schedule so the comparison is
+        # fair; the linear arm is unaffected (it is given the write).
+        kk_cur = None
+        if args.k_curriculum:
+            kfrac = min(1.0, step / max(1.0, args.k_ramp_frac * steps))
+            kk_cur = max(
+                args.k_floor,
+                int(args.k_floor * (cfg["K"] / args.k_floor) ** kfrac))
         x, y, mask = make_train_batch(
             args.batch, n_cur, Ffill, m_cur,
-            cfg["K"], cfg["FV"], gen, device)
+            cfg["K"], cfg["FV"], gen, device, kk_cur)
         w_captures.clear()
         g_captures.clear()
         with autocast_ctx(args.fp16 and device == "cuda"):
@@ -540,12 +566,23 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
                 1.0, args.retention_warmup * steps))
             loss = loss + args.retention_penalty * pw_g * pen_g
         opt.zero_grad(set_to_none=True)
+        if not torch.isfinite(loss):
+            # Transient fp16 overflow (seen once at step 13,200 on a T4).  The
+            # GradScaler would skip the update anyway; do it explicitly so a
+            # NaN cannot reach the weights and the log says so.
+            skipped += 1
+            sched.step()
+            tokens += args.batch * x.shape[1]
+            print(f"  step {step:6d}/{steps}  loss nan (skip)  "
+                  f"{time.time()-t0:.0f}s")
+            continue
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         scaler.step(opt)
         scaler.update()
         sched.step()
+        last_finite_loss = loss.item()
         tokens += args.batch * x.shape[1]
         if step % args.log_every == 0 or step == steps - 1:
             with torch.no_grad():
@@ -580,7 +617,8 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     train_peak = peak_mb(device)
     train_s = time.time() - t0
     print(f"  {tokens/max(1e-9, train_s):,.0f} tok/s  "
-          f"peak {train_peak:.0f} MB  {train_s:.0f}s")
+          f"peak {train_peak:.0f} MB  {train_s:.0f}s"
+          + (f"  skipped {skipped} non-finite step(s)" if skipped else ""))
 
     save_path = ""
     if args.save:
@@ -624,7 +662,9 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         "d": cfg["d"], "h": cfg["h"], "layers": cfg["layers"],
         "dff": cfg["dff"], "params": n, "state_kb": state_kb,
         "steps": steps, "T_train": T_train, "tokens": tokens,
-        "train_loss": loss.item(), "train_s": train_s,
+        "train_loss": (last_finite_loss if last_finite_loss is not None
+                       else float("nan")),
+        "skipped_steps": skipped, "train_s": train_s,
         "train_peak_mb": train_peak,
         "train_tok_s": tokens / max(1e-9, train_s),
         "train_eval": train_eval,
@@ -788,6 +828,18 @@ def main():
                     action="store_false")
     ap.add_argument("--n-ramp-frac", type=float, default=0.5,
                     help="fraction of steps spent growing the fact count")
+    ap.add_argument("--k-curriculum", dest="k_curriculum",
+                    action="store_true", default=False,
+                    help="grow the ACTIVE key alphabet from --k-floor to K "
+                         "over the first --k-ramp-frac of steps. A dense arm "
+                         "collapses to the value marginal when it must match "
+                         "among all K keys from step 0; growing the key "
+                         "alphabet lets the induction circuit form. Both arms "
+                         "share the schedule.")
+    ap.add_argument("--k-floor", type=int, default=8,
+                    help="starting active key alphabet for --k-curriculum")
+    ap.add_argument("--k-ramp-frac", type=float, default=2.0 / 3.0,
+                    help="fraction of steps spent growing the key alphabet to K")
     ap.add_argument("--f-staircase", action="store_true",
                     help="train at 8,16,...,F_train filler lengths in stages")
     ap.add_argument("--layers", type=int, default=0,

@@ -368,17 +368,38 @@ python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
 per-seed checkpoints still save as `<prefix>_<arm>_s<seed>.pt`. Eval now runs at
 `chunk=128` (bit-identical to 64, ~1.4-1.7x faster).
 
-Both dense arms train at the same short filler length (256 tokens), but they
-never escape the value marginal even at that length, so the dense side is a
-capability comparison under this curriculum, not a length-degradation curve. A
-dense curriculum strong enough to learn the task is the fair length comparison
-and is left for the next run.
+Both dense arms train at the same short filler length (256 tokens), and under
+the default curriculum they never escape the value marginal even at that
+length. That is a curriculum artifact, not a ceiling: a dense arm cannot form
+the induction circuit when it must match among all `K=64` keys from step 0. A
+**key-alphabet curriculum** fixes it. `--k-curriculum` starts with 8 active
+keys and grows them to `K`, shared by both arms so the comparison stays fair.
+On the actual T4 task shape (`N=32, F=256, M=4, K=64`) at a tiny `d=64` dense
+arm, CPU results are:
+
+| dense, `N=32 F=256 M=4` | train-length acc | 256 tok | 512 tok | 1,024 tok |
+|---|---|---|---|---|
+| no key curriculum | **0.125** (marginal) | 0.00 | 0.06 | 0.03 |
+| `--k-curriculum` | **1.00** | **0.97** | 0.56 | 0.06 |
+
+So with a fair curriculum the dense arm learns the task and then shows its true
+`O(T)` length decay, while the Palimpsest arm still scores 1.00 to 1M on a
+448 KB state. The `d=448` T4 confirmation is the next run:
+
+```bash
+python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
+    --arms palimpsest10,dense10,dense50 --seeds 0,1,2 \
+    --gate-calib-steps 300 --no-forget \
+    --out runs/longdoc_t4_fair.json --md runs/longdoc_t4_fair.md
+```
 
 The honest caveats: a synthetic associative-recall task, and the selector is
 supervised on token role (a disclosed auxiliary write policy, not retrieval).
-The 3-seed replication closes the seed caveat (1.00 ± 0.00 at every length).
-The 1M length and flat-memory result for the Palimpsest arm does not depend on
-the dense failure.
+The dense marginal is specific to the default curriculum and `--k-curriculum`
+closes it (CPU `d=64` mechanism check above; `d=448` T4 run pending). The
+3-seed replication closes the seed caveat (1.00 ± 0.00 at every length). The 1M
+length and flat-memory result for the Palimpsest arm does not depend on the
+dense side.
 
 Remaining work:
 
@@ -394,11 +415,13 @@ Remaining work:
 4. ~~Build the 10M/50M long-document QA harness~~ **done** —
    `longdoc_qa.py --preset t4 --fp16 --equal-flops`.
 5. ~~Run the decisive 10M-vs-50M long-document experiment~~ **done** — 10M
-   Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state; the
-   dense arms never escape the marginal. Next: more seeds, real text, and a
-   dense curriculum that learns the task.
+   Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state. Dense
+   needed a key-alphabet curriculum to learn the task at all; `--k-curriculum`
+   provides it (CPU-verified at `d=64`). Next: the `d=448` T4 confirmation.
 6. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
    verified to `~1e-6`; `--scan` keeps the reference path.
+7. Run the fair dense comparison on the T4 (`--k-curriculum`, all three arms,
+   3 seeds) and fold the length-degradation curve into the tables and site.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense

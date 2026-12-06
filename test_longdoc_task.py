@@ -50,6 +50,30 @@ def _check_train(B=6, N=8, F=37, M=3, K=64, FV=8, seed=0):
     return True
 
 
+def _check_kcur(B=8, N=32, F=40, M=4, K=64, FV=8, kk=8, seed=2):
+    gen = torch.Generator().manual_seed(seed)
+    device = "cpu"
+    x, y, mask = make_train_batch(B, N, F, M, K, FV, gen, device, kk=kk)
+    n = min(N, kk)
+    assert x.shape == y.shape == (B, 2 * n + F + 2 * min(M, n) - 1), x.shape
+    assert mask.shape == x.shape
+    keys = x[:, 0:2 * n:2]
+    vals = x[:, 1:2 * n:2]
+    # The active key alphabet is exactly [0, kk), so early curriculum keys are
+    # a strict subset of the model's full vocab.
+    assert keys.min() >= 0 and keys.max() < kk, (keys.min(), keys.max(), kk)
+    assert vals.min() >= K and vals.max() < 2 * K
+    for b in range(B):
+        assert len(set(keys[b].tolist())) == n, "keys must be unique per doc"
+    # kk=K must reproduce the full-vocab batch exactly.
+    g1 = torch.Generator().manual_seed(seed)
+    g2 = torch.Generator().manual_seed(seed)
+    a = make_train_batch(B, N, F, M, K, FV, g1, device, kk=K)
+    b = make_train_batch(B, N, F, M, K, FV, g2, device)
+    assert torch.equal(a[0], b[0]) and torch.equal(a[1], b[1])
+    return True
+
+
 def _check_eval(B=6, N=8, F=41, K=64, FV=8, seed=1):
     gen = torch.Generator().manual_seed(seed)
     device = "cpu"
@@ -83,6 +107,8 @@ def main():
         _check_train(**c)
         _check_eval(N=c["N"], F=c.get("F", 0))
         print(f"ok  N={c['N']:3d} F={c.get('F', 0):3d}")
+    _check_kcur()
+    print("ok  key-alphabet curriculum (kk clamps facts, kk=K is exact)")
     print("all long-doc task integrity checks passed")
 
 

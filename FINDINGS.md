@@ -187,11 +187,49 @@ transformers cannot do long context in general.
 
 **Caveats.** A synthetic associative-recall task; the selector is supervised
 on token role (a disclosed auxiliary write policy, not retrieval); and the
-dense marginal may be specific to this curriculum. The length and memory result
-for the Palimpsest arm does not depend on the dense failure. The seed caveat is
-**closed**: the executed 3-seed replication (`--seeds 0,1,2`) is
-`1.00 ± 0.00` at every length. Multi-seed output is `mean ± std`; `--batch`
-trades steps for batch under `--equal-flops` so total tokens stay fixed.
+dense marginal is specific to the shipped curriculum — `--k-curriculum` closes
+it (see below). The length and memory result for the Palimpsest arm does not
+depend on the dense failure. The seed caveat is **closed**: the executed 3-seed
+replication (`--seeds 0,1,2`) is `1.00 ± 0.00` at every length. Multi-seed
+output is `mean ± std`; `--batch` trades steps for batch under `--equal-flops`
+so total tokens stay fixed.
+
+### The dense curriculum: a fair length comparison
+
+The dense rows above fail at the *training* length, not at long range, so they
+measure a capability wall rather than the length claim. That wall is a
+curriculum artifact, now identified: a dense arm cannot form the induction
+circuit when it must match among all `K=64` keys from step 0, so it collapses
+to the value marginal (predict one of the in-context values).
+
+A CPU probe (`dense_curriculum_probe.py`) isolated the cause. Holding the full
+vocab fixed and decoupling the key and value alphabets:
+
+| config | key alphabet | value alphabet | exact match |
+|---|---|---|---|
+| joint (the shipped task) | 64 | 64 | 0.148 |
+| small values | 64 | 8 | 1.000 |
+| small keys | 8 | 64 | 1.000 |
+| **key curriculum (8 -> 64)** | 64 | 64 | **1.000** |
+
+Neither alphabet alone is the wall; the joint matching-plus-copy task is. A
+**key-alphabet curriculum** — start with 8 active keys and grow multiplicatively
+to 64 — dissolves it. Ported into the harness as `--k-curriculum` (shared by
+both arms), the effect holds on the actual T4 task shape
+(`N=32, F=256, M=4, K=64`) even at a tiny `d=64`, 2-layer dense arm:
+
+| dense, `N=32 F=256 M=4` | train-length acc | 256 tok | 512 tok | 1,024 tok |
+|---|---|---|---|---|
+| no key curriculum | **0.125** (marginal) | 0.00 | 0.06 | 0.03 |
+| `--k-curriculum` | **1.00** | **0.97** | 0.56 | 0.06 |
+
+So with a fair curriculum the dense arm *learns the task*, and its true length
+behaviour becomes visible: it holds the training length and then decays as an
+`O(T)` attention with no fixed-size state. The Palimpsest arm is unchanged by
+the schedule (it is given the write) and still scores 1.00 to 1M with a 448 KB
+state. The T4 confirmation at `d=448` (both arms, `--k-curriculum`, multi-seed)
+is the next run; the CPU result above is at `d=64` and is a mechanism check,
+not the headline.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:
