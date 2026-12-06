@@ -323,15 +323,16 @@ On the saved 10M checkpoint this deployed recipe scores **1.00 at 321, 1,024,
 selector is a perfect per-id classifier (0 wrong ids / 160), so the mask is
 exact rather than a brittle threshold.
 
-**The decisive T4 run has now been executed** (one seed, fp16, equal-FLOPs):
-the 10M Palimpsest arm is **1.00 at every length from 256 to 1,048,576 tokens**
-with a 448 KB state and a **flat 235 MB peak**. The 10M and 50M dense arms never
-escape the value marginal (0.09 and 0.06 at the training length), so they fail
-before any long-context question arises.
+**The decisive T4 run has now been executed on three seeds** (fp16,
+equal-FLOPs): the 10M Palimpsest arm is **1.00 ± 0.00 at every length from 256
+to 1,048,576 tokens** with a 448 KB state and a **flat ~350 MB eval peak**
+(~1 GB training peak). The 10M and 50M dense arms never escape the value
+marginal (0.09 and 0.06 at the training length), so they fail before any
+long-context question arises.
 
 | arm | params | state | 256 | 4,096 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|
-| **Palimpsest** | 9.8M | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+| **Palimpsest** (3 seeds) | 9.8M | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
 | dense 10M | 9.8M | O(T) | 0.09 | 0.09 | — | — | — |
 | dense 50M | 49.8M | O(T) | 0.03 | 0.00 | — | — | — |
 
@@ -343,16 +344,17 @@ write selectivity, not a bigger retention prior; the 448 KB state was never the
 constraint.
 
 ```bash
-# the decisive run (~45-60 min on a T4; writes checkpoints, JSON + Markdown)
+# the decisive run (~30-40 min on a T4; writes checkpoints, JSON + Markdown)
 python longdoc_qa.py --preset t4 --fp16 --equal-flops \
     --gate-calib-steps 300 --no-forget \
     --save runs/longdoc_t4 \
     --out runs/longdoc_t4.json --md runs/longdoc_t4.md
 ```
 
-Replicate the headline arm on three seeds — the error bar a reviewer asks for
-(~75-90 min on a T4). When more than one seed is present the Markdown and JSON
-switch to `mean ± std`:
+Replicate the headline arm on three seeds — the error bar a reviewer asks for.
+Measured on a T4 at the shipped `chunk=128`: **~17 min/seed, ~52 min total**.
+When more than one seed is present the Markdown and JSON switch to
+`mean ± std`:
 
 ```bash
 python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
@@ -372,9 +374,9 @@ capability comparison under this curriculum, not a length-degradation curve. A
 dense curriculum strong enough to learn the task is the fair length comparison
 and is left for the next run.
 
-The honest caveats: the decisive run is one seed (the 3-seed replication above
-adds the error bar), a synthetic associative-recall task, and the selector is
+The honest caveats: a synthetic associative-recall task, and the selector is
 supervised on token role (a disclosed auxiliary write policy, not retrieval).
+The 3-seed replication closes the seed caveat (1.00 ± 0.00 at every length).
 The 1M length and flat-memory result for the Palimpsest arm does not depend on
 the dense failure.
 

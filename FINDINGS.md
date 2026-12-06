@@ -139,34 +139,41 @@ gives the 10M arms 5× the steps of the 50M arm.
 
 ## The decisive T4 run (executed)
 
-One seed, Tesla T4, fp16, `--equal-flops`, the shipped two-stage recipe. The
-10M arms trained 20,363 steps; the 50M dense arm trained 4,000. Stage 2 ran
-300 frozen-model selector steps on the Palimpsest arm and reached 1.0000
-accuracy with non-value selector output `7.4e-6`; retention was pinned to 1 and
-the measured filler write is `0.0000` at every layer. Wall clock: 1,556 s for
-the Palimpsest arm at 38,257 tok/s (943 MB training peak), 502 s for dense10,
-361 s for dense50 — the whole run is under an hour.
+Three seeds, Tesla T4, fp16, `--equal-flops`, the shipped two-stage recipe.
+Each 10M run trained 20,363 steps; the 50M dense arm trained 4,000. Stage 2
+ran 300 frozen-model selector steps on every Palimpsest seed and reached
+1.0000 accuracy by step 75, with non-value selector output `7e-6`–`1.3e-5`;
+retention was pinned to 1 and the measured filler write is `0.0000` at every
+layer. Wall clock at `chunk=128`: **~1,025–1,040 s per seed at 57–58K tok/s**
+(training peak ~995 MB), so the whole 3-seed replication is **~52 min**. Eval at
+1,048,576 tokens runs at **~120K tok/s** with a flat ~350 MB peak (chunk 64
+measured 235 MB and ~30K tok/s; 128 trades a little memory for 4× the eval
+speed and is bit-identical).
 
 Exact-match accuracy:
 
 | arm | params | state | 256 | 512 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Palimpsest** | 9,822,463 | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+| **Palimpsest** (3 seeds) | 9,822,463 | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
 | dense 10M | 9,794,176 | O(T) | 0.09 | 0.03 | 0.03 | 0.09 | 0.06 | — | — | — |
 | dense 50M | 49,840,896 | O(T) | 0.03 | 0.03 | 0.00 | 0.00 | 0.00 | — | — | — |
 
-Peak GPU memory (MB):
+Peak GPU memory (MB, eval):
 
 | arm | 256 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|
-| Palimpsest | 208 | 212 | 234 | 235 | 235 | 235 | **235** |
+| Palimpsest (3 seeds, mean) | 234 | 245 | 291 | 352 | 352 | 352 | **352** |
 | dense 10M | 218 | 256 | 410 | 1,027 | — | — | — |
 | dense 50M | 953 | 1,019 | 1,282 | 2,339 | — | — | — |
 
-**What this shows, precisely.** The 10M Palimpsest arm is perfect from 256 to
-1,048,576 tokens with a **448 KB state and a flat 235 MB peak**. A quarter of a
-million times its state size, and 4,000× the training length, with no decay and
-no retrieval index. That is the length result.
+The dense rows are from the single decisive run (they never reach the long
+lengths).
+
+**What this shows, precisely.** Across three seeds the 10M Palimpsest arm is
+perfect from 256 to 1,048,576 tokens with a **448 KB state and a flat ~350 MB
+eval peak**. A quarter of a million times its state size, and 4,000× the
+training length, with no decay and no retrieval index. That is the length
+result, and it is now seed-independent (std 0.00 at every length).
 
 The dense arms are a **capability** comparison, not a length-degradation curve:
 neither ever escapes the value marginal. Their training-length accuracy is
@@ -178,20 +185,13 @@ task, curriculum and equal-FLOPs contract, a 10M model with a built-in write
 solves it and same-size or 5× larger dense transformers do not — not that dense
 transformers cannot do long context in general.
 
-**Caveats.** One seed; a synthetic associative-recall task; the selector is
-supervised on token role (a disclosed auxiliary write policy, not retrieval);
-and the dense marginal may be specific to this curriculum. The length and
-memory result for the Palimpsest arm does not depend on the dense failure. The
-replication that closes the seed caveat:
-
-```bash
-python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
-    --seeds 0,1,2 --gate-calib-steps 300 --no-forget \
-    --out runs/longdoc_t4_seeds.json --md runs/longdoc_t4_seeds.md
-```
-
-Multi-seed output is `mean ± std`; `--batch` trades steps for batch under
-`--equal-flops` so total tokens stay fixed.
+**Caveats.** A synthetic associative-recall task; the selector is supervised
+on token role (a disclosed auxiliary write policy, not retrieval); and the
+dense marginal may be specific to this curriculum. The length and memory result
+for the Palimpsest arm does not depend on the dense failure. The seed caveat is
+**closed**: the executed 3-seed replication (`--seeds 0,1,2`) is
+`1.00 ± 0.00` at every length. Multi-seed output is `mean ± std`; `--batch`
+trades steps for batch under `--equal-flops` so total tokens stay fixed.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:
@@ -419,11 +419,12 @@ not bend, the advantage was the task, not the substrate.
   (1,500 steps, `d=256`, 263K params, 256 KB state)
 * `t4_experiment.py`: first real-text run — Palimpsest **1.31** vs dense
   **2.27** val loss at ~7.5M params (300 steps, preliminary)
-* `longdoc_qa.py --preset t4 --fp16 --equal-flops` (the decisive run, one
-  seed): the 10M Palimpsest arm is **1.00 at 256 → 1,048,576 tokens** with a
-  448 KB state and a flat 235 MB peak; the 10M and 50M dense arms never escape
-  the value marginal (0.09 / 0.06 at the training length). Stage 2 reaches
-  1.0000 selector accuracy and `0.0000` measured filler write.
+* `longdoc_qa.py --preset t4 --fp16 --equal-flops --seeds 0,1,2` (the decisive
+  run, 3 seeds): the 10M Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576
+  tokens** with a 448 KB state and a flat ~350 MB eval peak; the 10M and 50M
+  dense arms never escape the value marginal (0.09 / 0.06 at the training
+  length). Stage 2 reaches 1.0000 selector accuracy on every seed and
+  `0.0000` measured filler write. ~17 min/seed, ~52 min for all three.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -450,8 +451,6 @@ not bend, the advantage was the task, not the substrate.
 
 **Still pending:**
 
-* more seeds on the decisive run — the 3-seed command is in the README and
-  above; it has not been executed yet (the recorded run is seed 0)
 * a converged real-text head-to-head (2,000+ steps with the chunked kernel)
   — the current 300-step gap is promising but not yet a paper claim
 * a dense curriculum that escapes the value marginal, so the dense comparison
@@ -465,10 +464,10 @@ On a long stream, does a fixed-size fast-weight state still answer questions
 about facts it read a million tokens ago, while a 50M dense model cannot even
 fit the context? `longdoc_qa.py` is that experiment, and it has now been run.
 
-The 10M Palimpsest arm answers **1.00** at every length from 256 to
-**1,048,576 tokens** with a 448 KB state and flat 235 MB peak memory. The 10M
-and 50M dense arms never learn the task at all under the same curriculum and
-equal-FLOPs budget. The thesis survives on this task: the fixed-size state
-scales with the stream, not with the context window, and it needs no retrieval
-index. The remaining work is replication (more seeds), real text, and a dense
+The 10M Palimpsest arm answers **1.00 ± 0.00** at every length from 256 to
+**1,048,576 tokens** (three seeds) with a 448 KB state and a flat ~350 MB eval
+peak. The 10M and 50M dense arms never learn the task at all under the same
+curriculum and equal-FLOPs budget. The thesis survives on this task: the
+fixed-size state scales with the stream, not with the context window, and it
+needs no retrieval index. The remaining work is real text and a dense
 curriculum strong enough to make the length comparison meaningful.
