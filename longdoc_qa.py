@@ -93,9 +93,10 @@ PRESETS = {
         "K": 64, "FV": 32,
         "N": 32, "F_train": 256, "M": 4,
         "steps": 4000, "batch": 16, "lr": 1e-3,
+        "chunk": 128,
         "lens": [256, 512, 1024, 4096, 16384, 65536, 262144, 1048576],
-        "dense_max_len": 16384, "stream_chunk": 4096,
-        "eval_batch": 4, "eval_batches": 8,
+        "dense_max_len": 16384, "stream_chunk": 8192,
+        "eval_batch": 8, "eval_batches": 4,
         "arms": {
             "palimpsest10": {"kind": "linear", "d": 448, "h": 7,
                              "layers": 4, "dff": 1792},
@@ -710,7 +711,8 @@ def main():
                     help="steps for the largest arm (0 = preset default)")
     ap.add_argument("--batch", type=int, default=0)
     ap.add_argument("--lr", type=float, default=0.0)
-    ap.add_argument("--chunk", type=int, default=64)
+    ap.add_argument("--chunk", type=int, default=0,
+                    help="chunk size for the exact chunked kernel (0 = preset)")
     ap.add_argument("--stream-chunk", type=int, default=0)
     ap.add_argument("--dense-max-len", type=int, default=0)
     ap.add_argument("--eval-batch", type=int, default=0)
@@ -827,6 +829,7 @@ def main():
     args.steps = args.steps or preset["steps"]
     args.batch = args.batch or preset["batch"]
     args.lr = args.lr or preset["lr"]
+    args.chunk = args.chunk or preset.get("chunk", 64)
     args.stream_chunk = args.stream_chunk or preset["stream_chunk"]
     args.dense_max_len = args.dense_max_len or preset["dense_max_len"]
     args.eval_batch = args.eval_batch or preset["eval_batch"]
@@ -842,7 +845,7 @@ def main():
     print(f"preset={args.preset} device={device} fp16={args.fp16} "
           f"equal_flops={args.equal_flops} seeds={seeds}")
     print(f"vocab={vocab} N={args.N} F_train={args.F_train} M={args.M} "
-          f"batch={args.batch} lens={args.lens}")
+          f"batch={args.batch} chunk={args.chunk} lens={args.lens}")
     if device == "cuda":
         p = torch.cuda.get_device_properties(0)
         print(f"gpu={torch.cuda.get_device_name(0)}  {p.total_memory/1e9:.1f}GB")

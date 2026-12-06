@@ -143,6 +143,19 @@ if torch is not None:
             self.wg = nn.Linear(d, h)
             self.ww = nn.Linear(d, h)
             nn.init.constant_(self.wg.bias, 1.0)
+            # Causal masks are constant per (size, device); building one every
+            # chunk is pure allocation overhead.  Cached, never in state_dict.
+            self._mask_cache = {}
+
+        def _masks(self, c, device):
+            key = (c, device)
+            masks = self._mask_cache.get(key)
+            if masks is None:
+                causal = torch.tril(
+                    torch.ones(c, c, device=device, dtype=torch.bool))
+                masks = (causal, ~causal)
+                self._mask_cache[key] = masks
+            return masks
 
         # -- projections -----------------------------------------------------
         def _project(self, x, sel=None):
@@ -169,10 +182,8 @@ if torch is not None:
             c = qc.shape[2]
             log_g = torch.cumsum(torch.log(gc.float().clamp_min(1e-6)), dim=-1)
             diff = log_g.unsqueeze(-1) - log_g.unsqueeze(-2)   # t,j
-            causal = torch.tril(
-                torch.ones(c, c, device=qc.device, dtype=torch.bool)
-            )
-            diff = torch.where(causal, diff, torch.full_like(diff, -1e9))
+            _causal, noncausal = self._masks(c, qc.device)
+            diff.masked_fill_(noncausal, -1e9)
             ratio = torch.exp(diff).to(qc.dtype)
 
             scores = torch.einsum("bhcd,bhjd->bhcj", qc, kpc)
