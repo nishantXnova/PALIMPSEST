@@ -174,6 +174,21 @@ if torch is not None:
 
         # -- one chunk -------------------------------------------------------
         def _chunk_forward(self, qc, kc, vc, kpc, gc, wc, S):
+            """Run the fp32 chunk algebra with autocast disabled.
+
+            Casting the inputs with `.float()` is not enough under AMP:
+            autocast re-casts the inputs of `einsum`/matmul to fp16 at
+            dispatch.  A trained model's q.k can exceed the fp16 max (65504);
+            on future pairs the causal ratio is exactly 0, so inf * 0 = NaN
+            poisons the chunk, and the read y = S q can overflow even when
+            the loss is still finite.  Disabling autocast here executes the
+            same fp32 function without the round-trip through fp16.
+            """
+            with torch.autocast(device_type=qc.device.type, enabled=False):
+                return self._chunk_forward_fp32(
+                    qc, kc, vc, kpc, gc, wc, S)
+
+        def _chunk_forward_fp32(self, qc, kc, vc, kpc, gc, wc, S):
             """Process one chunk, carrying the fp32 state S.
 
             qc, kc, vc, kpc: (B,H,c,dh); gc, wc: (B,H,c); S: (B,H,dh,dh).

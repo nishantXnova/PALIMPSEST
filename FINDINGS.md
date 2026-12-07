@@ -269,13 +269,14 @@ products on those pairs can exceed the fp16 maximum (`65,504`) and round to
 whole chunk is poisoned. The state path was already fp32, which is why the
 state stayed finite while the output did not.
 
-The fix keeps the intra-chunk scores and both einsums in fp32 while the
+The first fix cast the intra-chunk scores and both einsums to fp32 while the
 projections stay fp16 (`chunked_linear_attn._chunk_forward`). It is
 numerically transparent: the chunked kernel still matches the per-token scan to
 `~1e-7` and CPU speed is unchanged. `test_fp16_overflow_guard` pins the exact
 failure (a raw fp16 einsum overflows on this input; the kernel's output and
 state stay finite). The skip path in `longdoc_qa.py` remains as a safety net;
-it found a second overflow, below.
+it found a second overflow, below. The cast itself turned out to be incomplete
+under AMP; see the third wall after the output-projection fix.
 
 ### A second fp16 wall: the unnormalised read
 
@@ -299,6 +300,31 @@ batch with hooks and prints the first module whose output is non-finite
 (weights first, then modules), so any remaining overflow names itself instead
 of costing a run. The linear arm pays a few percent for this, so the speed
 comparison is if anything conservative.
+
+That fix was still incomplete. On the next T4 run the linear arm skipped 4,932
+steps, and `--debug-nan` again named `blocks.0.attn.o` with an `inf` **input**:
+the chunk algebra itself was overflowing, not just the projection.
+
+### The fp32 casts were being re-cast by autocast
+
+The first two fixes cast tensors with `.float()`, but under AMP `torch.autocast`
+re-casts the inputs of `einsum`/matmul to fp16 **at dispatch**. The storage
+dtype was fp32; the kernel that ran was still fp16. That is why the T4 NaN
+survived a fix that looked correct in the source.
+
+`test_fp16_overflow_guard` now reproduces the AMP path on CPU with
+`torch.autocast("cpu", dtype=torch.float16)`: before the fix the same inputs
+that are finite outside autocast produced a NaN read. The exact T4 signature is
+reproduced. The fix is to disable autocast for the chunk body
+(`_chunk_forward`) and for the delta WY solve (`chunk_delta`). The projections
+stay fp16; the chunk algebra now really runs in fp32. This is the same function
+with no clamp, normalisation, or architecture change. `test_delta_autocast_guard`
+pins the delta path as well.
+
+The honest cost: the linear arm's chunk algebra no longer runs on T4 tensor
+cores, so its throughput is lower than the first, partially-fixed run. The
+dense arm is unaffected. Any speed ratio after this fix is therefore
+conservative against Palimpsest, not flattering to it.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:

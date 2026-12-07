@@ -413,12 +413,16 @@ checks above; `d=448` T4 run pending). The 3-seed replication closes the seed
 caveat (1.00 ± 0.00 at every length). The 1M length and flat-memory result for
 the Palimpsest arm does not depend on the dense side.
 
-Numerical note: the linear arm runs its **output projection in fp32**. Its read
-is unnormalised, so it can exceed the fp16 maximum while the logits stay
-correct; the fp32 projection is the same function without that round-trip and
-costs a few percent (a conservative bias against the linear arm). If a
-non-finite loss ever recurs, `--debug-nan` replays the batch and names the
-module that overflowed.
+Numerical note: the linear arm runs its **chunk algebra and output projection in
+fp32**, with autocast disabled for those two blocks. Its read is unnormalised,
+so it can exceed the fp16 maximum while the logits stay correct. Casting the
+inputs with `.float()` was not enough: AMP was re-casting the `einsum`/matmul
+inputs to fp16 at dispatch, which kept the overflow alive on the T4. The fp32
+blocks are the same function without that round-trip; the projections remain
+fp16. The cost is a slower linear arm, so any speed ratio is conservative
+against Palimpsest. `test_fp16_overflow_guard` and `test_read_overflow_guard`
+now run under AMP, and `--debug-nan` replays a bad batch and names the module
+that overflowed.
 
 Remaining work:
 

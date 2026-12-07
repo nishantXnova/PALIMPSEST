@@ -40,7 +40,17 @@ def scan_delta(q, k, v, a, b):
 
 
 def chunk_delta(q, k, v, a, b, C=64):
-    """Chunked delta rule.  `C` is the chunk length; T need not divide it."""
+    """Chunked delta rule.  `C` is the chunk length; T need not divide it.
+
+    The chunk solve runs with autocast disabled.  `.float()` alone is not
+    enough: under AMP, autocast re-casts matmul/einsum inputs to fp16 at
+    dispatch, which can overflow the fp32 WY solve.
+    """
+    with torch.autocast(device_type=q.device.type, enabled=False):
+        return _chunk_delta_fp32(q, k, v, a, b, C)
+
+
+def _chunk_delta_fp32(q, k, v, a, b, C=64):
     dt = q.dtype
     q, k, v, a, b = [x.float() for x in (q, k, v, a, b)]
     B, T, dk = k.shape

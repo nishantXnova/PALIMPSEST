@@ -201,7 +201,25 @@ def test_fp16_overflow_guard():
     y, S2 = attn._chunk_forward(q, k, v, kp, g, w, S)
     assert torch.isfinite(y).all(), "fp16 intra-chunk produced a non-finite output"
     assert torch.isfinite(S2).all(), "fp16 chunk produced a non-finite state"
-    print("  fp16 overflow guard (q.k > 65504 stays finite): ok\n")
+
+    # Reproduce the AMP path on CPU.  `.float()` alone is not enough: autocast
+    # re-casts einsum/matmul inputs to fp16 at dispatch, which is what let the
+    # T4 read overflow after the first "fp32" fix.
+    qg = q.float().clone().requires_grad_(True)
+    kg = k.float().clone().requires_grad_(True)
+    vg = v.float().clone().requires_grad_(True)
+    kpg = torch.cat([torch.zeros(B, h, 1, dh), kg[:, :, :-1]], dim=2)
+    with torch.autocast("cpu", dtype=torch.float16):
+        y_amp, S_amp = attn._chunk_forward(qg, kg, vg, kpg, g, w, S)
+    assert torch.isfinite(y_amp).all(), "AMP recast the fp32 chunk to fp16"
+    assert torch.isfinite(S_amp).all(), "AMP recast the fp32 state update"
+    # Training calls backward outside the autocast block.  Running it inside
+    # would re-cast the *backward* matmuls too, which is a different path.
+    (y_amp.float().square().mean() + S_amp.float().square().mean()).backward()
+    assert torch.isfinite(qg.grad).all(), "AMP chunk backward produced a bad grad"
+    assert torch.isfinite(kg.grad).all(), "AMP chunk backward produced a bad grad"
+    assert torch.isfinite(vg.grad).all(), "AMP chunk backward produced a bad grad"
+    print("  fp16 overflow guard under AMP (q.k > 65504 stays finite): ok\n")
 
 
 def test_read_overflow_guard():
@@ -220,12 +238,36 @@ def test_read_overflow_guard():
     assert not torch.isfinite(raw).all(), "case is not extreme enough"
 
     y = y.requires_grad_(True)
-    out = attn._out_proj(y, x)
+    with torch.autocast("cpu", dtype=torch.float16):
+        out = attn._out_proj(y, x)
     assert out.dtype == torch.float32, f"output projection ran in {out.dtype}"
     assert torch.isfinite(out).all(), "fp32 output projection overflowed"
     out.sum().backward()
     assert torch.isfinite(y.grad).all(), "no finite gradient through _out_proj"
     print("  read overflow guard (1e6 read stays finite in fp32): ok\n")
+
+
+def test_delta_autocast_guard():
+    """The chunked WY solve must also stay fp32 under AMP."""
+    from chunked_delta_torch import chunk_delta
+
+    B, T, dk, dv = 2, 16, 8, 8
+    q = torch.full((B, T, dk), 1e-3)
+    k = torch.full((B, T, dk), 100.0)
+    v = torch.ones(B, T, dv)
+    a = torch.ones(B, T)
+    b = torch.full((B, T), 1e-5)
+
+    # K @ K^T = 8 * 100^2 = 80,000, above the fp16 max; the tiny write keeps
+    # the fp32 solve itself well-conditioned.
+    raw = k @ k.transpose(1, 2)
+    assert torch.isinf(raw.half()).any(), "case is not extreme enough"
+
+    with torch.autocast("cpu", dtype=torch.float16):
+        y, S = chunk_delta(q, k, v, a, b, C=8)
+    assert torch.isfinite(y).all(), "AMP recast the delta solve to fp16"
+    assert torch.isfinite(S).all(), "AMP recast the delta state update"
+    print("  delta solve under AMP (K.K > 65504 stays finite): ok\n")
 
 
 def test_rope_baseline():
@@ -344,6 +386,8 @@ if __name__ == "__main__":
     test_fp16_overflow_guard()
     print("6b. Read overflow guard")
     test_read_overflow_guard()
+    print("6c. Delta solve AMP guard")
+    test_delta_autocast_guard()
     print("7. RoPE baseline")
     test_rope_baseline()
     print("8. Streaming equivalence")
