@@ -26,7 +26,7 @@ Two entry points matter for the long-context experiment:
 `forward_stream` is what makes a 10M-token document possible on a 16 GB T4:
 the state is constant-size, the per-chunk activations are freed, and only the
 last chunk is kept.  Hebbian updates use the closed-form chunk kernel. Delta and gated-delta
-updates use the exact chunked WY solve in `files/chunked_delta_torch.py`.
+updates use the exact chunked WY solve in `chunked_delta_torch.py`.
 """
 
 from __future__ import annotations
@@ -224,7 +224,7 @@ if torch is not None:
             q, k, v, g, w = self._project(x, sel)
 
             if self.rule in ("delta", "gated-delta"):
-                from files.chunked_delta_torch import chunk_delta
+                from chunked_delta_torch import chunk_delta
 
                 qf = q.reshape(B * H, T, dh)
                 k_prev = torch.cat([torch.zeros_like(k[:, :, :1]),
