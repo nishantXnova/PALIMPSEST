@@ -330,32 +330,52 @@ On the saved 10M checkpoint this deployed recipe scores **1.00 at 321, 1,024,
 selector is a perfect per-id classifier (0 wrong ids / 160), so the mask is
 exact rather than a brittle threshold.
 
-**The decisive T4 run has now been executed on three seeds** (fp16,
-equal-FLOPs): the 10M Palimpsest arm is **1.00 ± 0.00 at every length from 256
-to 1,048,576 tokens** with a 448 KB state and a **flat ~350 MB eval peak**
-(~1 GB training peak). The 10M and 50M dense arms never escape the value
-marginal (0.09 and 0.06 at the training length), so they fail before any
-long-context question arises.
+**The decisive T4 fair run is now clean** on the fixed fp16 path (seed 0,
+fp16, equal-FLOPs, `--k-curriculum`, per-architecture learning rate, no skipped
+training steps). The 10M Palimpsest arm is **1.00 at every length from 256 to
+1,048,576 tokens** with a 448 KB state and a **flat 358 MB eval peak**. The
+dense arms now *do* learn the task — that was the point of the curriculum fix —
+and then show their `O(T)` decay:
 
-| arm | params | state | 256 | 4,096 | 65,536 | 262,144 | 1,048,576 |
-|---|---|---|---|---|---|---|---|
-| **Palimpsest** (3 seeds) | 9.8M | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
-| dense 10M | 9.8M | O(T) | 0.09 | 0.09 | — | — | — |
-| dense 50M | 49.8M | O(T) | 0.03 | 0.00 | — | — | — |
+| arm | params | state | 256 | 512 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **palimpsest10** (seed 0) | 9.8M | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
+| dense10 | 9.8M | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
+| dense50 | 49.8M | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
+
+Read this table narrowly. The dense arms are trained at a 256-token filler
+length and evaluated out of distribution past 1K, so this is not "dense cannot
+do long context"; it is "dense fits the task, then loses it as the document
+grows." The comparison is still the fair one we specified: same task, same
+curriculum, same FLOPs, learning rate tuned per architecture and then held
+fixed. Two mechanical notes: `dense50` gets 4,000 steps against 20,363 for the
+9.8M arms because equal-FLOPs buys fewer steps at 5× the width, and dense is
+not evaluated past 16K (`dense_max_len`) — we make no OOM claim, it is simply
+not measured there.
+
+The 3-seed replication on this commit is the next run. An earlier 3-seed table
+was produced before the fp16/autocast fixes and is superseded by the row above.
 
 The learned gates had said why accuracy decayed: layer 0 settled at `g≈0.97`
 per token, so a fact written early faded long before the query. Raising the
 retention prior alone made it worse (0.00 at 8K with `gate_bias=12`), because a
 state that retains everything also retains filler noise. That is why the fix is
 write selectivity, not a bigger retention prior; the 448 KB state was never the
-constraint.
+constraint. Note what the shipped recipe therefore measures: under
+`--no-forget` the retention gates sit at their ceiling (mean 1.000000, reported
+horizon ≈1e9 tokens) and the effective filler write is exactly 0. The 1M-token
+result is carried by **write selectivity**, not by a long learned decay
+horizon, so the horizon number is an artifact of the saturating prior and is
+not a finding.
 
 ```bash
-# the decisive run (~30-40 min on a T4; writes checkpoints, JSON + Markdown)
-python longdoc_qa.py --preset t4 --fp16 --equal-flops \
+# the exact decisive run (~35 min on a T4; writes checkpoints, JSON + Markdown)
+python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
+    --lr 1e-3 --dense-lr 3e-4 --lr-warmup-frac 0.03 \
+    --arms palimpsest10,dense10,dense50 --seeds 0 --debug-nan \
     --gate-calib-steps 300 --no-forget \
-    --save runs/longdoc_t4 \
-    --out runs/longdoc_t4.json --md runs/longdoc_t4.md
+    --save runs/longdoc_t4_fair_0 \
+    --out runs/longdoc_t4_fair_0.json --md runs/longdoc_t4_fair_0.md
 ```
 
 Replicate the headline arm on three seeds — the error bar a reviewer asks for.
@@ -396,12 +416,13 @@ So with a fair curriculum the dense arm learns the task and then shows its true
 curriculum's easy 2-fact start: 0.64 fit vs 0.98 at `3e-4`, CPU probe), so the
 harness gives softmax arms `--dense-lr 3e-4` while the linear arm keeps its
 shipped `1e-3`. Three-percent warmup is applied to every arm so the schedules
-match. The `d=448` T4 confirmation is the next run:
+match. The `d=448` T4 confirmation has now been executed (seed 0: 1.00 to 1M);
+the 3-seed replication is the next run:
 
 ```bash
 python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
     --lr 1e-3 --dense-lr 3e-4 --lr-warmup-frac 0.03 \
-    --arms palimpsest10,dense10,dense50 --seeds 0,1,2 \
+    --arms palimpsest10,dense10,dense50 --seeds 0,1,2 --debug-nan \
     --gate-calib-steps 300 --no-forget \
     --out runs/longdoc_t4_fair.json --md runs/longdoc_t4_fair.md
 ```
@@ -410,9 +431,10 @@ The honest caveats: a synthetic associative-recall task, and the selector is
 supervised on token role (a disclosed auxiliary write policy, not retrieval).
 The dense marginal is specific to the default curriculum and learning rate;
 `--k-curriculum` and a tuned dense rate close it (CPU `d=64`/`d=448` mechanism
-checks above; `d=448` T4 run pending). The 3-seed replication closes the seed
-caveat (1.00 ± 0.00 at every length). The 1M length and flat-memory result for
-the Palimpsest arm does not depend on the dense side.
+checks, now confirmed at `d=448` on the T4: both dense arms fit the training
+length, then decay). The seed caveat is still open — one clean seed so far, with
+the 3-seed replication pending. The 1M length and flat-memory result for the
+Palimpsest arm does not depend on the dense side.
 
 Numerical note: the linear arm runs its **chunk algebra and output projection in
 fp32**, with autocast disabled for those two blocks. Its read is unnormalised,
@@ -439,20 +461,22 @@ Remaining work:
 4. ~~Build the 10M/50M long-document QA harness~~ **done** —
    `longdoc_qa.py --preset t4 --fp16 --equal-flops`.
 5. ~~Run the decisive 10M-vs-50M long-document experiment~~ **done** — 10M
-   Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state. Dense
-   needed a key-alphabet curriculum to learn the task at all; `--k-curriculum`
-   provides it (CPU-verified at `d=64`). Next: the `d=448` T4 confirmation.
+   Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state.
 6. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
    verified to `~1e-6`; `--scan` keeps the reference path.
-7. Run the fair dense comparison on the T4 (`--k-curriculum`, tuned per-arm
-   rates, all three arms, 3 seeds) and fold the length-degradation curve into
-   the tables and site.
+7. ~~Run the fair dense comparison on the T4~~ **done, seed 0** —
+   `--k-curriculum` with tuned per-arm rates: dense10 and dense50 both reach
+   1.00 at the training length, then fall to 0.00 and 0.03 at 16K while
+   Palimpsest holds 1.00 to 1M.
+8. Re-run seeds 1–2 on the fixed fp16 path for the error bar, and train a dense
+   arm at long filler lengths so the length comparison is in-distribution.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
-transformers did not learn the task at all under the same budget. The claim the
-run supports is *capability ~ f(data streamed), not just params* — for this
-task and curriculum, with the caveats above.
+transformers — given the same task, curriculum and FLOP budget — learned it and
+then lost the association between 1K and 4K. The claim the run supports is
+*capability ~ f(data streamed), not just params*, for this task and curriculum,
+on one clean seed, with the caveats above.
 
 ## License
 
