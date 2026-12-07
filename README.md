@@ -33,6 +33,7 @@ context, no retrieval.
 | `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
 | `longdoc_qa.py` | **10M-vs-50M long-document QA** harness (accuracy vs context, peak memory) |
 | `eval_longdoc.py` | re-evaluate a saved checkpoint at any lengths, no retraining |
+| `merge_longdoc.py` | combine per-seed JSONs into one mean ± std table (one seed per session) |
 
 ## Run it
 
@@ -389,6 +390,18 @@ python longdoc_qa.py --preset t4 --fp16 --equal-flops --arms palimpsest10 \
     --save runs/longdoc_t4_seeds \
     --out runs/longdoc_t4_seeds.json --md runs/longdoc_t4_seeds.md
 ```
+
+If a Colab session cannot hold ~52 min, run one seed per session (`--seeds 1`,
+`--seeds 2`), keep each JSON, and combine them — the merge is the same
+`mean ± std` table:
+
+```bash
+python merge_longdoc.py s0.json s1.json s2.json --out merged.json --md merged.md
+```
+
+The dense arms do not need the error bar: their decay is a cliff, not a
+statistic, so one seed each is enough and the footer records how many seeds
+each arm actually has.
 
 `--batch` is a pure throughput lever under `--equal-flops`: raising it (e.g.
 `--batch 32`) halves the step count so total tokens and FLOPs stay fixed, and
