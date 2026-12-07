@@ -1,6 +1,7 @@
 # IMPOSSIBLE / Palimpsest
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 **Thesis:** a model stores no knowledge — it stores a *method for writing
 knowledge into itself*, and the knowledge lives in fast weights that only
@@ -452,3 +453,11 @@ million tokens earlier, at flat memory, while same-size and 5× larger dense
 transformers did not learn the task at all under the same budget. The claim the
 run supports is *capability ~ f(data streamed), not just params* — for this
 task and curriculum, with the caveats above.
+
+## License
+
+Copyright 2026 **Nishant Paudel**.
+
+This repository is licensed under the **Apache License, Version 2.0**. See
+[`LICENSE`](LICENSE) for the full text and [`NOTICE`](NOTICE) for attribution.
+If you use this code or the results, please cite it using [`CITATION.cff`](CITATION.cff).
