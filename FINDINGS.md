@@ -274,8 +274,31 @@ projections stay fp16 (`chunked_linear_attn._chunk_forward`). It is
 numerically transparent: the chunked kernel still matches the per-token scan to
 `~1e-7` and CPU speed is unchanged. `test_fp16_overflow_guard` pins the exact
 failure (a raw fp16 einsum overflows on this input; the kernel's output and
-state stay finite). The skip path in `longdoc_qa.py` remains as a safety net,
-but it should now be idle.
+state stay finite). The skip path in `longdoc_qa.py` remains as a safety net;
+it found a second overflow, below.
+
+### A second fp16 wall: the unnormalised read
+
+With the chunk math in fp32 the linear arm reached 1.00 by step 200. From
+step ~3,750 some batches started returning a non-finite loss; by ~4,600 most
+did, then it recovered as the cosine rate decayed. The loss was not the
+problem. The read `y = S q` is never normalised before the output projection:
+the next LayerNorm removes any scale, so nothing penalises `y` growing, and
+with no decay the state is a growing sum of writes. Once `|y| > 65,504`, AMP
+cast the read to fp16 for `self.o`, got `inf`, and the residual stream plus
+LayerNorm turned it into NaN for that batch.
+
+Fix: run **only the output projection in fp32** (`_out_proj`). It is the one
+matmul in the block whose input is not normalised (the projections inside the
+kernel and the MLP all see a LayerNorm output), so this is the same function
+without the fp16 round-trip and costs a few percent of training time. The
+streaming path gets the same treatment, which matters because the 1M-token eval
+runs through it. `test_read_overflow_guard` pins it: a 1e6 read is finite in
+fp32, while casting it to fp16 is inf. `--debug-nan` now replays the first bad
+batch with hooks and prints the first module whose output is non-finite
+(weights first, then modules), so any remaining overflow names itself instead
+of costing a run. The linear arm pays a few percent for this, so the speed
+comparison is if anything conservative.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:

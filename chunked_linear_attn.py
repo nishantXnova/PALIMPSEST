@@ -214,6 +214,21 @@ if torch is not None:
             )
             return y, S
 
+        def _out_proj(self, y, x):
+            """Output projection in fp32.
+
+            The read is not normalised before this projection (the following
+            LayerNorm removes any scale), so its magnitude can grow past the
+            fp16 maximum while the loss stays near zero.  Under autocast the
+            projection would cast the read to fp16 first and overflow to inf;
+            running this one projection in fp32 is the same function without
+            that round-trip.
+            """
+            B, T, d = x.shape
+            y = y.transpose(1, 2).reshape(B, T, d).float()
+            with torch.autocast(device_type=x.device.type, enabled=False):
+                return self.o(y)
+
         # -- full sequence ---------------------------------------------------
         def forward(self, x, sel=None):
             if self.rule == "legacy-delta":
@@ -236,7 +251,7 @@ if torch is not None:
                 bf = w.reshape(B * H, T)
                 y, _ = chunk_delta(qf, kf, vf, af, bf, C)
                 y = y.reshape(B, H, T, dh)
-                return self.o(y.to(x.dtype).transpose(1, 2).reshape(B, T, d))
+                return self._out_proj(y, x)
 
             S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
             prev = torch.zeros(B, H, dh, device=x.device, dtype=torch.float32)
@@ -252,7 +267,7 @@ if torch is not None:
                 prev = kc[:, :, -1].float()
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
-            return self.o(y.to(x.dtype).transpose(1, 2).reshape(B, T, d))
+            return self._out_proj(y, x)
 
         # -- streaming -------------------------------------------------------
         def forward_stream(self, x, state=None, sel=None):
@@ -291,7 +306,7 @@ if torch is not None:
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
             return (
-                self.o(y.to(x.dtype).transpose(1, 2).reshape(B, T, d)),
+                self._out_proj(y, x),
                 (S, prev),
             )
 

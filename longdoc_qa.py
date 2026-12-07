@@ -406,6 +406,57 @@ def retention_stats(model, cfg, args, device):
     return stats
 
 
+def trace_nonfinite(model, x, fp16):
+    """Name the first module that produced a non-finite output.
+
+    fp16 overflow fails silently except for the loss, so on the first NaN we
+    replay the same batch with hooks and report where it broke.  This is what
+    found the two overflow sources fixed so far; it costs nothing unless a NaN
+    happens.
+    """
+    bad = [(n, float(p.detach().abs().max()))
+           for n, p in model.named_parameters()
+           if not torch.isfinite(p).all()]
+    wmax = max((float(p.detach().abs().max()) for p in model.parameters()),
+               default=0.0)
+    print(f"  [debug] weight_max={wmax:.4g} non-finite params={len(bad)}")
+    if bad:
+        print("  [debug] first bad params:", bad[:5])
+        return
+
+    first = []
+
+    def make_hook(name):
+        def fn(mod, inp, out):
+            if first:
+                return
+            t = out[0] if isinstance(out, tuple) else out
+            if not torch.is_tensor(t) or t.numel() == 0:
+                return
+            if not torch.isfinite(t).all():
+                xmax = max(
+                    (float(i.detach().float().abs().max()) for i in inp
+                     if torch.is_tensor(i) and i.numel()), default=0.0)
+                first.append((name, type(mod).__name__, xmax,
+                              float(t.detach().float().abs().max())))
+        return fn
+
+    handles = [m.register_forward_hook(make_hook(n))
+               for n, m in model.named_modules()]
+    try:
+        with torch.no_grad(), autocast_ctx(fp16):
+            model(x)
+    finally:
+        for h in handles:
+            h.remove()
+    if first:
+        name, cls, xmax, omax = first[0]
+        print(f"  [debug] first non-finite output: {name} ({cls}) "
+              f"input_max={xmax:.4g} output_max={omax:.4g}")
+    else:
+        print("  [debug] forward finite on replay (input-dependent/transient)")
+
+
 def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     kind = cfg["kind"]
     steps = args.steps
@@ -602,6 +653,8 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             # update and back the AMP scale off via the public state_dict API,
             # otherwise the scale never decays.
             skipped += 1
+            if args.debug_nan and skipped == 1:
+                trace_nonfinite(model, x, args.fp16 and device == "cuda")
             if scaler.is_enabled():
                 state = scaler.state_dict()
                 state["scale"] = max(1.0, float(state["scale"]) * 0.5)
@@ -944,6 +997,10 @@ def main():
     ap.add_argument("--fp16", action="store_true")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--log-every", type=int, default=100)
+    ap.add_argument("--debug-nan", action="store_true",
+                    help="on the first non-finite loss, replay the batch with "
+                         "hooks and print the first module that produced a "
+                         "non-finite output (fp16 overflow diagnosis)")
     ap.add_argument("--out", default="")
     ap.add_argument("--md", default="")
     ap.add_argument("--save", default="",

@@ -204,6 +204,30 @@ def test_fp16_overflow_guard():
     print("  fp16 overflow guard (q.k > 65504 stays finite): ok\n")
 
 
+def test_read_overflow_guard():
+    """The unnormalised read can exceed fp16; the output projection is fp32.
+
+    `_out_proj` must not cast its input to fp16, and it must stay differentiable.
+    """
+    d, h, C = 32, 2, 8
+    attn = ChunkedLinearAttn(d, h, chunk=C)
+    B, T, dh = 2, 5, d // h
+    x = torch.zeros(B, T, d)
+    y = torch.full((B, h, T, dh), 1e6)
+    flat = y.transpose(1, 2).reshape(B, T, d)
+
+    raw = torch.nn.functional.linear(flat.half(), attn.o.weight.half())
+    assert not torch.isfinite(raw).all(), "case is not extreme enough"
+
+    y = y.requires_grad_(True)
+    out = attn._out_proj(y, x)
+    assert out.dtype == torch.float32, f"output projection ran in {out.dtype}"
+    assert torch.isfinite(out).all(), "fp32 output projection overflowed"
+    out.sum().backward()
+    assert torch.isfinite(y.grad).all(), "no finite gradient through _out_proj"
+    print("  read overflow guard (1e6 read stays finite in fp32): ok\n")
+
+
 def test_rope_baseline():
     from t4_experiment import LM, apply_rope
     q = torch.tensor([[[[1.0, 2.0, 3.0, 4.0],
@@ -318,6 +342,8 @@ if __name__ == "__main__":
     test_chunked_delta_rules()
     print("6. fp16 overflow guard")
     test_fp16_overflow_guard()
+    print("6b. Read overflow guard")
+    test_read_overflow_guard()
     print("7. RoPE baseline")
     test_rope_baseline()
     print("8. Streaming equivalence")

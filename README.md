@@ -413,6 +413,13 @@ checks above; `d=448` T4 run pending). The 3-seed replication closes the seed
 caveat (1.00 ± 0.00 at every length). The 1M length and flat-memory result for
 the Palimpsest arm does not depend on the dense side.
 
+Numerical note: the linear arm runs its **output projection in fp32**. Its read
+is unnormalised, so it can exceed the fp16 maximum while the logits stay
+correct; the fp32 projection is the same function without that round-trip and
+costs a few percent (a conservative bias against the linear arm). If a
+non-finite loss ever recurs, `--debug-nan` replays the batch and names the
+module that overflowed.
+
 Remaining work:
 
 1. ~~Port `palimpsest.py` to PyTorch~~ **done** — fp16 on the T4, recall 1.00.
