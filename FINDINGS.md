@@ -166,8 +166,9 @@ Peak GPU memory (MB, eval):
 | dense 10M | 218 | 256 | 410 | 1,027 | — | — | — |
 | dense 50M | 953 | 1,019 | 1,282 | 2,339 | — | — | — |
 
-The dense rows are from the single decisive run (they never reach the long
-lengths).
+The dense rows predate both the fp16 kernel fix and the tuned dense learning
+rate below, so they are not the fair comparison; the corrected T4 run is
+pending. The Palimpsest row is unaffected.
 
 **What this shows, precisely.** Across three seeds the 10M Palimpsest arm is
 perfect from 256 to 1,048,576 tokens with a **448 KB state and a flat ~350 MB
@@ -228,8 +229,53 @@ behaviour becomes visible: it holds the training length and then decays as an
 `O(T)` attention with no fixed-size state. The Palimpsest arm is unchanged by
 the schedule (it is given the write) and still scores 1.00 to 1M with a 448 KB
 state. The T4 confirmation at `d=448` (both arms, `--k-curriculum`, multi-seed)
-is the next run; the CPU result above is at `d=64` and is a mechanism check,
-not the headline.
+runs with the tuned per-arm learning rates below; the CPU result above is at
+`d=64` and is a mechanism check, not the headline.
+
+### The dense wall was a learning rate, not capacity
+
+The first fair T4 run still failed on the dense side: `dense10` never left the
+value marginal. The cause was not the substrate. At `d=448` the dense arm
+inherits the linear arm's `lr=1e-3`, and a 250-step CPU probe on the
+curriculum's *own starting sub-task* (`N=2`, no filler, 8 active keys) shows
+that rate is past the edge of stability:
+
+| `d=448, h=7, 4 layers`, 250 steps | final fit acc |
+|---|---|
+| dense, `lr=1e-3` | **0.64** |
+| dense, `lr=3e-4` | **0.98** |
+| dense, `lr=1e-4` | 0.44 |
+| linear, `lr=1e-3` | 1.00 |
+| linear, `lr=3e-4` | 1.00 |
+
+The probe is deliberately on the easiest sub-task so 250 steps is a converged
+budget, not a confound; at this rate the loss rises during training, the
+signature of divergence rather than a missing circuit. A harder probe
+(`N=8, F=32`) is budget-limited for all arms and is not interpretable as
+capability. The fix is a per-arm rate: the harness now has `--dense-lr`
+(the `t4` preset uses `3e-4`) applied only to softmax arms, plus an optional
+`--lr-warmup-frac`. The fair T4 run holds the linear arm at its shipped `1e-3`
+and gives both dense arms `3e-4`, with 3% warmup on every arm so the schedules
+match; the comparison remains equal-FLOPs, and the tuned rates are part of the
+protocol rather than a quiet advantage.
+
+### The NaN flood was an fp16 masking bug
+
+The same run logged **15,506 of 20,363** non-finite steps on the linear arm.
+Root cause: the chunked kernel computed the intra-chunk `q·k` products in fp16
+over the full `C×C` grid, including *future* pairs. A trained model's dot
+products on those pairs can exceed the fp16 maximum (`65,504`) and round to
+`inf`; the causal ratio mask is exactly `0` there, so `inf × 0 = NaN` and the
+whole chunk is poisoned. The state path was already fp32, which is why the
+state stayed finite while the output did not.
+
+The fix keeps the intra-chunk scores and both einsums in fp32 while the
+projections stay fp16 (`chunked_linear_attn._chunk_forward`). It is
+numerically transparent: the chunked kernel still matches the per-token scan to
+`~1e-7` and CPU speed is unchanged. `test_fp16_overflow_guard` pins the exact
+failure (a raw fp16 einsum overflows on this input; the kernel's output and
+state stay finite). The skip path in `longdoc_qa.py` remains as a safety net,
+but it should now be idle.
 
 A local CPU smoke run (one seed, synthetic, **not** the headline) shows the
 long-context shape:

@@ -184,16 +184,24 @@ if torch is not None:
             diff = log_g.unsqueeze(-1) - log_g.unsqueeze(-2)   # t,j
             _causal, noncausal = self._masks(c, qc.device)
             diff.masked_fill_(noncausal, -1e9)
-            ratio = torch.exp(diff).to(qc.dtype)
+            ratio = torch.exp(diff)                             # fp32, in [0, 1]
 
-            scores = torch.einsum("bhcd,bhjd->bhcj", qc, kpc)
-            scores = scores * ratio * wc.to(qc.dtype).unsqueeze(-2)
-            y_intra = torch.einsum("bhcj,bhjd->bhcd", scores, vc)
+            # Intra-chunk scores in fp32.  Under AMP these einsums would run in
+            # fp16, and a trained model's q.k can exceed the fp16 max (65504)
+            # on *future* pairs.  Those pairs are then multiplied by a causal
+            # ratio of exactly 0, so inf * 0 = NaN poisons the whole chunk.
+            # Keeping the C x C products in fp32 removes the overflow; the
+            # state path below is already fp32, so the result is bit-identical
+            # to the fp32 kernel while the projections stay fp16.
+            qf, kf, vf = qc.float(), kpc.float(), vc.float()
+            scores = torch.einsum("bhcd,bhjd->bhcj", qf, kf)
+            scores = scores * ratio * wc.float().unsqueeze(-2)
+            y_intra = torch.einsum("bhcj,bhjd->bhcd", scores, vf)
 
             y_inter = torch.einsum(
-                "bhij,bhcj->bhci", S, qc.float()
+                "bhij,bhcj->bhci", S, qf
             ) * torch.exp(log_g).unsqueeze(-1)
-            y = y_intra + y_inter.to(qc.dtype)
+            y = y_intra + y_inter                             # fp32
 
             coeff = wc * torch.exp(log_g[:, :, -1:] - log_g)
             S = (

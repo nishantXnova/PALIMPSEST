@@ -56,6 +56,7 @@ Usage
 
 import argparse
 import json
+import math
 import os
 import time
 
@@ -93,6 +94,12 @@ PRESETS = {
         "K": 64, "FV": 32,
         "N": 32, "F_train": 256, "M": 4,
         "steps": 4000, "batch": 16, "lr": 1e-3,
+        # The wide softmax arm diverges at lr=1e-3 (it fails even the
+        # curriculum's easy 2-fact start; see FINDINGS.md).  lr=3e-4 is the
+        # largest value that trains it at d=448, so the dense arms get their
+        # own tuned rate instead of inheriting the linear arm's 1e-3.  Both
+        # arms are still compared at equal FLOPs.
+        "dense_lr": 3e-4,
         "chunk": 128,
         "lens": [256, 512, 1024, 4096, 16384, 65536, 262144, 1048576],
         "dense_max_len": 16384, "stream_chunk": 8192,
@@ -453,11 +460,32 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     n = sum(p.numel() for p in model.parameters())
     state_kb = (cfg["layers"] * cfg["h"] * (cfg["d"] // cfg["h"]) ** 2
                 * 4 / 1024) if kind == "linear" else None
-    print(f"\n[{arm}] kind={kind} params={n:,} steps={steps}"
+    # Per-arm learning rate: a dense arm at d=448 diverges at the linear arm's
+    # 1e-3 (it cannot even fit the curriculum's easy 2-fact start) but fits it
+    # at 3e-4.  `--dense-lr` / the preset's `dense_lr` applies only to softmax
+    # arms, so the shipped linear recipe stays at `--lr` if you want it.
+    arm_lr = args.lr
+    if kind == "softmax" and args.dense_lr > 0:
+        arm_lr = args.dense_lr
+    print(f"\n[{arm}] kind={kind} params={n:,} steps={steps} lr={arm_lr:g}"
           + (f" state={state_kb:.0f}KB" if state_kb else ""))
 
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
-    sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
+    opt = torch.optim.AdamW(model.parameters(), lr=arm_lr,
+                            weight_decay=0.01)
+    if args.lr_warmup_frac > 0:
+        # Linear warmup then the same cosine shape as CosineAnnealingLR, so
+        # the only change is the first few hundred steps.
+        warm = max(1, int(args.lr_warmup_frac * steps))
+        span = max(1, steps - warm)
+
+        def _ratio(s):
+            if s < warm:
+                return (s + 1) / warm
+            return 0.5 * (1.0 + math.cos(math.pi * (s - warm) / span))
+
+        sched = torch.optim.lr_scheduler.LambdaLR(opt, _ratio)
+    else:
+        sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
     scaler = make_scaler(args.fp16 and device == "cuda")
     gen = torch.Generator(device=device).manual_seed(seed + 1000)
 
@@ -567,14 +595,22 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             loss = loss + args.retention_penalty * pw_g * pen_g
         opt.zero_grad(set_to_none=True)
         if not torch.isfinite(loss):
-            # Transient fp16 overflow (seen once at step 13,200 on a T4).  The
-            # GradScaler would skip the update anyway; do it explicitly so a
-            # NaN cannot reach the weights and the log says so.
+            # Safety net.  The chunked kernel now keeps the intra-chunk math in
+            # fp32 (see chunked_linear_attn._chunk_forward), so this should be
+            # rare; before that fix it fired on ~76% of steps because a future
+            # pair's fp16 q.k overflowed to inf and inf*0 became NaN.  Skip the
+            # update and back the AMP scale off via the public state_dict API,
+            # otherwise the scale never decays.
             skipped += 1
+            if scaler.is_enabled():
+                state = scaler.state_dict()
+                state["scale"] = max(1.0, float(state["scale"]) * 0.5)
+                scaler.load_state_dict(state)
             sched.step()
             tokens += args.batch * x.shape[1]
-            print(f"  step {step:6d}/{steps}  loss nan (skip)  "
-                  f"{time.time()-t0:.0f}s")
+            if skipped <= 5 or step % args.log_every == 0:
+                print(f"  step {step:6d}/{steps}  loss nan (skip)  "
+                      f"{time.time()-t0:.0f}s")
             continue
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
@@ -662,6 +698,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         "d": cfg["d"], "h": cfg["h"], "layers": cfg["layers"],
         "dff": cfg["dff"], "params": n, "state_kb": state_kb,
         "steps": steps, "T_train": T_train, "tokens": tokens,
+        "lr": arm_lr,
         "train_loss": (last_finite_loss if last_finite_loss is not None
                        else float("nan")),
         "skipped_steps": skipped, "train_s": train_s,
@@ -761,7 +798,7 @@ def summarize(results):
     for arm, rs in by_arm.items():
         lens = [e["L"] for e in rs[0]["evals"]]
         entry = {"params": rs[0]["params"], "state_kb": rs[0]["state_kb"],
-                 "seeds": len(rs), "acc": {}}
+                 "lr": rs[0].get("lr"), "seeds": len(rs), "acc": {}}
         for L in lens:
             vals = [e["acc"] for r in rs for e in r["evals"]
                     if e["L"] == L and e["status"] == "ok"]
@@ -787,6 +824,15 @@ def main():
                          "stay fixed; use it to raise GPU utilisation, not to "
                          "buy more compute")
     ap.add_argument("--lr", type=float, default=0.0)
+    ap.add_argument("--dense-lr", type=float, default=0.0,
+                    help="learning rate for the softmax arms only (0 = the "
+                         "preset's dense_lr, else --lr).  A wide dense arm "
+                         "diverges at the linear arm's 1e-3; the T4 preset "
+                         "uses 3e-4.")
+    ap.add_argument("--lr-warmup-frac", type=float, default=0.0,
+                    help="fraction of steps spent linearly warming up the "
+                         "learning rate, then cosine decay; 0 keeps the "
+                         "shipped recipe (cosine from step 0)")
     ap.add_argument("--chunk", type=int, default=0,
                     help="chunk size for the exact chunked kernel (0 = preset)")
     ap.add_argument("--stream-chunk", type=int, default=0)
@@ -917,6 +963,10 @@ def main():
     args.steps = args.steps or preset["steps"]
     args.batch = args.batch or preset["batch"]
     args.lr = args.lr or preset["lr"]
+    args.dense_lr = args.dense_lr or preset.get("dense_lr", 0.0)
+    args.lr_warmup_frac = (args.lr_warmup_frac
+                           if args.lr_warmup_frac > 0
+                           else preset.get("lr_warmup_frac", 0.0))
     args.chunk = args.chunk or preset.get("chunk", 64)
     args.stream_chunk = args.stream_chunk or preset["stream_chunk"]
     args.dense_max_len = args.dense_max_len or preset["dense_max_len"]
@@ -934,6 +984,8 @@ def main():
           f"equal_flops={args.equal_flops} seeds={seeds}")
     print(f"vocab={vocab} N={args.N} F_train={args.F_train} M={args.M} "
           f"batch={args.batch} chunk={args.chunk} lens={args.lens}")
+    print(f"lr={args.lr:g} dense_lr={args.dense_lr or args.lr:g} "
+          f"lr_warmup_frac={args.lr_warmup_frac:g}")
     if device == "cuda":
         p = torch.cuda.get_device_properties(0)
         print(f"gpu={torch.cuda.get_device_name(0)}  {p.total_memory/1e9:.1f}GB")

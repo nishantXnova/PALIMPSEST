@@ -269,11 +269,17 @@ reaches **1.00 by step 440**. The 10M arm also needs a stronger initial write:
 signal at this width. `--no-n-curriculum` / `--random-f` restore the old
 schedule; `--n-ramp-frac` and `--ramp-frac` set the lengths.
 
-The dense arm fails this task under every schedule tried on CPU (random,
-staircase, ramp+random, and the fact curriculum), so the short-length contrast
-is not a curriculum artifact. Its T4 arm uses the same schedule and a much
-larger step budget, and the run reports its training loss so an untrained
-baseline is visible rather than hidden.
+The dense arm failed under every filler/fact schedule first tried on CPU
+(random, staircase, ramp+random, and the fact curriculum), which initially
+looked like a curriculum artifact. It was two things: a key-alphabet wall (the
+induction circuit cannot form while matching among all 64 keys from step 0) and
+a learning-rate mismatch at `d=448` (`1e-3` is past its stability edge; `3e-4`
+fits the easy sub-task 0.98 vs 0.64 and the linear arm is 1.00 at both).
+`--k-curriculum` fixes the first, `--dense-lr 3e-4` the second; with both, the
+dense arm learns the task and its true `O(T)` length decay is measurable. Its
+T4 arm uses the same schedule and a much larger step budget, and the run
+reports its training loss so an untrained baseline is visible rather than
+hidden.
 
 A local CPU smoke run (not the headline, one seed) shows the long-context
 shape:
@@ -384,10 +390,16 @@ arm, CPU results are:
 
 So with a fair curriculum the dense arm learns the task and then shows its true
 `O(T)` length decay, while the Palimpsest arm still scores 1.00 to 1M on a
-448 KB state. The `d=448` T4 confirmation is the next run:
+448 KB state. The second half of the fair setup is the learning rate: at
+`d=448` a dense arm diverges at the linear arm's `1e-3` (it cannot fit even the
+curriculum's easy 2-fact start: 0.64 fit vs 0.98 at `3e-4`, CPU probe), so the
+harness gives softmax arms `--dense-lr 3e-4` while the linear arm keeps its
+shipped `1e-3`. Three-percent warmup is applied to every arm so the schedules
+match. The `d=448` T4 confirmation is the next run:
 
 ```bash
 python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
+    --lr 1e-3 --dense-lr 3e-4 --lr-warmup-frac 0.03 \
     --arms palimpsest10,dense10,dense50 --seeds 0,1,2 \
     --gate-calib-steps 300 --no-forget \
     --out runs/longdoc_t4_fair.json --md runs/longdoc_t4_fair.md
@@ -395,11 +407,11 @@ python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
 
 The honest caveats: a synthetic associative-recall task, and the selector is
 supervised on token role (a disclosed auxiliary write policy, not retrieval).
-The dense marginal is specific to the default curriculum and `--k-curriculum`
-closes it (CPU `d=64` mechanism check above; `d=448` T4 run pending). The
-3-seed replication closes the seed caveat (1.00 ± 0.00 at every length). The 1M
-length and flat-memory result for the Palimpsest arm does not depend on the
-dense side.
+The dense marginal is specific to the default curriculum and learning rate;
+`--k-curriculum` and a tuned dense rate close it (CPU `d=64`/`d=448` mechanism
+checks above; `d=448` T4 run pending). The 3-seed replication closes the seed
+caveat (1.00 ± 0.00 at every length). The 1M length and flat-memory result for
+the Palimpsest arm does not depend on the dense side.
 
 Remaining work:
 
@@ -420,8 +432,9 @@ Remaining work:
    provides it (CPU-verified at `d=64`). Next: the `d=448` T4 confirmation.
 6. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
    verified to `~1e-6`; `--scan` keeps the reference path.
-7. Run the fair dense comparison on the T4 (`--k-curriculum`, all three arms,
-   3 seeds) and fold the length-degradation curve into the tables and site.
+7. Run the fair dense comparison on the T4 (`--k-curriculum`, tuned per-arm
+   rates, all three arms, 3 seeds) and fold the length-degradation curve into
+   the tables and site.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense

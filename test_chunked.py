@@ -174,6 +174,36 @@ def test_chunked_delta_rules():
     print("  chunked delta rules == sequential scans (forward/backward)\n")
 
 
+def test_fp16_overflow_guard():
+    """fp16 q.k on future pairs used to overflow to inf, then inf*0 -> NaN.
+
+    The intra-chunk products are now fp32, so a trained-magnitude (here a
+    deliberately extreme) q/k keeps the whole chunk finite.  The test first
+    asserts the case really does overflow a raw fp16 einsum, then asserts the
+    kernel's output and state stay finite.
+    """
+    d, h, C = 256, 4, 16
+    dh = d // h
+    attn = ChunkedLinearAttn(d, h, chunk=C).eval()
+    B = 2
+    q = torch.full((B, h, C, dh), 40.0, dtype=torch.float16)
+    k = torch.full((B, h, C, dh), 40.0, dtype=torch.float16)
+    v = torch.ones((B, h, C, dh), dtype=torch.float16)
+
+    raw16 = torch.einsum("bhcd,bhjd->bhcj", q, k)
+    assert torch.isinf(raw16).any(), "case is not extreme enough to overflow fp16"
+
+    kp = torch.cat([torch.zeros(B, h, 1, dh, dtype=torch.float16),
+                    k[:, :, :-1]], dim=2)
+    g = torch.full((B, h, C), 0.999, dtype=torch.float32)
+    w = torch.full((B, h, C), 0.5, dtype=torch.float32)
+    S = torch.zeros(B, h, dh, dh, dtype=torch.float32)
+    y, S2 = attn._chunk_forward(q, k, v, kp, g, w, S)
+    assert torch.isfinite(y).all(), "fp16 intra-chunk produced a non-finite output"
+    assert torch.isfinite(S2).all(), "fp16 chunk produced a non-finite state"
+    print("  fp16 overflow guard (q.k > 65504 stays finite): ok\n")
+
+
 def test_rope_baseline():
     from t4_experiment import LM, apply_rope
     q = torch.tensor([[[[1.0, 2.0, 3.0, 4.0],
@@ -286,11 +316,13 @@ if __name__ == "__main__":
     test_delta_fallback()
     print("5. Chunked delta-rule ablations")
     test_chunked_delta_rules()
-    print("6. RoPE baseline")
+    print("6. fp16 overflow guard")
+    test_fp16_overflow_guard()
+    print("7. RoPE baseline")
     test_rope_baseline()
-    print("7. Streaming equivalence")
+    print("8. Streaming equivalence")
     test_stream()
     test_lm_stream()
-    print("8. CPU speed (forward+backward)")
+    print("9. CPU speed (forward+backward)")
     bench()
     print("ALL TESTS PASSED")
