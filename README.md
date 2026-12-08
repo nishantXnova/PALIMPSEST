@@ -331,18 +331,18 @@ On the saved 10M checkpoint this deployed recipe scores **1.00 at 321, 1,024,
 selector is a perfect per-id classifier (0 wrong ids / 160), so the mask is
 exact rather than a brittle threshold.
 
-**The decisive T4 fair run is now clean** on the fixed fp16 path (seed 0,
-fp16, equal-FLOPs, `--k-curriculum`, per-architecture learning rate, no skipped
-training steps). The 10M Palimpsest arm is **1.00 at every length from 256 to
-1,048,576 tokens** with a 448 KB state and a **flat 358 MB eval peak**. The
-dense arms now *do* learn the task — that was the point of the curriculum fix —
-and then show their `O(T)` decay:
+**The decisive T4 fair run is now clean on three seeds** (fp16, equal-FLOPs,
+`--k-curriculum`, per-architecture learning rate, no skipped training steps in
+any arm). The 10M Palimpsest arm is **1.00 ± 0.00 at every length from 256 to
+1,048,576 tokens** with a 448 KB state and a **flat ~358 MB eval peak**
+(356–359 MB across seeds). The dense arms now *do* learn the task — that was the
+point of the curriculum fix — and then show their `O(T)` decay:
 
 | arm | params | state | 256 | 512 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **palimpsest10** (seed 0) | 9.8M | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
-| dense10 | 9.8M | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
-| dense50 | 49.8M | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
+| **palimpsest10** (3 seeds) | 9.8M | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
+| dense10 (1 seed) | 9.8M | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
+| dense50 (1 seed) | 49.8M | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
 
 Read this table narrowly. The dense arms are trained at a 256-token filler
 length and evaluated out of distribution past 1K, so this is not "dense cannot
@@ -354,8 +354,11 @@ fixed. Two mechanical notes: `dense50` gets 4,000 steps against 20,363 for the
 not evaluated past 16K (`dense_max_len`) — we make no OOM claim, it is simply
 not measured there.
 
-The 3-seed replication on this commit is the next run. An earlier 3-seed table
-was produced before the fp16/autocast fixes and is superseded by the row above.
+The earlier 3-seed table was produced before the fp16/autocast fixes and has
+been re-run on this commit; the Palimpsest row reproduces at `1.00 ± 0.00`.
+Training took 1,052 / 1,113 / 1,081 s for seeds 0–2 (~17–19 min each, ~54 min
+for the three), and the selector's non-value output stayed at `6e-6`–`1e-5`
+with measured filler write `0.0000` at every layer on every seed.
 
 The learned gates had said why accuracy decayed: layer 0 settled at `g≈0.97`
 per token, so a fact written early faded long before the query. Raising the
@@ -370,7 +373,7 @@ horizon, so the horizon number is an artifact of the saturating prior and is
 not a finding.
 
 ```bash
-# the exact decisive run (~35 min on a T4; writes checkpoints, JSON + Markdown)
+# seed 0, all three arms (~33 min on a T4): the dense rows of the table
 python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
     --lr 1e-3 --dense-lr 3e-4 --lr-warmup-frac 0.03 \
     --arms palimpsest10,dense10,dense50 --seeds 0 --debug-nan \
@@ -429,8 +432,8 @@ So with a fair curriculum the dense arm learns the task and then shows its true
 curriculum's easy 2-fact start: 0.64 fit vs 0.98 at `3e-4`, CPU probe), so the
 harness gives softmax arms `--dense-lr 3e-4` while the linear arm keeps its
 shipped `1e-3`. Three-percent warmup is applied to every arm so the schedules
-match. The `d=448` T4 confirmation has now been executed (seed 0: 1.00 to 1M);
-the 3-seed replication is the next run:
+match. The `d=448` T4 confirmation has been executed on three seeds (1.00 ± 0.00
+to 1M); the command below reproduces all of it:
 
 ```bash
 python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
@@ -445,9 +448,9 @@ supervised on token role (a disclosed auxiliary write policy, not retrieval).
 The dense marginal is specific to the default curriculum and learning rate;
 `--k-curriculum` and a tuned dense rate close it (CPU `d=64`/`d=448` mechanism
 checks, now confirmed at `d=448` on the T4: both dense arms fit the training
-length, then decay). The seed caveat is still open — one clean seed so far, with
-the 3-seed replication pending. The 1M length and flat-memory result for the
-Palimpsest arm does not depend on the dense side.
+length, then decay). The seed caveat is **closed**: three seeds on the fixed
+fp16 path, `1.00 ± 0.00` at every length. The 1M length and flat-memory result
+for the Palimpsest arm does not depend on the dense side.
 
 Numerical note: the linear arm runs its **chunk algebra and output projection in
 fp32**, with autocast disabled for those two blocks. Its read is unnormalised,
@@ -477,19 +480,19 @@ Remaining work:
    Palimpsest is 1.00 from 256 to 1,048,576 tokens on a 448 KB state.
 6. ~~Speed up the linear arm~~ **done** — exact chunked kernel, 8-11× on CPU,
    verified to `~1e-6`; `--scan` keeps the reference path.
-7. ~~Run the fair dense comparison on the T4~~ **done, seed 0** —
-   `--k-curriculum` with tuned per-arm rates: dense10 and dense50 both reach
-   1.00 at the training length, then fall to 0.00 and 0.03 at 16K while
-   Palimpsest holds 1.00 to 1M.
-8. Re-run seeds 1–2 on the fixed fp16 path for the error bar, and train a dense
-   arm at long filler lengths so the length comparison is in-distribution.
+7. ~~Run the fair dense comparison on the T4~~ **done** — `--k-curriculum` with
+   tuned per-arm rates: dense10 and dense50 both reach 1.00 at the training
+   length, then fall to 0.00 and 0.03 at 16K while Palimpsest holds 1.00 ± 0.00
+   to 1M on three seeds.
+8. Train a dense arm at long filler lengths so the length comparison is
+   in-distribution, and push real-text TinyStories past 300 steps.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
 transformers — given the same task, curriculum and FLOP budget — learned it and
 then lost the association between 1K and 4K. The claim the run supports is
 *capability ~ f(data streamed), not just params*, for this task and curriculum,
-on one clean seed, with the caveats above.
+on three seeds with a zero-width error bar, and with the caveats above.
 
 ## License
 

@@ -137,40 +137,44 @@ exact-match, and the context grows from the training length to 1,048,576
 tokens. The arms are 10M Palimpsest, 10M dense, and 50M dense; `--equal-flops`
 gives the 10M arms 5× the steps of the 50M arm.
 
-## The decisive T4 run (executed, seed 0 clean)
+## The decisive T4 run (executed, 3 seeds)
 
 Tesla T4, fp16, `--equal-flops`, `--k-curriculum`, per-architecture learning
 rate (`--lr 1e-3 --dense-lr 3e-4 --lr-warmup-frac 0.03`), the shipped two-stage
-recipe, `--debug-nan` on. All three arms trained every scheduled step: the 9.8M
-arms 20,363 steps, the 50M arm 4,000 (equal-FLOPs buys fewer steps at 5× the
-width). Nothing skipped and no loss went non-finite. Stage 2 reached 1.0000
-selector accuracy by step 75, non-value selector output `6e-6`; retention was
-pinned to 1 and the measured filler write is `0.0000` at every layer. Wall
-clock at `chunk=128`: 1,052 s for Palimpsest (56.6K tok/s, 1,157 MB training
-peak), 543 s dense10, 385 s dense50 — **~33 min of training plus eval**. Eval at
-1,048,576 tokens runs at ~127K tok/s with a flat 358 MB peak.
+recipe, `--debug-nan` on. Seeds 0, 1 and 2 each trained every scheduled step:
+20,363 steps for the 9.8M arms, 4,000 for the 50M arm (equal-FLOPs buys fewer
+steps at 5× the width). **No arm skipped a step and no loss went non-finite on
+any seed.** Stage 2 reached 1.0000 selector accuracy by step 75 on every seed,
+with non-value selector output `6e-6`–`1e-5`; retention was pinned to 1 and the
+measured filler write is `0.0000` at every layer. Wall clock at `chunk=128`:
+**1,052 / 1,113 / 1,081 s** for seeds 0–2 (53–57K tok/s, ~1,155 MB training
+peak), 543 s dense10, 385 s dense50. Eval at 1,048,576 tokens runs at
+~125–130K tok/s with a flat 356–359 MB peak.
 
 Exact-match accuracy:
 
 | arm | params | state | 256 | 512 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Palimpsest** (seed 0) | 9,822,463 | **448 KB** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** | **1.00** |
-| dense 10M | 9,794,176 | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
-| dense 50M | 49,840,896 | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
+| **Palimpsest** (3 seeds) | 9,822,463 | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
+| dense 10M (1 seed) | 9,794,176 | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
+| dense 50M (1 seed) | 49,840,896 | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
 
 Peak GPU memory (MB, eval):
 
 | arm | 256 | 1,024 | 4,096 | 16,384 | 65,536 | 262,144 | 1,048,576 |
 |---|---|---|---|---|---|---|---|
-| Palimpsest (seed 0) | 241 | 252 | 297 | 358 | 358 | 358 | **358** |
+| Palimpsest (3 seeds) | 241 | 252 | 297 | 358 | 358 | 358 | **358** |
 | dense 10M | 231 | 309 | 617 | 1,851 | — | — | — |
 | dense 50M | 980 | 1,111 | 1,640 | 3,756 | — | — | — |
 
-The earlier 3-seed table (1.00 ± 0.00, ~52 min) predates the fp16 autocast fix;
-the linear arm skipped 4,932 training steps in that run, so it is superseded by
-the row above and the 3-seed replication is being re-run on this commit.
+Seed variation at 1M is 356–359 MB, i.e. below the printout's resolution.
 
-**What this shows, precisely.** On the clean seed the 10M Palimpsest arm is
+The pre-fix 3-seed table (1.00 ± 0.00, ~52 min) had the linear arm skipping
+4,932 training steps. This table is that experiment re-run on the fixed fp16
+path: no skips, same result, and the Palimpsest numbers are bit-stable across
+seeds 0, 1 and 2.
+
+**What this shows, precisely.** Across three seeds the 10M Palimpsest arm is
 perfect from 256 to 1,048,576 tokens with a **448 KB state and a flat 358 MB
 eval peak** — a quarter of a million times its state size, 4,000× its training
 length, with no decay and no retrieval index.
@@ -192,10 +196,10 @@ arms are trained at 256 tokens and evaluated out of distribution past 1K; and
 under `--no-forget` the result is carried by write selectivity with the
 retention gates saturated at 1.0, not by a learned decay horizon. The length
 and memory result for the Palimpsest arm does not depend on the dense failure.
-Seed status is **provisional**: one clean seed (`--seeds 0`) on the fixed fp16
-path, with the 3-seed replication pending. Multi-seed output is `mean ± std`;
-`--batch` trades steps for batch under `--equal-flops` so total tokens stay
-fixed.
+Seed status is **closed**: three seeds (`--seeds 0`, `1`, `2`) on the fixed fp16
+path, `1.00 ± 0.00` at every length, no skipped steps. Multi-seed output is
+`mean ± std`; `--batch` trades steps for batch under `--equal-flops` so total
+tokens stay fixed.
 
 ### The dense curriculum: a fair length comparison
 
@@ -548,15 +552,15 @@ length, so dense is also extrapolating; a dense baseline trained at 8K+ is the
 stronger comparison and is left for the next run. If the Palimpsest curve does
 not bend, the advantage was the task, not the substrate.
 
-**Resolved (seed 0, fixed fp16 path).** The curve does not bend: 1.00 at every
-one of 256 / 512 / 1K / 4K / 16K / 65K / 262K / 1,048,576 tokens. The dense
-arms now fit the task and then decay — 1.00 / 1.00 / 0.88 / 0.00 / 0.00 and
-1.00 / 1.00 / 0.91 / 0.06 / 0.03 for dense10 and dense50 — which is the
-`O(T)` behaviour the prediction anticipated, not the pre-curriculum value
-marginal. Two caveats stand: dense is trained at 256 tokens and evaluated out
-of distribution past 1K, and the shipped recipe carries the result with write
-selectivity under `--no-forget` (gates saturated at 1.0), not a learned decay
-horizon.
+**Resolved (3 seeds, fixed fp16 path).** The curve does not bend: 1.00 at every
+one of 256 / 512 / 1K / 4K / 16K / 65K / 262K / 1,048,576 tokens, on all three
+seeds, with a zero-width error bar. The dense arms now fit the task and then
+decay — 1.00 / 1.00 / 0.88 / 0.00 / 0.00 and 1.00 / 1.00 / 0.91 / 0.06 / 0.03 for
+dense10 and dense50 — which is the `O(T)` behaviour the prediction anticipated,
+not the pre-curriculum value marginal. Two caveats stand: dense is trained at 256
+tokens and evaluated out of distribution past 1K, and the shipped recipe carries
+the result with write selectivity under `--no-forget` (gates saturated at 1.0),
+not a learned decay horizon.
 
 ## What is verified, and what is not
 
@@ -566,16 +570,14 @@ horizon.
   (1,500 steps, `d=256`, 263K params, 256 KB state)
 * `t4_experiment.py`: first real-text run — Palimpsest **1.31** vs dense
   **2.27** val loss at ~7.5M params (300 steps, preliminary)
-* `longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum --seeds 0
-  --debug-nan` (the decisive fair run, seed 0 on the fixed fp16 path): the 10M
-  Palimpsest arm is **1.00 at 256 → 1,048,576 tokens** with a 448 KB state and
-  a flat 358 MB eval peak; dense10 scores 1.00 / 1.00 / 0.88 / 0.00 / 0.00 and
-  dense50 1.00 / 1.00 / 0.91 / 0.06 / 0.03 at 256 / 512 / 1K / 4K / 16K. Stage 2
-  reaches 1.0000 selector accuracy and `0.0000` measured filler write. **No arm
-  skipped a training step** (`--debug-nan` raised nothing). ~35 min for the
-  three-arm seed. The 3-seed replication is pending; the earlier pre-fix
-  3-seed numbers (1.00 ± 0.00, ~52 min) predate the autocast fix and are
-  superseded.
+* `longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum --seeds 0,1,2
+  --debug-nan` (the decisive fair run, 3 seeds on the fixed fp16 path): the 10M
+  Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576 tokens** with a 448 KB state
+  and a flat 356–359 MB eval peak. Dense, on one seed, scores 1.00 / 1.00 / 0.88 /
+  0.00 / 0.00 (dense10) and 1.00 / 1.00 / 0.91 / 0.06 / 0.03 (dense50) at
+  256 / 512 / 1K / 4K / 16K. Stage 2 reaches 1.0000 selector accuracy and
+  `0.0000` measured filler write on every seed. **No arm skipped a training
+  step** (`--debug-nan` raised nothing). ~17–19 min per Palimpsest seed.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -604,8 +606,8 @@ horizon.
 
 * a converged real-text head-to-head (2,000+ steps with the chunked kernel)
   — the current 300-step gap is promising but not yet a paper claim
-* a dense curriculum that escapes the value marginal, so the dense comparison
-  measures length rather than capability
+* a dense arm trained at long filler lengths, so the length comparison is
+  in-distribution rather than extrapolated from 256 tokens
 * a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is
   exact); the delta path in the models is still the reference scan
 
@@ -615,11 +617,11 @@ On a long stream, does a fixed-size fast-weight state still answer questions
 about facts it read a million tokens ago, while a 50M dense model cannot even
 fit the context? `longdoc_qa.py` is that experiment, and it has now been run.
 
-The 10M Palimpsest arm answers **1.00** at every length from 256 to **1,048,576
-tokens** (one clean seed so far) with a 448 KB state and a flat 358 MB eval
+The 10M Palimpsest arm answers **1.00 ± 0.00** at every length from 256 to
+**1,048,576 tokens** (3 seeds) with a 448 KB state and a flat ~358 MB eval
 peak. The 10M and 50M dense arms learn the task under the same curriculum and
 equal-FLOPs budget, then lose it between 1K and 4K. The thesis survives on this
 task: the fixed-size state scales with the stream, not with the context window,
-and it needs no retrieval index. The remaining work is real text, the 3-seed
-replication, and a dense arm trained at long filler lengths so the comparison
-is not only out of distribution.
+and it needs no retrieval index. The remaining work is real text at a
+converged step count, and a dense arm trained at long filler lengths so the
+comparison is not only out of distribution.

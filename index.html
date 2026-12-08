@@ -282,8 +282,8 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <div class="stats"><div><b>1.31</b><span class="mono">val loss, palimpsest</span></div><div><b>2.27</b><span class="mono">val loss, dense</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>05</div>
       <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
-      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K. One T4 seed so far; write selector supervised on token role.</p><br>
-      <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M · T4 seed</span></div><div><b>448 KB</b><span class="mono">state · flat 358 MB peak</span></div></div></div></div>
+      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K. Three seeds, ±0.00; write selector supervised on token role.</p><br>
+      <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M · 3 seeds, ±0.00</span></div><div><b>448 KB</b><span class="mono">state · flat ~358 MB peak</span></div></div></div></div>
   </div></div>
 </section>
 
