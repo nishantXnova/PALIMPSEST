@@ -106,13 +106,53 @@ better at 256 (0.921 vs 0.942, about 4 SE) and still better at 512. The curves
 cross between 512 and 1,024, and by 2,048 Palimpsest reads 1.023 against RoPE's
 1.653 — an 8% increase over its own 256-token value, against 79% for RoPE.
 
+### Second run: train at 1,024, eval to 8,192 (1 seed)
+
+| T | Palimpsest | RoPE dense |
+|---|---|---|
+| 256 | 0.881 | 0.861 |
+| 1,024 (train) | 0.870 | **0.828** |
+| 2,048 | **0.904** | 0.930 |
+| 4,096 | **0.891** | 1.256 |
+| 8,192 | **0.895** | 1.997 |
+
+The crossover moves out with the training window (512–1,024 at `T=256`;
+1,024–2,048 at `T=1,024`), staying at roughly 2× the trained length. Across 8×
+the trained length Palimpsest rises **+3%**, RoPE **+141%**. Absolute losses are
+not comparable to the `T=256` table: 2,000 steps at 1,024 tokens is 4× the token
+budget.
+
+Two caveats specific to this run: it is **one seed**, and the linear arm has
+**10.46M params vs RoPE's 7.29M** because its position table is sized to
+`--max-T 8192` (about 3.1M of those rows never receive a gradient). So this run
+is not parameter-fair in the linear arm's favour.
+
+### Correction: these runs are not position-free
+
+Earlier versions of this document said the linear arm "carries no position
+scheme." That is false for the runs above — `--no-pos` was never passed, and the
+parameter counts confirm a learned absolute position table (7.31M with
+`--no-pos`, 8.10M with a 2,048-row table, 10.46M with an 8,192-row table). Past
+the training length the linear arm reads position rows that were never trained,
+so what these runs measure is **robustness to untrained positions**, not the
+absence of a position scheme. The clean control is:
+
+```
+python t4_experiment.py --fp16 --steps 2000 --T 1024 --max-T 8192 --eval-batch 2 \
+    --arms palimpsest,rope --seeds 0 --no-pos \
+    --eval-T 256,1024,2048,4096,8192
+```
+
+Until that runs, the honest statement is: **the fast-weight arm degrades far more
+slowly outside its training window; the reason is not yet isolated.**
+
 Bound it three ways:
 
-1. Everything is trained at 256 tokens, so **both** arms are extrapolating. This
+1. Everything is trained at `T` tokens, so **both** arms are extrapolating. This
    measures degradation outside the training window, not long-context ability.
    The synthetic long-document task is the length result.
 2. The learned-position row is a baseline, not a finding: it collapses because
-   positions 257+ were never trained. Quoting it as "dense fails at length" would
+   positions `T+` were never trained. Quoting it as "dense fails at length" would
    be wrong.
 3. Per-token throughput 90K (linear) / 157K (RoPE) / 189K (softmax), peak
    1,291 / 697 / 656 MB. The linear arm costs ~2× the compute per token, so this
@@ -598,8 +638,14 @@ not a learned decay horizon.
   the linear arm is **0.942** val loss at its 256-token training length,
   slightly **behind** a RoPE dense arm at 0.921 and well ahead of learned-pos
   softmax at 1.189 (8.10M / 7.29M / 8.08M params). At 2,048 tokens it reads
-  **1.023** against RoPE's 1.653 — a crossover, not a short-length win. Both arms
-  extrapolate from 256 tokens, and the linear arm costs ~2× the compute
+  **1.023** against RoPE's 1.653 — a crossover, not a short-length win. A second
+  single-seed run at `T=1,024` moves the crossover to 1,024–2,048 and reads 0.895
+  vs RoPE 1.997 at 8,192 (+3% vs +141% over training length). **Neither run is
+  position-free**: `--no-pos` was never passed, so the linear arm carries a
+  learned position table and extrapolates to untrained position rows; the param
+  counts (7.31M no-pos, 8.10M `max_T=2048`, 10.46M `max_T=8192`) show it. The
+  position-free control is still to run. Both arms extrapolate past training
+  length, and the linear arm costs ~2× the compute
 * `longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum --seeds 0,1,2
   --debug-nan` (the decisive fair run, 3 seeds on the fixed fp16 path): the 10M
   Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576 tokens** with a 448 KB state
@@ -634,8 +680,8 @@ not a learned decay horizon.
 
 **Still pending:**
 
-* a converged real-text head-to-head (2,000+ steps with the chunked kernel)
-  — the current 300-step gap is promising but not yet a paper claim
+* a `--no-pos` real-text control, so "position-free" is tested rather than
+  assumed (the runs so far carry a learned position table)
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
 * a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is

@@ -277,9 +277,9 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <div><p>Loop the state, one loop per edge. Trained on chains of 0–4 hops, scored to 15, with the same weights.</p><br>
       <div class="stats"><div><b>0.87</b><span class="mono">accuracy at 15 hops</span></div><div><b>1,730</b><span class="mono">params · 4 KB state</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>04</div>
-      <h2>Real text.<br>Behind at 512,<br><em>ahead at 1K.</em></h2>
-      <div><p>Byte-level TinyStories, 2,000 steps, 3 seeds, matched width. A RoPE dense arm is 2% better at 512 tokens; by 1,024 the position-free state is ahead, and at 2,048 it holds 1.02 against 1.65.</p><br>
-      <div class="stats"><div><b>1.02</b><span class="mono">val loss at 2,048 · 3 seeds</span></div><div><b>1.65</b><span class="mono">RoPE dense at 2,048</span></div></div></div></div>
+      <h2>Real text.<br>Behind at the<br><em>training length.</em></h2>
+      <div><p>Byte-level TinyStories, 2,000 steps, 3 seeds, matched width. At 256 tokens a RoPE dense arm is better, 0.92 against 0.94. By 2,048 the fast-weight state holds 1.02 against 1.65. Trained at 1,024 and scored to 8,192 it reads 0.90 against 2.00.</p><br>
+      <div class="stats"><div><b>0.90</b><span class="mono">val loss at 8,192 · 1 seed</span></div><div><b>2.00</b><span class="mono">RoPE dense at 8,192</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>05</div>
       <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
       <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K. Three seeds, ±0.00; write selector supervised on token role.</p><br>
@@ -301,7 +301,7 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <p>Long-document QA, streaming comprehension, in-context recall. On static parametric recall, trivia with no document, it loses. You cannot write what you were never given. That boundary is the falsifiable core.</p>
       <div><div class="mono">Recall vs stream length</div>
       <table><tr><th>N pairs</th><th>Palimpsest</th><th>Window</th></tr><tr><td>8</td><td>1.00</td><td>1.00</td></tr><tr><td>16</td><td>0.98</td><td>0.50</td></tr><tr><td>32</td><td>0.84</td><td>0.25</td></tr><tr><td>64</td><td>0.54</td><td>0.12</td></tr></table></div>
-      <p>The 300-step real-text gap is not a paper claim yet. The confirming run is 2,000+ steps. If the advantage was the task and not the architecture, you know in an afternoon.</p>
+      <p>The 2,000-step real-text run is done: at the training length a RoPE dense arm is still slightly better, and the fast-weight arm wins only past it. That is an extrapolation-robustness result, not a short-context win — and the clean position-free control is still to run.</p>
     </div>
   </div>
 </section>

@@ -189,25 +189,41 @@ gate:
 **Read the crossover, not a win.** At the training length the RoPE dense arm is
 slightly *better* — 0.921 against 0.942, several standard errors — and it holds
 that edge at 512. The curves cross between 512 and 1,024 tokens; by 2,048 the
-position-free arm is at 1.023 and RoPE at 1.653. So on real text the linear arm
-is not better at short range, and its advantage is a **length-extrapolation**
-property: it carries no position scheme, so 8× the training length costs it 8% of
-its loss, against 79% for RoPE.
+fast-weight arm is at 1.023 and RoPE at 1.653, an 8% rise over its own 256-token
+value against 79% for RoPE.
 
-Three things bound that claim:
+**A second run trains at `T=1,024`** (1 seed, eval to 8,192). It moves the
+crossover out to roughly twice the training length: RoPE leads at 1,024
+(0.828 vs 0.870), the arms cross between 1,024 and 2,048, and by 8,192 the
+fast-weight arm reads **0.895 against RoPE's 1.997** — a 3% rise over its
+training-length value against 141% for RoPE. Absolute losses are not comparable
+to the `T=256` table: 2,000 steps at 1,024 tokens is four times the token budget.
 
-* Both arms are extrapolating — nothing was trained past 256 tokens. This is
-  about degradation outside the training window, not long-context modelling in
-  general. The synthetic long-document task below is the real length result.
+**Correction: these runs are not position-free.** Earlier wording here said the
+fast-weight arm "carries no position scheme." That was wrong — `--no-pos` was
+never passed, so the linear arm carries a learned absolute position table and,
+past its training length, feeds the model position rows that were never trained.
+The slow degradation is real, but the position-free explanation is untested. A
+`--no-pos` run is the clean control (command below).
+
+Four things bound the claim:
+
+* Both arms are extrapolating — nothing was trained past `T`. This is about
+  degradation outside the training window, not long-context modelling in general.
+  The synthetic long-document task below is the real length result.
 * The learned-position column is a baseline, not a finding: it collapses for the
-  trivial reason that positions 257+ were never trained.
+  trivial reason that positions `T+` were never trained.
+* Run 2 is **not parameter-fair**: the linear arm has 10.46M params against
+  RoPE's 7.29M, because its position table is sized to `--max-T 8192` and ~3.1M
+  of those rows are never trained. With `--no-pos` the counts are 7.31M vs 7.29M.
 * The linear arm runs at **90K tok/s against 189K for softmax and 157K for RoPE**,
   and needs 1,291 MB against 656/697 MB. It is the most expensive arm per token
   here by ~2×, so this comparison does not flatter it on compute.
 
-Still a small experiment: 8M params, byte-level, 2,000 steps, 2,048 tokens. The
-claim it supports is "at matched width and steps, the position-free write arm
-degrades far more slowly outside its training window", not a real-text win.
+Still a small experiment: byte-level, 2,000 steps, one or three seeds, 8K tokens
+at most. The claim it supports is "the fast-weight write arm degrades far more
+slowly outside its training window", not a real-text win and not yet a
+position-free one.
 
 The GPU port also reproduces the NumPy recall curve exactly
 (`palimpsest_torch.py`, 1,500 steps, `d=256`): recall@8 **1.00**, N=16
@@ -216,8 +232,11 @@ The GPU port also reproduces the NumPy recall curve exactly
 ```bash
 python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
 python t4_experiment.py --fp16 --steps 2000 --T 256 \
-    --arms palimpsest,softmax,rope --seeds 0,1,2       # the table above (~18 min)
-python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # longer
+    --arms palimpsest,softmax,rope --seeds 0,1,2       # the 3-seed table above
+python t4_experiment.py --fp16 --steps 2000 --T 1024 --max-T 8192 --eval-batch 2 \
+    --arms palimpsest,rope --seeds 0 --no-pos \
+    --eval-T 256,1024,2048,4096,8192                   # position-free control
+python t4_experiment.py --fp16 --steps 2000 --T 512 --max-T 2048  # longer
 ```
 
 ## The kernel: exact, and 8-11x faster
@@ -509,8 +528,11 @@ Remaining work:
    length, then fall to 0.00 and 0.03 at 16K while Palimpsest holds 1.00 ± 0.00
    to 1M on three seeds.
 8. Train a dense arm at long filler lengths so the length comparison is
-   in-distribution, and run the real-text arms with RoPE (`--arms rope`) so the
-   dense baseline is not capped by learned positional embeddings.
+   in-distribution; the real-text RoPE arm (`--arms rope`) is done, which
+   replaced the learned-position collapse with a genuine crossover.
+9. Run the real-text arms with `--no-pos` so the "position-free" claim is tested
+   rather than assumed — current runs carry a learned position table and only
+   show robustness to untrained position rows.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
