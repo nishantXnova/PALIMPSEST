@@ -288,6 +288,10 @@ layers); every run is scored at 256 / 1,024 / 2,048 / 4,096 / 8,192 tokens.
 | 4,096 | **0.779 ± 0.004** | 1.273 ± 0.152 |
 | 8,192 | **0.775 ± 0.002** | 1.952 ± 0.238 |
 
+<p align="center">
+  <img src="chart-realtext.png" alt="Validation loss versus context length: Palimpsest stays flat near 0.78 while dense plus RoPE rises to 1.95 with a widening band." width="820">
+</p>
+
 7,309,878 vs 7,289,088 params (matched to 0.3%). The fast-weight arm is **lower
 at every length tested** — by ~13 SE at 256 and ~12 SE at 1,024 — and it is flat:
 0.795 at 256 tokens, 0.775 at 8,192. RoPE climbs from 0.834 to 1.952 (**+134%**)
