@@ -355,7 +355,8 @@ def train_arm(kind, data, args, device, delta=False, seed=0, arm_name=None,
             torch.cuda.reset_peak_memory_stats()
         try:
             v = evaluate(model, val_data if val_data is not None else data,
-                         T, max(1, args.batch // 2), device, 256)
+                         T, args.eval_batch or max(1, args.batch // 2),
+                         device, 256)
             val[str(T)] = v
             eval_peak[str(T)] = peak_mb(device)
             print(f"    T={T:5d}  val_loss {v:.3f}")
@@ -453,6 +454,9 @@ def main():
                     help="drop positional embeddings (allows length extrapolation)")
     ap.add_argument("--eval-T", default="",
                     help="comma-separated eval lengths, e.g. 256,512,1024,2048")
+    ap.add_argument("--eval-batch", type=int, default=0,
+                    help="eval batch size; default batch//2. Lower it to reach "
+                         "long T on a dense arm, whose attention is O(T^2)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--seeds", default="",
                     help="comma-separated seeds, overrides --seed")
