@@ -93,22 +93,23 @@ The recurrent backward pass is finite-difference checked to **8e-8**.
 (`d=384`, 4 layers). Every run is scored at 256 / 1,024 / 2,048 / 4,096 / 8,192
 tokens.
 
-### Position-free control — the current result (1 seed, matched params)
+### Position-free control — the current result (3 seeds, matched params)
 
 Train `T=1,024`, linear arm with **no positional embeddings** (`--no-pos`):
 
 | T | Palimpsest (no pos) | dense + RoPE |
 |---|---|---|
-| 256 | **0.794** | 0.861 |
-| 1,024 (train) | **0.785** | 0.828 |
-| 2,048 | **0.801** | 0.931 |
-| 4,096 | **0.777** | 1.257 |
-| 8,192 | **0.774** | 1.995 |
+| 256 | **0.795 ± 0.004** | 0.863 ± 0.007 |
+| 1,024 (train) | **0.786 ± 0.004** | 0.834 ± 0.007 |
+| 2,048 | **0.802 ± 0.001** | 0.936 ± 0.044 |
+| 4,096 | **0.779 ± 0.004** | 1.273 ± 0.152 |
+| 8,192 | **0.775 ± 0.002** | 1.952 ± 0.238 |
 
 Params **7,309,878 vs 7,289,088** (matched to 0.3%). The linear arm is **lower at
-every length tested** and essentially flat — 0.794 at 256 tokens, 0.774 at 8,192
-— while RoPE climbs from 0.828 to 1.995 (**+141%**). This is **one seed**; the
-3-seed confirmation is the next run.
+every length tested** — ~13 SE at 256, ~12 SE at 1,024 — and essentially flat:
+0.795 at 256 tokens, 0.775 at 8,192. RoPE climbs from 0.834 to 1.952 (**+134%**),
+and its seed spread grows with length (0.007 → 0.24) while the linear arm's stays
+≤0.004.
 
 This is the config the architecture was meant to use: with no position channel,
 order has to come from the causal state, and here that state beats an explicit
@@ -139,9 +140,9 @@ does not degrade to 8× its training length.**
 
 ### Earlier 3-seed run (position table, `T=256`)
 
-The only multi-seed real-text data we have — it shows the linear arm's seed
-spread is ≤0.006 — but its short-range comparison is the position table's, not
-the architecture's:
+The earlier multi-seed run, kept because it is the only real-text data with a
+position table — its short-range comparison is the position table's, not the
+architecture's:
 
 | arm | params | train | val 256 | val 512 | val 1,024 | val 2,048 |
 |---|---|---|---|---|---|---|
@@ -154,20 +155,15 @@ Bound the claim three ways:
 1. Both arms extrapolate past `T`, so this measures degradation outside the
    training window, not long-context ability in general. The synthetic
    long-document task is the length result.
-2. The `--no-pos` arm is **one seed**. The 256-token gap (0.067) and the 1,024 gap
-   (0.043) are large relative to the ≤0.006 linear seed spread, but the 3-seed
-   run is what turns this from "striking" into "confirmed". The learned-position
+2. The `--no-pos` arm is **3 seeds**, and the 256-token gap (0.068) and 1,024 gap
+   (0.048) are far outside the ≤0.004 linear seed spread. The learned-position
    row above is a baseline, not a finding: it collapses because positions `T+`
    were never trained.
 3. The linear arm is slower per token (~81K vs 145K at `T=1024`) and needs more
    training memory (~4.8 GB vs 2.3 GB, activations not state), so this does not
    flatter it on compute.
 
-Seed spread is ≤0.006 at every point for the linear arm, so the 3-seed numbers
-above are tight — but that spread is for the position-table config, which the
-`--no-pos` control above now supersedes.
-
-**300 steps, 1 seed**, for reference — the earlier run, ~7.5M params:
+**300 steps, 1 seed**, for reference - the earlier run, ~7.5M params:
 
 | arm | params | train loss | val T=256 | val T=512 |
 |---|---|---|---|---|
@@ -640,15 +636,15 @@ not a learned decay horizon.
 
 * `palimpsest_torch.py`: recall@8 **1.00**, N=16 **0.96**, N=32 **0.83**
   (1,500 steps, `d=256`, 263K params, 256 KB state)
-* `t4_experiment.py` (real text, TinyStories, byte-level, 2,000 steps): the
-  **position-free control** (`--no-pos`, train `T=1,024`, 1 seed) puts the linear
-  arm at **0.794 / 0.785 / 0.801 / 0.777 / 0.774** at 256 / 1,024 / 2,048 / 4,096
-  / 8,192 tokens, against RoPE dense at 0.861 / 0.828 / 0.931 / 1.257 / 1.995 —
-  **lower at every length**, flat across 8× the training length, at matched params
-  (7.31M vs 7.29M). The 3-seed run with a position table (0.942 at 256, behind
-  RoPE's 0.921) was confounded: the table hurt the linear arm, and flipping only
-  `--no-pos` moved 8,192-token loss 0.895 → 0.774. 3-seed no-pos confirmation is
-  next; the linear arm is also slower per token (~81K vs 145K)
+* `t4_experiment.py` (real text, TinyStories, byte-level, 2,000 steps, 3 seeds):
+  the **position-free control** (`--no-pos`, train `T=1,024`) puts the linear arm
+  at **0.795 / 0.786 / 0.802 / 0.779 / 0.775** at 256 / 1,024 / 2,048 / 4,096 /
+  8,192 tokens (±0.004), against RoPE dense at 0.863 / 0.834 / 0.936 / 1.273 /
+  1.952 — **lower at every length** (≥12 SE), flat across 8× the training length,
+  at matched params (7.31M vs 7.29M). An earlier 3-seed run with a position table
+  (0.942 at 256, behind RoPE's 0.921) was confounded: flipping only `--no-pos`
+  moved 8,192-token loss 0.895 → 0.774. The linear arm is slower per token
+  (~81K vs 145K)
 * `longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum --seeds 0,1,2
   --debug-nan` (the decisive fair run, 3 seeds on the fixed fp16 path): the 10M
   Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576 tokens** with a 448 KB state
@@ -683,8 +679,6 @@ not a learned decay horizon.
 
 **Still pending:**
 
-* a **3-seed** `--no-pos` real-text confirmation (the control ran once and is
-  ahead at every length; the seed spread is what remains)
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
 * a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is

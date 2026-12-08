@@ -178,23 +178,23 @@ write what you were never given. That boundary is the falsifiable core.
 steps**, uniform = `ln 256 = 5.55`. Width and depth are matched (`d=384`, 4
 layers); every run is scored at 256 / 1,024 / 2,048 / 4,096 / 8,192 tokens.
 
-**Position-free control — the current result (1 seed, matched params).** Train
+**Position-free control — the current result (3 seeds, matched params).** Train
 `T=1,024`, linear arm with no positional embeddings (`--no-pos`):
 
 | T | Palimpsest (no pos) | dense + RoPE |
 |---|---|---|
-| 256 | **0.794** | 0.861 |
-| 1,024 (train) | **0.785** | 0.828 |
-| 2,048 | **0.801** | 0.931 |
-| 4,096 | **0.777** | 1.257 |
-| 8,192 | **0.774** | 1.995 |
+| 256 | **0.795 ± 0.004** | 0.863 ± 0.007 |
+| 1,024 (train) | **0.786 ± 0.004** | 0.834 ± 0.007 |
+| 2,048 | **0.802 ± 0.001** | 0.936 ± 0.044 |
+| 4,096 | **0.779 ± 0.004** | 1.273 ± 0.152 |
+| 8,192 | **0.775 ± 0.002** | 1.952 ± 0.238 |
 
 7,309,878 vs 7,289,088 params (matched to 0.3%). The fast-weight arm is **lower
-at every length tested** and essentially flat — 0.794 at 256 tokens, 0.774 at
-8,192 — while RoPE dense climbs from 0.828 to 1.995 (**+141%**) over the same
-span. It is also the config the architecture was meant to use: order has to come
-from the causal state, and here that state does better than an explicit position
-channel. This is **one seed**; the 3-seed confirmation is the next run.
+at every length tested** — by ~13 SE at 256 and ~12 SE at 1,024 — and it is flat:
+0.795 at 256 tokens, 0.775 at 8,192. RoPE climbs from 0.834 to 1.952 (**+134%**)
+over the same span, with a seed spread that grows with length (0.007 → 0.24). It
+is also the config the architecture was meant to use: order comes from the causal
+state, and here that state beats an explicit position channel.
 
 **Why the earlier runs were confounded.** The first two runs (3-seed at `T=256`,
 then 1-seed at `T=1,024`) were launched *without* `--no-pos`, so the linear arm
@@ -212,9 +212,9 @@ table was hurting the linear arm; RoPE is unchanged between those two runs, whic
 is the sanity check that the A/B is clean. So the earlier "behind at short range,
 ahead past a crossover" shape was the position table, not the substrate.
 
-**Earlier 3-seed run (position table, `T=256`).** The only multi-seed real-text
-data we have — it shows the linear arm's seed spread is ≤0.006 — but its
-short-range comparison is the position table's, not the architecture's:
+**Earlier 3-seed run (position table, `T=256`).** Kept because it is the only
+real-text data run with a position table. Its short-range numbers reflect that
+table, not the architecture:
 
 | arm | params | train | val 256 | val 512 | val 1,024 | val 2,048 |
 |---|---|---|---|---|---|---|
@@ -227,9 +227,10 @@ Three things still bound the claim:
 * Both arms extrapolate past `T`; this measures degradation outside the training
   window, not long-context modelling in general. The synthetic long-document task
   below is the length result.
-* The `--no-pos` arm is **one seed**. The 256-token gap (0.067) and the 1,024 gap
-  (0.043) are large relative to the ≤0.006 linear seed spread, but the 3-seed run
-  is what turns this from "striking" into "confirmed".
+* The `--no-pos` arm is **3 seeds**. The 256-token gap is 0.068 and the 1,024 gap
+  0.048, against a linear seed spread of ≤0.004 — both far outside noise. This is
+  a linear-vs-RoPE comparison, so it does not claim "no positions helps every
+  architecture".
 * The linear arm is slower per token (~81K vs 145K at `T=1024`) and needs more
   training memory (~4.8 GB vs 2.3 GB, activations not state), so this does not
   flatter it on compute.
@@ -244,7 +245,7 @@ python t4_experiment.py --fp16 --steps 2000 --T 256 \
     --arms palimpsest,softmax,rope --seeds 0,1,2       # earlier 3-seed run (with pos)
 python t4_experiment.py --fp16 --steps 2000 --T 1024 --max-T 8192 --eval-batch 2 \
     --arms palimpsest,rope --seeds 0,1,2 --no-pos \
-    --eval-T 256,1024,2048,4096,8192                   # 3-seed confirmation (the result)
+    --eval-T 256,1024,2048,4096,8192                   # the result (3 seeds)
 python t4_experiment.py --fp16 --steps 2000 --T 512 --max-T 2048  # longer
 ```
 
@@ -539,8 +540,8 @@ Remaining work:
 8. Train a dense arm at long filler lengths so the length comparison is
    in-distribution; the real-text RoPE arm (`--arms rope`) is done.
 9. ~~Run the real-text arms with `--no-pos`~~ **done** — the position-free control
-   (1 seed, matched params) is lower than RoPE at every length and flat to 8×
-   the training length; a 3-seed confirmation is the next run.
+   (3 seeds, matched params) is lower than RoPE at every length (≥12 SE) and flat
+   to 8× the training length.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
