@@ -174,31 +174,40 @@ write what you were never given. That boundary is the falsifiable core.
 
 ## S1 on the T4: real text
 
-`t4_experiment.py`, `T=256`, ~8M params per arm, byte-level TinyStories (20M
-chars), fp16 on a T4, byte-level (uniform = `ln 256 = 5.55`),
-**2,000 steps, one seed**, equal parameters (8.10M vs 8.08M):
+`t4_experiment.py`, `T=256`, byte-level TinyStories (20M chars), fp16 on a T4,
+**2,000 steps, 3 seeds**, uniform = `ln 256 = 5.55`. The arms share width and
+depth (`d=384`, 4 layers); they are not parameter-identical, because the dense
+arms carry different position machinery and the linear arm carries its write
+gate:
 
-| arm | params | train loss | val T=256 | val T=512 | val T=1,024 | val T=2,048 |
+| arm | params | train | val 256 | val 512 | val 1,024 | val 2,048 |
 |---|---|---|---|---|---|---|
-| dense softmax | 8,075,520 | 1.23 | 1.19 | 2.43 | 3.02 | 3.29 |
-| Palimpsest linear | 8,096,310 | 0.97 | **0.94** | **0.98** | **0.99** | **1.02** |
+| **Palimpsest** (linear) | 8.10M | 0.952 | 0.942 ± 0.004 | 0.985 ± 0.004 | **0.997 ± 0.005** | **1.023 ± 0.006** |
+| dense + RoPE | 7.29M | **0.935** | **0.921 ± 0.005** | **0.955 ± 0.002** | 1.144 ± 0.021 | 1.653 ± 0.097 |
+| dense + learned pos | 8.08M | 1.207 | 1.189 ± 0.009 | 2.392 ± 0.057 | 2.973 ± 0.079 | 3.252 ± 0.097 |
 
-At the training length the fast-weight arm is **0.26 nats better** (0.94 vs
-1.19), and its validation loss stays within 8% of that value out to eight times
-the training length. Two things have to be read carefully:
+**Read the crossover, not a win.** At the training length the RoPE dense arm is
+slightly *better* — 0.921 against 0.942, several standard errors — and it holds
+that edge at 512. The curves cross between 512 and 1,024 tokens; by 2,048 the
+position-free arm is at 1.023 and RoPE at 1.653. So on real text the linear arm
+is not better at short range, and its advantage is a **length-extrapolation**
+property: it carries no position scheme, so 8× the training length costs it 8% of
+its loss, against 79% for RoPE.
 
-* The dense arm's collapse past 256 tokens is its **learned positional
-  embeddings**, trained only at 256 — not evidence about attention memory. The
-  fair length comparison is the synthetic long-document task below. A RoPE dense
-  arm (`--arms rope`) is the run that isolates the substrate at long `T`.
-* The linear arm is **2.1× slower per token** here (90.8K vs 189.2K tok/s,
-  1,291 MB vs 656 MB peak), so it bought the gap with roughly twice the compute.
-  Equal parameters and equal steps, not equal FLOPs — and the FLOP advantage
-  belongs to the dense arm.
+Three things bound that claim:
 
-Still a small experiment: 8M params, byte-level, 2,000 steps, one seed. The claim
-it supports is "at matched parameters and steps the write-instead-of-attend arm
-is better on real text in this budget", not a state-of-the-art result.
+* Both arms are extrapolating — nothing was trained past 256 tokens. This is
+  about degradation outside the training window, not long-context modelling in
+  general. The synthetic long-document task below is the real length result.
+* The learned-position column is a baseline, not a finding: it collapses for the
+  trivial reason that positions 257+ were never trained.
+* The linear arm runs at **90K tok/s against 189K for softmax and 157K for RoPE**,
+  and needs 1,291 MB against 656/697 MB. It is the most expensive arm per token
+  here by ~2×, so this comparison does not flatter it on compute.
+
+Still a small experiment: 8M params, byte-level, 2,000 steps, 2,048 tokens. The
+claim it supports is "at matched width and steps, the position-free write arm
+degrades far more slowly outside its training window", not a real-text win.
 
 The GPU port also reproduces the NumPy recall curve exactly
 (`palimpsest_torch.py`, 1,500 steps, `d=256`): recall@8 **1.00**, N=16
@@ -206,7 +215,8 @@ The GPU port also reproduces the NumPy recall curve exactly
 
 ```bash
 python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
-python t4_experiment.py --fp16 --steps 2000 --T 256    # the run above (~4.5 min)
+python t4_experiment.py --fp16 --steps 2000 --T 256 \
+    --arms palimpsest,softmax,rope --seeds 0,1,2       # the table above (~18 min)
 python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # longer
 ```
 

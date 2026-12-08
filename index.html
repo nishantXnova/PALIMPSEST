@@ -277,9 +277,9 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <div><p>Loop the state, one loop per edge. Trained on chains of 0–4 hops, scored to 15, with the same weights.</p><br>
       <div class="stats"><div><b>0.87</b><span class="mono">accuracy at 15 hops</span></div><div><b>1,730</b><span class="mono">params · 4 KB state</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>04</div>
-      <h2>Real text.<br>Promising, <em>preliminary.</em></h2>
-      <div><p>Byte-level TinyStories on a T4, equal parameters and steps. At the 256-token training length the fast-weight arm reaches 0.94 against 1.19 val loss. One seed so far.</p><br>
-      <div class="stats"><div><b>0.94</b><span class="mono">val loss, palimpsest</span></div><div><b>1.19</b><span class="mono">val loss, dense · 2k steps</span></div></div></div></div>
+      <h2>Real text.<br>Behind at 512,<br><em>ahead at 1K.</em></h2>
+      <div><p>Byte-level TinyStories, 2,000 steps, 3 seeds, matched width. A RoPE dense arm is 2% better at 512 tokens; by 1,024 the position-free state is ahead, and at 2,048 it holds 1.02 against 1.65.</p><br>
+      <div class="stats"><div><b>1.02</b><span class="mono">val loss at 2,048 · 3 seeds</span></div><div><b>1.65</b><span class="mono">RoPE dense at 2,048</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>05</div>
       <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
       <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K. Three seeds, ±0.00; write selector supervised on token role.</p><br>
