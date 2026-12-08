@@ -6,3 +6,7 @@ runs/
 *.pt
 *.pth
 *.log
+
+# Local scratch / promotional assets, kept on disk but out of git
+files/
+promos/
