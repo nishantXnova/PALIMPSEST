@@ -171,8 +171,8 @@ Seed variation at 1M is 356–359 MB, i.e. below the printout's resolution.
 
 The pre-fix 3-seed table (1.00 ± 0.00, ~52 min) had the linear arm skipping
 4,932 training steps. This table is that experiment re-run on the fixed fp16
-path: no skips, same result, and the Palimpsest numbers are bit-stable across
-seeds 0, 1 and 2.
+path: no skips, same result, and the Palimpsest row is identical on seeds 0, 1
+and 2.
 
 **What this shows, precisely.** Across three seeds the 10M Palimpsest arm is
 perfect from 256 to 1,048,576 tokens with a **448 KB state and a flat 358 MB
