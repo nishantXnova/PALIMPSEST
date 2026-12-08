@@ -5,3 +5,4 @@ User-agent: *
 Allow: /
 
 # The canonical page is served at the site root (/).
+Sitemap: https://palimpsest.nishantpaudel.me/sitemap.xml
