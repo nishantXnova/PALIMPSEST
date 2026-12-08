@@ -174,56 +174,65 @@ write what you were never given. That boundary is the falsifiable core.
 
 ## S1 on the T4: real text
 
-`t4_experiment.py`, `T=256`, byte-level TinyStories (20M chars), fp16 on a T4,
-**2,000 steps, 3 seeds**, uniform = `ln 256 = 5.55`. The arms share width and
-depth (`d=384`, 4 layers); they are not parameter-identical, because the dense
-arms carry different position machinery and the linear arm carries its write
-gate:
+`t4_experiment.py`, byte-level TinyStories (20M chars), fp16 on a T4, **2,000
+steps**, uniform = `ln 256 = 5.55`. Width and depth are matched (`d=384`, 4
+layers); every run is scored at 256 / 1,024 / 2,048 / 4,096 / 8,192 tokens.
+
+**Position-free control — the current result (1 seed, matched params).** Train
+`T=1,024`, linear arm with no positional embeddings (`--no-pos`):
+
+| T | Palimpsest (no pos) | dense + RoPE |
+|---|---|---|
+| 256 | **0.794** | 0.861 |
+| 1,024 (train) | **0.785** | 0.828 |
+| 2,048 | **0.801** | 0.931 |
+| 4,096 | **0.777** | 1.257 |
+| 8,192 | **0.774** | 1.995 |
+
+7,309,878 vs 7,289,088 params (matched to 0.3%). The fast-weight arm is **lower
+at every length tested** and essentially flat — 0.794 at 256 tokens, 0.774 at
+8,192 — while RoPE dense climbs from 0.828 to 1.995 (**+141%**) over the same
+span. It is also the config the architecture was meant to use: order has to come
+from the causal state, and here that state does better than an explicit position
+channel. This is **one seed**; the 3-seed confirmation is the next run.
+
+**Why the earlier runs were confounded.** The first two runs (3-seed at `T=256`,
+then 1-seed at `T=1,024`) were launched *without* `--no-pos`, so the linear arm
+carried a learned absolute position table. The parameter counts expose it:
+
+| config | linear params |
+|---|---|
+| `--no-pos` | 7,309,878 |
+| pos, `--max-T 2048` | 8,096,310 |
+| pos, `--max-T 8192` | 10,455,606 |
+
+Holding seed and `T` fixed, flipping only `--no-pos` on the `T=1,024` run moves
+train loss **0.867 → 0.771** and 8,192-token loss **0.895 → 0.774**. The position
+table was hurting the linear arm; RoPE is unchanged between those two runs, which
+is the sanity check that the A/B is clean. So the earlier "behind at short range,
+ahead past a crossover" shape was the position table, not the substrate.
+
+**Earlier 3-seed run (position table, `T=256`).** The only multi-seed real-text
+data we have — it shows the linear arm's seed spread is ≤0.006 — but its
+short-range comparison is the position table's, not the architecture's:
 
 | arm | params | train | val 256 | val 512 | val 1,024 | val 2,048 |
 |---|---|---|---|---|---|---|
-| **Palimpsest** (linear) | 8.10M | 0.952 | 0.942 ± 0.004 | 0.985 ± 0.004 | **0.997 ± 0.005** | **1.023 ± 0.006** |
-| dense + RoPE | 7.29M | **0.935** | **0.921 ± 0.005** | **0.955 ± 0.002** | 1.144 ± 0.021 | 1.653 ± 0.097 |
+| Palimpsest (linear, pos) | 8.10M | 0.952 | 0.942 ± 0.004 | 0.985 ± 0.004 | 0.997 ± 0.005 | 1.023 ± 0.006 |
+| dense + RoPE | 7.29M | 0.935 | 0.921 ± 0.005 | 0.955 ± 0.002 | 1.144 ± 0.021 | 1.653 ± 0.097 |
 | dense + learned pos | 8.08M | 1.207 | 1.189 ± 0.009 | 2.392 ± 0.057 | 2.973 ± 0.079 | 3.252 ± 0.097 |
 
-**Read the crossover, not a win.** At the training length the RoPE dense arm is
-slightly *better* — 0.921 against 0.942, several standard errors — and it holds
-that edge at 512. The curves cross between 512 and 1,024 tokens; by 2,048 the
-fast-weight arm is at 1.023 and RoPE at 1.653, an 8% rise over its own 256-token
-value against 79% for RoPE.
+Three things still bound the claim:
 
-**A second run trains at `T=1,024`** (1 seed, eval to 8,192). It moves the
-crossover out to roughly twice the training length: RoPE leads at 1,024
-(0.828 vs 0.870), the arms cross between 1,024 and 2,048, and by 8,192 the
-fast-weight arm reads **0.895 against RoPE's 1.997** — a 3% rise over its
-training-length value against 141% for RoPE. Absolute losses are not comparable
-to the `T=256` table: 2,000 steps at 1,024 tokens is four times the token budget.
-
-**Correction: these runs are not position-free.** Earlier wording here said the
-fast-weight arm "carries no position scheme." That was wrong — `--no-pos` was
-never passed, so the linear arm carries a learned absolute position table and,
-past its training length, feeds the model position rows that were never trained.
-The slow degradation is real, but the position-free explanation is untested. A
-`--no-pos` run is the clean control (command below).
-
-Four things bound the claim:
-
-* Both arms are extrapolating — nothing was trained past `T`. This is about
-  degradation outside the training window, not long-context modelling in general.
-  The synthetic long-document task below is the real length result.
-* The learned-position column is a baseline, not a finding: it collapses for the
-  trivial reason that positions `T+` were never trained.
-* Run 2 is **not parameter-fair**: the linear arm has 10.46M params against
-  RoPE's 7.29M, because its position table is sized to `--max-T 8192` and ~3.1M
-  of those rows are never trained. With `--no-pos` the counts are 7.31M vs 7.29M.
-* The linear arm runs at **90K tok/s against 189K for softmax and 157K for RoPE**,
-  and needs 1,291 MB against 656/697 MB. It is the most expensive arm per token
-  here by ~2×, so this comparison does not flatter it on compute.
-
-Still a small experiment: byte-level, 2,000 steps, one or three seeds, 8K tokens
-at most. The claim it supports is "the fast-weight write arm degrades far more
-slowly outside its training window", not a real-text win and not yet a
-position-free one.
+* Both arms extrapolate past `T`; this measures degradation outside the training
+  window, not long-context modelling in general. The synthetic long-document task
+  below is the length result.
+* The `--no-pos` arm is **one seed**. The 256-token gap (0.067) and the 1,024 gap
+  (0.043) are large relative to the ≤0.006 linear seed spread, but the 3-seed run
+  is what turns this from "striking" into "confirmed".
+* The linear arm is slower per token (~81K vs 145K at `T=1024`) and needs more
+  training memory (~4.8 GB vs 2.3 GB, activations not state), so this does not
+  flatter it on compute.
 
 The GPU port also reproduces the NumPy recall curve exactly
 (`palimpsest_torch.py`, 1,500 steps, `d=256`): recall@8 **1.00**, N=16
@@ -232,10 +241,10 @@ The GPU port also reproduces the NumPy recall curve exactly
 ```bash
 python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
 python t4_experiment.py --fp16 --steps 2000 --T 256 \
-    --arms palimpsest,softmax,rope --seeds 0,1,2       # the 3-seed table above
+    --arms palimpsest,softmax,rope --seeds 0,1,2       # earlier 3-seed run (with pos)
 python t4_experiment.py --fp16 --steps 2000 --T 1024 --max-T 8192 --eval-batch 2 \
-    --arms palimpsest,rope --seeds 0 --no-pos \
-    --eval-T 256,1024,2048,4096,8192                   # position-free control
+    --arms palimpsest,rope --seeds 0,1,2 --no-pos \
+    --eval-T 256,1024,2048,4096,8192                   # 3-seed confirmation (the result)
 python t4_experiment.py --fp16 --steps 2000 --T 512 --max-T 2048  # longer
 ```
 
@@ -528,11 +537,10 @@ Remaining work:
    length, then fall to 0.00 and 0.03 at 16K while Palimpsest holds 1.00 ± 0.00
    to 1M on three seeds.
 8. Train a dense arm at long filler lengths so the length comparison is
-   in-distribution; the real-text RoPE arm (`--arms rope`) is done, which
-   replaced the learned-position collapse with a genuine crossover.
-9. Run the real-text arms with `--no-pos` so the "position-free" claim is tested
-   rather than assumed — current runs carry a learned position table and only
-   show robustness to untrained position rows.
+   in-distribution; the real-text RoPE arm (`--arms rope`) is done.
+9. ~~Run the real-text arms with `--no-pos`~~ **done** — the position-free control
+   (1 seed, matched params) is lower than RoPE at every length and flat to 8×
+   the training length; a 3-seed confirmation is the next run.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
