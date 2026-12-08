@@ -86,18 +86,38 @@ mechanism is not tuned to the 8-node case.
 
 The recurrent backward pass is finite-difference checked to **8e-8**.
 
-## Real text: first T4 run
+## Real text: T4 runs
 
-`t4_experiment.py`, 300 steps, train `T=256`, ~7.5M params per arm, byte-level
-TinyStories (20M chars), fp16 on a Tesla T4:
+`t4_experiment.py`, train `T=256`, ~8M params per arm, byte-level TinyStories
+(20M chars), fp16 on a Tesla T4. Uniform is `ln 256 = 5.55`.
+
+**2,000 steps, seed 0** (the current number):
+
+| arm | params | train loss | val T=256 | val T=512 | val T=1,024 | val T=2,048 |
+|---|---|---|---|---|---|---|
+| dense softmax | 8,075,520 | 1.23 | 1.19 | 2.43 | 3.02 | 3.29 |
+| Palimpsest linear | 8,096,310 | 0.97 | **0.94** | **0.98** | **0.99** | **1.02** |
+
+At the training length the fast-weight arm is 0.26 nats better and stays within
+8% of its value to 2,048 tokens. Two cautions, both load-bearing:
+
+1. The dense collapse past 256 is **learned positional embeddings** (trained only
+   at 256), so it says nothing about attention memory. Use `--arms rope` for a
+   dense arm that can at least carry positions past training length; the fair
+   substrate comparison at long `T` remains the synthetic long-document task.
+2. The linear arm ran at **90.8K tok/s vs 189.2K** and 1,291 MB vs 656 MB, i.e.
+   it used about **2× the compute per token**. Equal params and steps, not equal
+   FLOPs — and the FLOP edge is the dense arm's.
+
+300 steps, for reference (the earlier run, ~7.5M params):
 
 | arm | params | train loss | val T=256 | val T=512 |
 |---|---|---|---|---|
 | dense softmax | 7,485,696 | 2.28 | 2.27 | 2.33 |
 | Palimpsest linear | 7,504,176 | 1.36 | **1.31** | **1.37** |
 
-At equal parameters, data and steps, the fast-weight arm reaches **~1 nat
-lower loss**. The GPU port also reproduces the NumPy recall result exactly:
+Both runs are one seed. The GPU port also reproduces the NumPy recall result
+exactly:
 recall@8 = 1.00, N=16 = 0.96, N=32 = 0.83 after 1,500 steps at `d=256`
 (263,170 params, 256 KB state).
 
@@ -568,8 +588,11 @@ not a learned decay horizon.
 
 * `palimpsest_torch.py`: recall@8 **1.00**, N=16 **0.96**, N=32 **0.83**
   (1,500 steps, `d=256`, 263K params, 256 KB state)
-* `t4_experiment.py`: first real-text run — Palimpsest **1.31** vs dense
-  **2.27** val loss at ~7.5M params (300 steps, preliminary)
+* `t4_experiment.py` (real text, TinyStories, byte-level, equal params): 2,000
+  steps gives Palimpsest **0.94** vs dense softmax **1.19** val loss at the
+  training length (8.10M vs 8.08M params), one seed. The dense arm's `T>256`
+  numbers are positional-embedding extrapolation, and the linear arm used ~2×
+  the compute; the 300-step run gave 1.31 vs 2.27
 * `longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum --seeds 0,1,2
   --debug-nan` (the decisive fair run, 3 seeds on the fixed fp16 path): the 10M
   Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576 tokens** with a 448 KB state

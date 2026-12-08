@@ -172,19 +172,33 @@ stream (long-document QA, streaming comprehension, in-context recall). It
 loses on **static parametric recall** (trivia with no document): you cannot
 write what you were never given. That boundary is the falsifiable core.
 
-## S1 on the T4: first real-text result
+## S1 on the T4: real text
 
-`t4_experiment.py`, 300 steps, `T=256`, ~7.5M params per arm, byte-level
-TinyStories (20M chars), fp16 on a T4:
+`t4_experiment.py`, `T=256`, ~8M params per arm, byte-level TinyStories (20M
+chars), fp16 on a T4, byte-level (uniform = `ln 256 = 5.55`),
+**2,000 steps, one seed**, equal parameters (8.10M vs 8.08M):
 
-| arm | params | train loss | val T=256 | val T=512 |
-|---|---|---|---|---|
-| dense softmax | 7,485,696 | 2.28 | 2.27 | 2.33 |
-| Palimpsest linear | 7,504,176 | 1.36 | **1.31** | **1.37** |
+| arm | params | train loss | val T=256 | val T=512 | val T=1,024 | val T=2,048 |
+|---|---|---|---|---|---|---|
+| dense softmax | 8,075,520 | 1.23 | 1.19 | 2.43 | 3.02 | 3.29 |
+| Palimpsest linear | 8,096,310 | 0.97 | **0.94** | **0.98** | **0.99** | **1.02** |
 
-At equal parameters and steps, the fast-weight arm is **~1 nat better**.
-This is **preliminary**: 300 steps, one seed, both arms undertrained. The
-confirming run is 2,000+ steps.
+At the training length the fast-weight arm is **0.26 nats better** (0.94 vs
+1.19), and its validation loss stays within 8% of that value out to eight times
+the training length. Two things have to be read carefully:
+
+* The dense arm's collapse past 256 tokens is its **learned positional
+  embeddings**, trained only at 256 — not evidence about attention memory. The
+  fair length comparison is the synthetic long-document task below. A RoPE dense
+  arm (`--arms rope`) is the run that isolates the substrate at long `T`.
+* The linear arm is **2.1× slower per token** here (90.8K vs 189.2K tok/s,
+  1,291 MB vs 656 MB peak), so it bought the gap with roughly twice the compute.
+  Equal parameters and equal steps, not equal FLOPs — and the FLOP advantage
+  belongs to the dense arm.
+
+Still a small experiment: 8M params, byte-level, 2,000 steps, one seed. The claim
+it supports is "at matched parameters and steps the write-instead-of-attend arm
+is better on real text in this budget", not a state-of-the-art result.
 
 The GPU port also reproduces the NumPy recall curve exactly
 (`palimpsest_torch.py`, 1,500 steps, `d=256`): recall@8 **1.00**, N=16
@@ -192,8 +206,8 @@ The GPU port also reproduces the NumPy recall curve exactly
 
 ```bash
 python t4_experiment.py --smoke --fp16                 # 20 steps, sanity
-python t4_experiment.py --fp16 --steps 2000 --T 256    # confirming (~10 min with the kernel)
-python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # full
+python t4_experiment.py --fp16 --steps 2000 --T 256    # the run above (~4.5 min)
+python t4_experiment.py --fp16 --steps 5000 --T 512 --max-T 2048  # longer
 ```
 
 ## The kernel: exact, and 8-11x faster
@@ -485,7 +499,8 @@ Remaining work:
    length, then fall to 0.00 and 0.03 at 16K while Palimpsest holds 1.00 ± 0.00
    to 1M on three seeds.
 8. Train a dense arm at long filler lengths so the length comparison is
-   in-distribution, and push real-text TinyStories past 300 steps.
+   in-distribution, and run the real-text arms with RoPE (`--arms rope`) so the
+   dense baseline is not capped by learned positional embeddings.
 
 The curve held: a fixed-size state answered questions about facts read a
 million tokens earlier, at flat memory, while same-size and 5× larger dense
