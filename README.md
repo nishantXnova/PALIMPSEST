@@ -97,6 +97,10 @@ attention, trained on the *same* 8-pair streams:
   64        0.09         0.45
 ```
 
+Both columns are **800-step** runs; Panel B's `0.54` at N=64 is the same model
+at **1,500 steps**, so the two tables differ by training length, not by a
+contradiction.
+
 The dense model never learns the task in this budget — even with positional
 embeddings, a 2→4→8 curriculum, and dense per-token supervision (it plateaus
 at 0.09–0.16 across all of them). The fast-weight model solves it in ~500

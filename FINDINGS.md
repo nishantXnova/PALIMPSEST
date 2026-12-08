@@ -35,6 +35,10 @@ parameters** (116,096 vs 28,930), full attention, same data, same budget:
 | 32 | 0.09 | **0.84** |
 | 64 | 0.09 | **0.45** |
 
+Both arms here are **800-step** runs. Panel B's `0.54` at N=64 is the same
+model trained for **1,500 steps** with a larger eval batch — a longer run, not a
+contradictory number.
+
 The dense model never learns the task in this budget — tried with positional
 embeddings, without them, with a 2→4→8 curriculum, and with dense per-token
 supervision. It plateaus at 0.09–0.16 every time.
