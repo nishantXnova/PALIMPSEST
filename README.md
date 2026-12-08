@@ -1,39 +1,134 @@
-# IMPOSSIBLE / Palimpsest
+<div align="center">
 
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
+# Palimpsest
+
+**A model that writes its knowledge while it reads.**
+
+Constant memory · unbounded context · no retrieval.
+
+<img src="og-image.png" alt="Palimpsest — a model that writes its knowledge while it reads" width="760">
+
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![PyTorch 2.x](https://img.shields.io/badge/PyTorch-2.x-ee4c2c.svg)](https://pytorch.org/)
+[![NumPy](https://img.shields.io/badge/NumPy-1.26-013243.svg)](https://numpy.org/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
+[![status: research preview](https://img.shields.io/badge/status-research%20preview-d6361b.svg)](#status)
 
-**Thesis:** a model stores no knowledge — it stores a *method for writing
-knowledge into itself*, and the knowledge lives in fast weights that only
-exist while it is reading.
+[**Website**](https://palimpsest.nishantpaudel.me) · [**Findings**](FINDINGS.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Cite**](CITATION.cff)
 
-A fixed-size state streamed with unbounded input. Constant memory, unbounded
-context, no retrieval.
+</div>
 
-## What's here
+---
 
+## What this is
+
+Palimpsest is a **fast-weight neural substrate**. Instead of storing facts in
+parameters, it learns a *method* for writing facts into a fixed-size state at
+read time. The state is streamed with unbounded input, so memory stays flat as
+the context grows and there is no retrieval index.
+
+This repository is a research preview: every claim below is measured, the
+failures are documented, and the limits are stated. It is not a scale result and
+not a new state of the art.
+
+## At a glance
+
+| experiment | result | seeds |
+|---|---|---|
+| **Memory** — recall vs stream length | 28,930-param writer, 16 KB state: **0.54** at N=64, 8× its 8-pair training length; fixed window 0.12 | 1 |
+| **Control** — dense with 4× params | dense (116K) never learns the task; Palimpsest (29K) reaches **1.00** in-distribution | 1 |
+| **Reasoning** — depth as a runtime knob | **0.87** accuracy at 15 hops, trained on 0–4, same weights | 3 |
+| **Real text** — TinyStories | position-free arm **0.775 ± 0.002** at 8,192 tokens vs RoPE **1.952 ± 0.238**; flat to 8× training length | 3 |
+| **Long context** — synthetic QA | **1.00 ± 0.00** exact match at **1,048,576** tokens, 448 KB state, flat ~358 MB peak | 3 |
+
+Full tables, caveats, and the negative results are in [FINDINGS.md](FINDINGS.md).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  X["token stream"] --> E["embed"]
+  E --> A["chunked gated linear attention<br/>fixed state S: dᵥ × dₖ"]
+  A -->|"read  y = qᵀS"| O["output"]
+  A -->|"write  S ← aS + β(v − Sk)kᵀ"| A
+  O --> H["LM head"]
+```
+
+A block keeps a fixed-size state `S` and updates it as tokens arrive. The read is
+a linear-attention product; the write is a delta-rule correction that overwrites
+stale associations instead of only adding to them. A chunked kernel computes the
+same result as the per-token scan with a unit-lower-triangular solve, so the
+state never grows with context. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+for the derivation, the Hebbian/delta/gated-delta variants, and the parameter
+accounting.
+
+## Status
+
+This is a **research preview**, not a benchmark win.
+
+- The real-text comparison is **8M parameters**, byte-level TinyStories, 2,000
+  steps, 3 seeds. It measures degradation outside the training window.
+- The 1M-token result is **exact-match recall on a synthetic task** with a
+  supervised token-role selector and a key curriculum. It is not free-form QA.
+- The delta rule is an **overwrite fix, not a capacity win**; the capacity law is
+  about `d` associations in a `d`-dimensional state.
+- The linear arm is **slower per token** and needs more training memory than the
+  dense arm; it wins on loss, not on speed.
+
+Still open: a dense arm trained at long filler lengths, integration of the
+chunked delta kernel into the models, and runs at publication scale.
+
+## Repository map
+
+**Core model (NumPy reference)**
 | file | what it is |
 |---|---|
-| `budget.py` | equal-compute accounting (the contract: same FLOPs, not same tokens) |
-| `model.py` | NumPy transformer + manual backprop (the dense baseline / oracle) |
-| `gradcheck.py` | finite-difference check of the transformer backward pass |
+| `palimpsest.py` | the writer: gated linear-attention state + delta rule |
+| `model.py` | NumPy transformer + manual backprop (dense baseline) |
+| `budget.py` | equal-compute accounting (same FLOPs, not same tokens) |
 | `tasks.py` | recall (capacity wall) vs reasoning (capability wall) tasks |
-| `bench.py` | equal-compute bake-off; `--plan` prints the 10M/50M budgets |
-| `palimpsest.py` | **the writer**: gated linear-attention state + delta rule |
-| `gradcheck_palimpsest.py` | finite-difference check of the writer |
-| `s0.py` | **S0 kill-switch experiment** (below) |
-| `control_dense.py` | **honest control**: dense transformer, more params, same task |
-| `chain.py` | **reasoning**: recurrent fast weights, depth = inference loops |
-| `gradcheck_chain.py` | finite-difference check of the recurrent model |
-| `robust_chain.py` | seeds + extrapolation-to-depth-15 + V=16 scale-up |
+| `chain.py` | recurrent fast weights: depth = inference loops |
+
+**PyTorch / hardware**
+| file | what it is |
+|---|---|
 | `palimpsest_torch.py` | PyTorch/fp16 port for the T4 (verified on CPU and T4) |
-| `t4_experiment.py` | **real-data head-to-head**: dense vs Palimpsest at equal params |
-| `chunked_linear_attn.py` | **exact chunked kernel** + streaming state for unbounded context |
-| `test_chunked.py` | kernel oracle/gradient/speed tests (`ALL TESTS PASSED`) |
+| `t4_experiment.py` | real-data head-to-head: dense vs Palimpsest at equal params |
+| `chunked_linear_attn.py` | exact chunked kernel + streaming state |
+| `chunked_delta_torch.py` | batched chunked gated-delta kernel (CPU self-check) |
+
+**Experiments**
+| file | what it is |
+|---|---|
+| `s0.py` | S0 kill-switch experiment |
+| `control_dense.py` | honest control: dense transformer, more params, same task |
+| `longdoc_qa.py` | 10M-vs-50M long-document QA harness |
+| `eval_longdoc.py` | re-evaluate a saved checkpoint at any lengths |
+| `merge_longdoc.py` | combine per-seed JSONs into one mean ± std table |
+| `robust_chain.py` | seeds + extrapolation to depth 15 + V=16 scale-up |
+| `dense_curriculum_probe.py` | dense curriculum / learning-rate probe |
+
+**Verification**
+| file | what it is |
+|---|---|
+| `gradcheck.py` | finite-difference check of the transformer backward pass |
+| `gradcheck_palimpsest.py` | finite-difference check of the writer |
+| `gradcheck_chain.py` | finite-difference check of the recurrent model |
+| `test_chunked.py` | kernel oracle / gradient / speed tests |
+| `test_longdoc_task.py` | long-document task unit tests |
 | `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
-| `longdoc_qa.py` | **10M-vs-50M long-document QA** harness (accuracy vs context, peak memory) |
-| `eval_longdoc.py` | re-evaluate a saved checkpoint at any lengths, no retraining |
-| `merge_longdoc.py` | combine per-seed JSONs into one mean ± std table (one seed per session) |
+| `bench.py` | equal-compute bake-off; `--plan` prints the 10M/50M budgets |
+
+**Docs and site**
+| file | what it is |
+|---|---|
+| `README.md` | this file |
+| `FINDINGS.md` | full results, caveats, negative results |
+| `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
+| `index.html` | the single-page site (palimpsest.nishantpaudel.me) |
+| `CITATION.cff` | citation metadata |
+| `LICENSE`, `NOTICE` | Apache 2.0 |
 
 ## Run it
 
