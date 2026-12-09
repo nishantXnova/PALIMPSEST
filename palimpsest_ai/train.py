@@ -263,6 +263,7 @@ def train(args: argparse.Namespace) -> PalimpsestForCausalLM:
     best = float("inf")
     started = time.time()
     running = 0.0
+    window_steps = 0
 
     for step in range(args.start_step, args.steps):
         lr = cosine_lr(step, args.steps, args.warmup, args.lr)
@@ -291,9 +292,10 @@ def train(args: argparse.Namespace) -> PalimpsestForCausalLM:
         scaler.step(optimizer)
         scaler.update()
         running += step_loss
+        window_steps += 1
 
         if (step + 1) % args.log_every == 0 or step == args.start_step:
-            avg = running / max(1, (step + 1 - args.start_step))
+            avg = running / max(1, window_steps)
             elapsed = time.time() - started
             tps = (step + 1 - args.start_step) * tokens_per_step / max(elapsed, 1e-9)
             extra = ""
@@ -304,6 +306,7 @@ def train(args: argparse.Namespace) -> PalimpsestForCausalLM:
                 f"lr {lr:.2e}  {tps:,.0f} tok/s{extra}"
             )
             running = 0.0
+            window_steps = 0
 
         if (
             args.eval_every
