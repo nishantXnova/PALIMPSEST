@@ -121,8 +121,9 @@ language-model loss at 8K. They answer different questions.
 ## Hardware
 
 The package runs on CPU, CUDA, and Apple MPS. The reference runs used a T4
-(fp16 + `GradScaler`) and CPU. Ampere+ uses bf16. There is no custom CUDA
-extension: the kernel is plain PyTorch and portable by construction.
+(fp16 + `GradScaler`) and CPU. Ampere+ uses bf16; Blackwell / RTX 50-series
+works with a CUDA 12.8+ or 13.x wheel. There is no custom CUDA extension: the
+kernel is plain PyTorch and portable by construction.
 
 ## Environmental note
 

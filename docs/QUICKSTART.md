@@ -106,21 +106,29 @@ trainer.
 | hardware | dtype | notes |
 |---|---|---|
 | Ampere+ (A100, 3090, 4090, L4, H100) | `--dtype auto` → bf16 | no scaler needed |
+| Blackwell / RTX 50-series | `--dtype auto` → bf16 | needs a CUDA 12.8+ or 13.x wheel |
 | T4 / Turing | `--dtype fp16` | `GradScaler` is enabled automatically; no bf16 |
 | CPU | `--dtype auto` → fp32 | use `--preset tiny` |
 | Apple M-series | `--dtype auto` → fp16 | MPS supported; not benchmarked here |
+
+A CPU wheel cannot see the GPU. Install a CUDA build once, then confirm it:
+
+```bash
+pip install --index-url https://download.pytorch.org/whl/cu130 torch   # Blackwell
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
 
 Before a real run, check the machine end to end:
 
 ```bash
 python examples/gpu_check.py --device cuda --dtype bf16 --preset base
-python examples/gpu_check.py --device cuda --dtype fp16 --stream-tokens 1048576
+python examples/gpu_check.py --device cuda --dtype bf16 --stream-tokens 1048576
 ```
 
 It verifies that streaming equals the full forward, that a training step has
-finite gradients, that throughput is sane, and that the state is unchanged
-after the stream. On a 4090 or A100, the second command is the 1M-token state
-check.
+finite gradients (the fp16 path uses `GradScaler`), that throughput is sane,
+and that the state is unchanged after the stream. On an 8 GB laptop card the
+second command is the real 1M-token state check.
 
 `--chunk-size` is the only kernel knob. 64 is the trained default; 128 or 256
 can be faster on GPUs with spare memory because there are fewer sequential

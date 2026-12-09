@@ -73,40 +73,68 @@ def main() -> None:
         rule=args.rule,
     )
     torch.manual_seed(0)
+    # Keep fp32 master weights and use autocast, which is how the trainer runs.
+    # Casting the weights themselves is checked separately below.
     model = PalimpsestForCausalLM(config).to(device)
-    if dtype != torch.float32:
-        model = model.to(dtype)
     print(f"model {model.num_parameters():,} params · state {model.state_bytes() / 1024:.1f} KiB")
 
     def autocast():
-        return torch.autocast(
-            device_type=device.type, dtype=dtype, enabled=use_amp and dtype != model.dtype
-        )
+        return torch.autocast(device_type=device.type, dtype=dtype, enabled=use_amp)
 
     # 1. full vs streaming, exact on this device
     x = torch.randint(0, 256, (args.batch_size, args.seq_len), device=device)
     half = args.seq_len // 2
     model.eval()
-    with torch.no_grad():
+    with torch.no_grad(), autocast():
         full = model(x).logits
         a, state = model.stream(x[:, :half], None)
         b, state = model.stream(x[:, half:], state)
-        diff = (full - torch.cat([a, b], dim=1)).abs().max().item()
-    tol = 1e-5 if dtype == torch.float32 else 1e-2
-    check("stream == full forward", diff <= tol, f"max |diff| {diff:.2e} <= {tol:g}")
+        streamed = torch.cat([a, b], dim=1)
+        diff = (full - streamed).abs().max().item()
+    # Compare against the magnitude of the logits: bf16/fp16 carry ~3/4
+    # decimal digits, so an absolute 1e-5 bound is only meaningful in fp32.
+    scale = max(1.0, full.float().abs().max().item())
+    tol = (1e-5 if dtype == torch.float32 else 1e-2) * scale
+    check("stream == full forward", diff <= tol, f"max |diff| {diff:.2e} <= {tol:.1e}")
 
-    # 2. training step and finite gradients
+    # 2. training step and finite gradients (AMP + scaler where needed)
     model.train()
     optimizer = torch.optim.AdamW(model.parameters(), lr=1e-4)
+    scaler_device = "cuda" if device.type == "cuda" else "cpu"
+    scaler_enabled = use_amp and dtype == torch.float16 and device.type == "cuda"
+    if hasattr(torch.amp, "GradScaler"):  # torch >= 2.3
+        scaler = torch.amp.GradScaler(scaler_device, enabled=scaler_enabled)
+    else:  # pragma: no cover - torch 2.1 / 2.2
+        scaler = torch.cuda.amp.GradScaler(enabled=scaler_enabled)
+
     with autocast():
         loss = model(x, labels=x).loss
-    loss.backward()
+    if scaler_enabled:
+        scaler.scale(loss).backward()
+        scaler.unscale_(optimizer)
+    else:
+        loss.backward()
     grads = [p.grad for p in model.parameters() if p.grad is not None]
     finite = all(torch.isfinite(g).all().item() for g in grads)
     check("training step finite", torch.isfinite(loss).item() and finite, f"loss {loss.item():.3f}")
     optimizer.zero_grad(set_to_none=True)
+    del grads
     if device.type == "cuda":
         torch.cuda.empty_cache()
+
+    # 2b. the parameter-dtype path used by `model.half()` / `.bfloat16()`
+    if dtype != torch.float32:
+        cast = PalimpsestForCausalLM(config).to(device).to(dtype).eval()
+        with torch.no_grad():
+            cast_logits = cast(x[:, : min(64, args.seq_len)]).logits
+        check(
+            "cast weights finite",
+            torch.isfinite(cast_logits.float()).all().item(),
+            f"dtype {cast_logits.dtype}",
+        )
+        del cast, cast_logits
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
 
     # 3. throughput at the training length
     model.eval()
