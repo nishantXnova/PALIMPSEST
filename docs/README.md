@@ -1,5 +1,8 @@
 # Docs
 
+- [Quickstart](QUICKSTART.md) — install, train, stream, GPU notes, and
+  troubleshooting.
+- [Model card](MODEL_CARD.md) — intended use, measured evidence, and limits.
 - [Architecture](ARCHITECTURE.md) — the state, the read and write rules, the
   chunked kernel, the recurrent-depth variant, and the parameter accounting.
 - [Findings](../FINDINGS.md) — full results, caveats, and negative results.

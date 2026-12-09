@@ -20,9 +20,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install numpy
           pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -e . --no-deps
 
       - name: Syntax check
-        run: python -m py_compile *.py
+        run: python -m py_compile *.py palimpsest_ai/*.py
 
       - name: Gradient check (dense)
         run: python gradcheck.py
@@ -38,3 +39,16 @@ jobs:
 
       - name: Delta rule check
         run: python delta_rule_check.py
+
+      - name: Public API and parity
+        run: python tests/test_api.py
+
+      - name: Quality gates
+        run: python tests/test_quality.py
+
+      - name: Package smoke (CPU)
+        run: |
+          python examples/quickstart.py
+          python examples/bench.py --preset tiny --seq-lens 128 --stream-tokens 512
+          python examples/hybrid_layer.py
+          python examples/gpu_check.py --preset tiny --seq-len 128 --stream-tokens 512 --dtype fp32

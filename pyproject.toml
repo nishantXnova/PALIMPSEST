@@ -1,10 +1,66 @@
-# Tooling configuration only. The repository runs from source; see requirements.txt.
-# It is intentionally not a buildable package: the code is a set of research
-# scripts and kernels, not an installed library.
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "palimpsest-ai"
+version = "0.1.0"
+description = "Fast-weight language models with a constant-memory context state"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Nishant Paudel" }]
+keywords = [
+  "language-model",
+  "linear-attention",
+  "fast-weights",
+  "long-context",
+  "constant-memory",
+  "pytorch",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["torch>=2.1"]
+
+[project.optional-dependencies]
+train = ["datasets>=2.18"]
+dev = ["pytest>=7", "ruff>=0.5", "black>=24"]
+
+[project.scripts]
+palimpsest-train = "palimpsest_ai.train:main"
+
+[project.urls]
+Homepage = "https://palimpsest.nishantpaudel.me"
+Repository = "https://github.com/nishantXnova/PALIMPSEST"
+Documentation = "https://github.com/nishantXnova/PALIMPSEST/blob/main/docs/QUICKSTART.md"
+"Bug Tracker" = "https://github.com/nishantXnova/PALIMPSEST/issues"
+
+[tool.setuptools]
+packages = ["palimpsest_ai"]
+
+[tool.setuptools.package-data]
+palimpsest_ai = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
 
 [tool.ruff]
 line-length = 100
 target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]
 
 [tool.black]
 line-length = 100

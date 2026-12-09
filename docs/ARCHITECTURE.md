@@ -175,6 +175,11 @@ and on inference state, not on throughput.
   (`gradcheck*.py`).
 - Recurrent-depth gradient passes through the recurrence at ~`8e-8`.
 - The 1M-token long-document run is 3 seeds with zero skipped steps.
+- The public package kernel is checked against the per-token scan and the
+  original `ChunkedLinearAttn` (`tests/test_api.py`), and the 9.8M long-document
+  checkpoint converts with **0.0 max logit difference** at 8,192 tokens.
+- `tests/test_quality.py` trains a model to 100% on a deterministic cycle and
+  streams 20,480 tokens with a constant-size state.
 
 ## 10. What is not
 
@@ -182,8 +187,10 @@ and on inference state, not on throughput.
   TinyStories, 2,000 steps.
 - The 1M-token task is synthetic, with a supervised token-role selector and a key
   curriculum; it is not free-form QA.
-- The chunked delta kernel (`chunked_delta_torch.py`) is not yet wired into the
-  models; the delta path still uses the reference scan.
+- The chunked delta / gated-delta kernel is wired into `forward()` in both the
+  research harness and `palimpsest_ai`; a carried `stream()` state exists for
+  the Hebbian rule only. The delta streaming path is still open.
+- No padding mask: the recurrent state is per contiguous stream.
 
 ## References
 

@@ -40,9 +40,72 @@ not a new state of the art.
 | **Control** — dense with 4× params | dense (116K) never learns the task; Palimpsest (29K) reaches **1.00** in-distribution | 1 |
 | **Reasoning** — depth as a runtime knob | **0.87** accuracy at 15 hops, trained on 0–4, same weights | 3 |
 | **Real text** — TinyStories | position-free arm **0.775 ± 0.002** at 8,192 tokens vs RoPE **1.952 ± 0.238**; flat to 8× training length | 3 |
-| **Long context** — synthetic QA | **1.00 ± 0.00** exact match at **1,048,576** tokens, 448 KB state, flat ~358 MB peak | 3 |
+| **Long context** — synthetic QA | **1.00 ± 0.00** exact match at **1,048,576** tokens, 448 KB state (+7 KiB key carry in the package), flat ~358 MB peak | 3 |
 
 Full tables, caveats, and the negative results are in [FINDINGS.md](FINDINGS.md).
+
+## Use it
+
+The public API is a small PyTorch package, `palimpsest_ai`, with the same shape
+as a `transformers` causal LM:
+
+```bash
+pip install -e .          # from a clone; torch>=2.1 is the only hard dependency
+```
+
+```python
+import torch
+from palimpsest_ai import PalimpsestConfig, PalimpsestForCausalLM
+
+model = PalimpsestForCausalLM(PalimpsestConfig())     # 7.3M, 4 layers, width 384
+x = torch.randint(0, 256, (1, 1024))                  # byte-level ids
+out = model(x, labels=x)                              # labels shift internally
+out.loss.backward()
+
+state = model.init_state(batch_size=1, device="cuda")  # fp32, 390 KiB
+for chunk in chunks:                                   # any number of tokens
+    logits, state = model.stream(chunk, state)         # memory does not grow
+```
+
+`model.stream` is exact against a full forward (max error ~1e-5) and carries
+`(S, prev)` per layer: `n_head * (head_dim^2 + head_dim) * 4` bytes, no matter
+how long the stream is. The default config is **390 KiB**; the 448 KB
+long-document arm is `d=448, 7 heads, 4 layers`.
+
+Train on a text file with the included CLI:
+
+```bash
+palimpsest-train --data tinystories.txt --preset base \
+    --seq-len 1024 --batch-size 8 --steps 2000 --out runs/base
+```
+
+`--dtype auto` picks bf16 on Ampere+ and fp16 + `GradScaler` on a T4; `--preset
+tiny` trains on CPU in under a minute. Measure this machine with:
+
+```bash
+python examples/bench.py --preset base --seq-lens 1024 --train
+python examples/bench.py --preset longdoc --stream-tokens 1048576
+```
+
+A 60-second CPU tour (train, generate, stream) is
+[`examples/quickstart.py`](examples/quickstart.py); the full guide is
+[docs/QUICKSTART.md](docs/QUICKSTART.md) and the limits are in
+[docs/MODEL_CARD.md](docs/MODEL_CARD.md).
+
+Engineering traits, all tested:
+
+- **Exact, not approximate.** Chunked forward equals the per-token scan and
+  streaming equals the full forward (`tests/test_api.py`, ~1e-7).
+- **Portable.** Plain PyTorch, no custom CUDA extension; CPU, CUDA, and Apple
+  MPS; fp32, bf16, fp16 weights, and AMP.
+- **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
+  returns one, so it can replace the long-range slot in a pre-norm block
+  ([example](examples/hybrid_layer.py)); `save_pretrained` / `from_pretrained`
+  and `generate` follow the `transformers` shape.
+- **Resumable streams.** `PalimpsestState.save/load` persists an always-on
+  session; the state is fp32 and fixed-size.
+- **Honest gates.** CI runs the API, parity, a learning gate, and a 20K-token
+  constant-state gate.
 
 ## Architecture
 
@@ -76,10 +139,24 @@ This is a **research preview**, not a benchmark win.
 - The linear arm is **slower per token** and needs more training memory than the
   dense arm; it wins on loss, not on speed.
 
-Still open: a dense arm trained at long filler lengths, integration of the
-chunked delta kernel into the models, and runs at publication scale.
+Still open: a dense arm trained at long filler lengths, a carried streaming
+state for the delta / gated-delta rules, and runs at publication scale.
 
 ## Repository map
+
+**Public package**
+| file | what it is |
+|---|---|
+| `palimpsest_ai/` | `PalimpsestConfig`, `PalimpsestForCausalLM`, streaming state, byte tokenizer |
+| `palimpsest_ai/train.py` | `palimpsest-train`: AMP, warmup/cosine, validation, checkpoints |
+| `examples/quickstart.py` | CPU: train, generate, prove stream == full |
+| `examples/bench.py` | throughput, peak memory, constant-state check |
+| `examples/gpu_check.py` | one-command GPU/CPU correctness + memory check |
+| `examples/eval_lengths.py` | loss at 256 → 8,192 tokens for a checkpoint |
+| `examples/hybrid_layer.py` | drop one fast-weight layer into a normal transformer |
+| `examples/convert_legacy.py` | convert a `t4_experiment.LM` checkpoint |
+| `tests/test_api.py` | API, causality, save/load, dtype, kernel and legacy parity |
+| `tests/test_quality.py` | learning smoke test + long-stream state check |
 
 **Core model (NumPy reference)**
 | file | what it is |
@@ -125,6 +202,8 @@ chunked delta kernel into the models, and runs at publication scale.
 |---|---|
 | `README.md` | this file |
 | `FINDINGS.md` | full results, caveats, negative results |
+| `docs/QUICKSTART.md` | install, train, stream, GPU notes, troubleshooting |
+| `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
@@ -138,6 +217,10 @@ Open [`colab_test.ipynb`](colab_test.ipynb) in Colab and run top to bottom, or
 run the checks locally:
 
 ```bash
+pip install -e . --no-deps      # the package (torch>=2.1)
+python tests/test_api.py        # API, streaming, dtype, legacy parity
+python tests/test_quality.py    # learns a cycle; 20K-token flat state
+python examples/quickstart.py   # CPU: train, generate, stream in ~15 s
 python gradcheck.py             # transformer backward  -> PASS ~1e-7
 python gradcheck_palimpsest.py  # writer backward       -> PASS ~4e-7
 python s0.py                    # the S0 experiment (CPU, ~4 min)

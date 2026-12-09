@@ -17,7 +17,9 @@ are reproductions, negative results, and clear bug reports.
 Run the checks that do not need a GPU:
 
 ```bash
-pip install -r requirements.txt
+pip install -e . --no-deps
+python tests/test_api.py      # API, streaming, dtype and parity checks
+python tests/test_quality.py  # learning gate + 20K-token flat state
 python gradcheck.py          # dense backward, ~1e-7
 python gradcheck_palimpsest.py
 python gradcheck_chain.py
@@ -26,7 +28,8 @@ python delta_rule_check.py
 ```
 
 All of these should print a pass and exit 0. `test_chunked.py` also reports the
-CPU speedup.
+CPU speedup. The package tests need only PyTorch; the research checks also use
+NumPy.
 
 ## Pull requests
 

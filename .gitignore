@@ -2,6 +2,9 @@
 *.pyc
 *.pyo
 .ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
 runs/
 *.pt
 *.pth
