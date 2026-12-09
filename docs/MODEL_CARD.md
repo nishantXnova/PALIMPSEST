@@ -125,6 +125,18 @@ The package runs on CPU, CUDA, and Apple MPS. The reference runs used a T4
 works with a CUDA 12.8+ or 13.x wheel. There is no custom CUDA extension: the
 kernel is plain PyTorch and portable by construction.
 
+The hardware check passes on a **Tesla T4** with `torch 2.14.1+cu130`, fp16:
+
+```bash
+python examples/gpu_check.py --device cuda --dtype fp16 --preset base \
+    --stream-tokens 1048576
+```
+
+Streaming agrees with the full forward to **2.9e-3** max logit difference (fp16
+precision), the 7.3M model holds **390.0 KiB** after **1,048,576** tokens, and
+peak allocation is **0.15 GiB**. At batch 1, T=1,024, it measures ~12K tok/s
+forward and ~14K tok/s streamed on that card.
+
 ## Environmental note
 
 The reported runs are small (millions of parameters, thousands of steps). The
