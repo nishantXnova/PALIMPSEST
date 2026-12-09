@@ -52,3 +52,4 @@ jobs:
           python examples/bench.py --preset tiny --seq-lens 128 --stream-tokens 512
           python examples/hybrid_layer.py
           python examples/gpu_check.py --preset tiny --seq-len 128 --stream-tokens 512 --dtype fp32
+          python examples/gpu_check.py --preset tiny --seq-len 64 --stream-tokens 256 --dtype fp32 --rule delta

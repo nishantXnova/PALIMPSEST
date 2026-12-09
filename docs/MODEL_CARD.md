@@ -108,8 +108,9 @@ language-model loss at 8K. They answer different questions.
   recall collapses. The bottleneck is selectivity, not state size.
 - **Delta rule.** Delta is an overwrite fix for rewritten keys, not a capacity
   win. At high `N` on distinct keys, Hebbian has more raw capacity.
-- **Streaming scope.** `stream()` and `generate()` support the Hebbian write.
-  Delta and gated-delta run through `forward()` only.
+- **Streaming scope.** `stream()` and `generate()` carry state for Hebbian,
+  delta, and gated-delta. `legacy-delta` is a research-only per-token scan and
+  runs through `forward()` only.
 - **No padding masks.** The recurrent state is per contiguous stream; padded
   batches are rejected rather than silently wrong.
 - **English / bytes.** Trained on English children's stories at the byte level;

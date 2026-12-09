@@ -156,8 +156,8 @@ def main() -> None:
         print()
 
     # Streaming: one call per chunk, carried state.
-    if config.rule != "hebbian":
-        print("streaming is implemented for the Hebbian write only; skipping.")
+    if config.rule == "legacy-delta":
+        print("streaming is not implemented for legacy-delta; skipping.")
         return
     model.eval()
     chunk = min(args.stream_chunk, config.chunk_size * 4)

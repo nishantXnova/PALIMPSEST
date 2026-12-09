@@ -188,8 +188,9 @@ and on inference state, not on throughput.
 - The 1M-token task is synthetic, with a supervised token-role selector and a key
   curriculum; it is not free-form QA.
 - The chunked delta / gated-delta kernel is wired into `forward()` in both the
-  research harness and `palimpsest_ai`; a carried `stream()` state exists for
-  the Hebbian rule only. The delta streaming path is still open.
+  research harness and `palimpsest_ai`, and the public package carries a
+  `stream()` state for Hebbian, delta, and gated-delta (checked against the full
+  forward in `tests/test_api.py`). `legacy-delta` remains a per-token scan.
 - No padding mask: the recurrent state is per contiguous stream.
 
 ## References

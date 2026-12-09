@@ -178,11 +178,15 @@ class PalimpsestModel(nn.Module):
         input_ids: torch.LongTensor,
         state: PalimpsestState | None = None,
     ) -> tuple[torch.Tensor, PalimpsestState]:
-        """Constant-memory forward. Carries one state pair per layer."""
-        if self.config.rule != "hebbian":
+        """Constant-memory forward. Carries one state pair per layer.
+
+        Works for the Hebbian, delta and gated-delta writes.  `legacy-delta`
+        is a research-only per-token scan and is rejected here.
+        """
+        if self.config.rule == "legacy-delta":
             raise ValueError(
-                "streaming supports the Hebbian write only; call forward() for "
-                f"rule={self.config.rule!r}"
+                "streaming supports hebbian, delta and gated-delta; call "
+                f"forward() for rule={self.config.rule!r}"
             )
         B, T = input_ids.shape
         if state is None:
@@ -271,7 +275,9 @@ class PalimpsestForCausalLM(nn.Module):
                     "feed contiguous tokens instead"
                 )
 
-        use_stream = past_state is not None or (use_cache and self.config.rule == "hebbian")
+        use_stream = past_state is not None or (
+            use_cache and self.config.rule in ("hebbian", "delta", "gated-delta")
+        )
         if use_stream:
             if position_offset is not None:
                 if past_state is None:
@@ -344,7 +350,7 @@ class PalimpsestForCausalLM(nn.Module):
         was_training = self.training
         self.eval()
         try:
-            if self.config.rule != "hebbian":
+            if self.config.rule == "legacy-delta":
                 return self._generate_full(
                     input_ids,
                     max_new_tokens,

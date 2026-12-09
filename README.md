@@ -139,8 +139,8 @@ This is a **research preview**, not a benchmark win.
 - The linear arm is **slower per token** and needs more training memory than the
   dense arm; it wins on loss, not on speed.
 
-Still open: a dense arm trained at long filler lengths, a carried streaming
-state for the delta / gated-delta rules, and runs at publication scale.
+Still open: a dense arm trained at long filler lengths, and runs at
+publication scale.
 
 ## Repository map
 

@@ -91,6 +91,50 @@ class TestModel(unittest.TestCase):
             streamed = torch.cat([logits, logits2, logits3], dim=1)
         self.assertTrue(torch.allclose(full, streamed, atol=1e-5))
 
+    def _stream_rule(self, rule: str, chunks=(13, 24, 3), seed=7):
+        torch.manual_seed(seed)
+        model = PalimpsestForCausalLM(tiny_config(rule=rule)).eval()
+        x = torch.randint(0, 256, (1, sum(chunks)))
+        with torch.no_grad():
+            full = model(x).logits
+            pieces, state = [], None
+            start = 0
+            for n in chunks:
+                logits, state = model.stream(x[:, start : start + n], state)
+                pieces.append(logits)
+                start += n
+            streamed = torch.cat(pieces, dim=1)
+            # The carried (S, prev) must equal a full scan of the same tokens.
+            full_state = model.init_state(1, torch.device("cpu"))
+            _, full_state = model.model.stream(x, full_state)
+        self.assertTrue(torch.allclose(full, streamed, atol=1e-5))
+        self.assertEqual(state.memory_bytes(), model.state_bytes())
+        self.assertEqual(state.position_offset, sum(chunks))
+        for carried, scanned in zip(state.per_layer, full_state.per_layer, strict=True):
+            for a, b in zip(carried, scanned, strict=True):
+                self.assertTrue(torch.allclose(a, b, atol=1e-5))
+        return model, x
+
+    def test_delta_stream_matches_full(self):
+        model, x = self._stream_rule("delta")
+        with torch.no_grad():
+            streamed = model.generate(x[:, :8], max_new_tokens=5, do_sample=False)
+            out = x[:, :8]
+            for _ in range(5):
+                nxt = model(out).logits[:, -1, :].argmax(-1, keepdim=True)
+                out = torch.cat([out, nxt], dim=1)
+        self.assertTrue(torch.equal(streamed, out))
+
+    def test_gated_delta_stream_matches_full(self):
+        model, x = self._stream_rule("gated-delta")
+        with torch.no_grad():
+            streamed = model.generate(x[:, :8], max_new_tokens=5, do_sample=False)
+            out = x[:, :8]
+            for _ in range(5):
+                nxt = model(out).logits[:, -1, :].argmax(-1, keepdim=True)
+                out = torch.cat([out, nxt], dim=1)
+        self.assertTrue(torch.equal(streamed, out))
+
     def test_state_memory_constant(self):
         with torch.no_grad():
             _, s3 = self.model.stream(torch.randint(0, 256, (1, 3)), None)

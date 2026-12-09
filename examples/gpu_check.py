@@ -42,6 +42,11 @@ def main() -> None:
     p.add_argument("--stream-tokens", type=int, default=65536)
     p.add_argument("--stream-chunk", type=int, default=1024)
     p.add_argument("--chunk-size", type=int, default=64)
+    p.add_argument(
+        "--rule",
+        choices=["hebbian", "delta", "gated-delta"],
+        default="hebbian",
+    )
     args = p.parse_args()
 
     device = pick_device(args.device)
@@ -65,6 +70,7 @@ def main() -> None:
         n_head=n_head,
         d_ff=d_ff,
         chunk_size=args.chunk_size,
+        rule=args.rule,
     )
     torch.manual_seed(0)
     model = PalimpsestForCausalLM(config).to(device)

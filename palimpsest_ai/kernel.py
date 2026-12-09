@@ -53,18 +53,22 @@ def scan_delta(q, k, v, a, b):
     return torch.stack(outs, 1), S
 
 
-def chunk_delta(q, k, v, a, b, C: int = 64):
-    """Exact chunked delta rule.  T need not divide C."""
+def chunk_delta(q, k, v, a, b, C: int = 64, S0=None):
+    """Exact chunked delta rule.  T need not divide C.
+
+    `S0` optionally carries a state from a previous call, which is what makes
+    the delta rule streamable chunk by chunk.
+    """
     with _no_autocast(q.device):
-        return _chunk_delta_fp32(q, k, v, a, b, C)
+        return _chunk_delta_fp32(q, k, v, a, b, C, S0)
 
 
-def _chunk_delta_fp32(q, k, v, a, b, C: int = 64):
+def _chunk_delta_fp32(q, k, v, a, b, C: int = 64, S0=None):
     dt = q.dtype
     q, k, v, a, b = [x.float() for x in (q, k, v, a, b)]
     B, T, dk = k.shape
     dv = v.shape[-1]
-    S = k.new_zeros(B, dv, dk)
+    S = k.new_zeros(B, dv, dk) if S0 is None else S0.float()
     outs = []
     for s in range(0, T, C):
         e = min(s + C, T)
@@ -231,16 +235,18 @@ class PalimpsestAttention(nn.Module):
         """Run a chunk with a carried `(S, prev)` state.
 
         Memory is O(head_dim^2) per layer and independent of how many tokens
-        have been streamed.  This is the unbounded-context path.
+        have been streamed.  This is the unbounded-context path.  It supports
+        the Hebbian, delta, and gated-delta writes; `legacy-delta` is a
+        research-only per-token scan and uses `forward()`.
         """
-        if self.rule != "hebbian":
+        if self.rule == "legacy-delta":
             raise ValueError(
-                f"streaming supports the Hebbian write only; use forward() for rule={self.rule!r}"
+                "streaming supports hebbian, delta and gated-delta; "
+                f"use forward() for rule={self.rule!r}"
             )
 
         B, T, _ = x.shape
         H, dh, C = self.n_head, self.head_dim, self.chunk_size
-        q, k, v, g, w = self._project(x, sel)
 
         if state is None:
             S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
@@ -248,6 +254,34 @@ class PalimpsestAttention(nn.Module):
         else:
             S, prev = state
             S, prev = S.float(), prev.float()
+
+        if T == 0:
+            return self._out_proj(torch.zeros(B, H, 0, dh, device=x.device, dtype=x.dtype), x), (
+                S,
+                prev,
+            )
+
+        q, k, v, g, w = self._project(x, sel)
+
+        if self.rule in ("delta", "gated-delta"):
+            # Same shift as `forward`: token t writes with key t-1.  The first
+            # key of this call is the last key carried from the previous one,
+            # which is exactly what makes the split exact.
+            k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
+            af = g if self.rule == "gated-delta" else torch.ones_like(g)
+            y, S = chunk_delta(
+                q.reshape(B * H, T, dh),
+                k_prev.reshape(B * H, T, dh),
+                v.reshape(B * H, T, dh),
+                af.reshape(B * H, T),
+                w.reshape(B * H, T),
+                C,
+                S.reshape(B * H, dh, dh),
+            )
+            # The kernel mirrors the query dtype; the carried state is fp32.
+            S = S.float().reshape(B, H, dh, dh)
+            prev = k[:, :, -1].float()
+            return self._out_proj(y.reshape(B, H, T, dh), x), (S, prev)
 
         outs = []
         for start in range(0, T, C):

@@ -74,9 +74,9 @@ with torch.no_grad():
 assert torch.allclose(full, torch.cat([a, b], 1), atol=1e-5)
 ```
 
-`model.generate(...)` uses the streaming path for `rule="hebbian"` by default,
-so generation memory also stays flat. Persist an always-on session with
-`state.save("session.pt")` and resume with `PalimpsestState.load(...)`; the
+`model.generate(...)` uses the streaming path for Hebbian, delta and
+gated-delta, so generation memory also stays flat. Persist an always-on session
+with `state.save("session.pt")` and resume with `PalimpsestState.load(...)`; the
 state carries the position offset and every layer's `(S, prev)`.
 
 ## Train
@@ -177,9 +177,9 @@ the public names and writes `config.json` + `model.pt`.
 
 - **Padding masks.** Recurrent state is per contiguous stream, so
   `attention_mask` with zeros raises. Batch equal-length streams instead.
-- **Streaming for delta / gated-delta.** `forward()` supports all three rules;
-  `stream()` and `generate()` use the Hebbian write only. The delta kernel is
-  chunked and differentiable, just not carried across calls yet.
+- **`legacy-delta` streaming.** `stream()` and `generate()` carry state for
+  Hebbian, delta, and gated-delta. `legacy-delta` is a research-only per-token
+  scan and stays on `forward()`.
 - **Beam search.** `generate` implements greedy, temperature, top-k and top-p.
 - **A pretrained hub checkpoint.** The repository ships code and recipes, not
   weights. Train with the CLI or convert an existing research checkpoint.
@@ -189,7 +189,7 @@ the public names and writes `config.json` + `model.pt`.
 | symptom | cause |
 |---|---|
 | `padding masks are not supported` | pass contiguous tokens, not padded batches |
-| `streaming supports the Hebbian write only` | `rule="delta"`; use `forward()` |
+| `streaming supports hebbian, delta and gated-delta` | `rule="legacy-delta"`; use `forward()` |
 | `state batch_size=... does not match` | one state per batch element; re-init on batch change |
 | `sequence longer than max_position_embeddings` | only with `use_position_embeddings=True`; the headline model has no positions |
 | loss is flat / NaN | check `--dtype` on T4 (fp16, not bf16) and keep `--grad-clip 1.0` |
@@ -197,7 +197,7 @@ the public names and writes `config.json` + `model.pt`.
 ## Verify
 
 ```bash
-python tests/test_api.py       # 25 checks: causality, save/load, dtypes, parity
+python tests/test_api.py       # 27 checks: causality, save/load, dtypes, parity
 python tests/test_quality.py   # 4 gates: learning, CLI, 20K stream, detach
 python test_chunked.py         # original chunked kernel oracle (root scripts)
 ```
