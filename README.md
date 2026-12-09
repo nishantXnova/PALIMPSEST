@@ -126,11 +126,16 @@ chunked delta kernel into the models, and runs at publication scale.
 | `README.md` | this file |
 | `FINDINGS.md` | full results, caveats, negative results |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
+| `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
+| `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `index.html` | the single-page site (palimpsest.nishantpaudel.me) |
 | `CITATION.cff` | citation metadata |
 | `LICENSE`, `NOTICE` | Apache 2.0 |
 
 ## Run it
+
+Open [`colab_test.ipynb`](colab_test.ipynb) in Colab and run top to bottom, or
+run the checks locally:
 
 ```bash
 python gradcheck.py             # transformer backward  -> PASS ~1e-7

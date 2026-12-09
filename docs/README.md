@@ -3,6 +3,8 @@
 - [Architecture](ARCHITECTURE.md) — the state, the read and write rules, the
   chunked kernel, the recurrent-depth variant, and the parameter accounting.
 - [Findings](../FINDINGS.md) — full results, caveats, and negative results.
+- [Colab walkthrough](../colab_test.ipynb) — run the verification, the real-text
+  chart, and the 1M-token experiment in a notebook.
 - [Contributing](../CONTRIBUTING.md) — how to run the checks and open a PR.
 - [Security](../SECURITY.md) — how to report a vulnerability.
 
