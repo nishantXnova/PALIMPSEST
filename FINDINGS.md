@@ -251,6 +251,26 @@ perfect from 256 to 1,048,576 tokens with a **448 KB state and a flat 358 MB
 eval peak** — a quarter of a million times its state size, 4,000× its training
 length, with no decay and no retrieval index.
 
+### Inference cost: what "more on less" buys
+
+The result should be read on the axis it wins: inference state, parameter
+count, and long-context capability at equal training FLOPs. The Palimpsest
+columns below are measured from the package with `examples/cost.py`:
+
+| | 9.8M longdoc | dense comparator |
+|---|---|---|
+| inference state at 1M tokens | **455 KiB** (`S` + key carry), constant | **7.0 GiB** fp16 KV, no GQA |
+| parameters at equal training FLOPs | **9,822,463** | 49,840,896 (**5×**) |
+| per-token attention MACs at 1M | constant | 16,384× more (asymptotic) |
+| short-context wall-clock | slower per token | faster |
+| training memory (real-text arm) | ~4.8 GB | ~2.3 GB |
+
+The state ratio is `7,516,192,768 / 465,920 = 16,132×`; against the 448 KB `S`
+alone it is 16,384×. The KV column is arithmetic for the same width and depth at
+fp16 (`2 · n_layer · T · d_model · 2` bytes), deliberately generous to dense,
+and is not a measured dense run. This is **not** a short-context throughput or
+training-memory win; the linear arm is slower there and the limit is stated.
+
 The dense arms are now a genuine **length-degradation** comparison rather than
 a capability gap, which is what the curriculum fix was for: both reach 1.00 at
 the 256-token training length and hold through 512, then dense10 falls to 0.88
@@ -685,8 +705,7 @@ not a learned decay horizon.
 
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
-* a **PyTorch** chunked delta kernel (the NumPy gated-delta reference is
-  exact); the delta path in the models is still the reference scan
+* runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it
 
@@ -699,6 +718,6 @@ The 10M Palimpsest arm answers **1.00 ± 0.00** at every length from 256 to
 peak. The 10M and 50M dense arms learn the task under the same curriculum and
 equal-FLOPs budget, then lose it between 1K and 4K. The thesis survives on this
 task: the fixed-size state scales with the stream, not with the context window,
-and it needs no retrieval index. The remaining work is a 3-seed real-text
-confirmation of the position-free control, and a dense arm trained at long filler
-lengths so the comparison is not only out of distribution.
+and it needs no retrieval index. The remaining work is a dense arm trained at
+long filler lengths so the comparison is not only out of distribution, and runs
+at publication scale.

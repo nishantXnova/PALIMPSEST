@@ -162,10 +162,19 @@ The `--no-pos` arm is the clean comparison: 7,309,878 vs 7,289,088.
 | state at inference | `O(T d)` KV cache | `O(d_v d_k)` fixed |
 | training memory | grows with `T` | grows with activations, not state |
 
+Concretely, at 1,048,576 tokens the default model carries **390 KiB** of state
+and the long-document model **455 KiB** (`S` plus the key carry). An fp16 KV
+cache for the same width and depth with no GQA is **6.0 GiB** and **7.0 GiB**
+respectively (`2 · n_layer · T · d_model · 2` bytes), so the state is about
+**16,000×** smaller and does not grow. Per-token attention MACs are constant,
+16,384× fewer than dense at 1M tokens once projections are excluded; that is
+asymptotic arithmetic, not a wall-clock measurement.
+
 The linear arm is **slower per token** than the dense arm in the current
 implementation (~81K vs ~145K tok/s at `T = 1024` on a T4) and needs more
-training memory (~4.8 GB vs ~2.3 GB, activations not state). The win is on loss
-and on inference state, not on throughput.
+training memory (~4.8 GB vs ~2.3 GB, activations not state). The win is on
+loss, inference state, parameter count at equal training FLOPs, and
+long-context capability — not on short-context throughput or training memory.
 
 ## 9. What is verified
 

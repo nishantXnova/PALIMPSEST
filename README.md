@@ -44,6 +44,31 @@ not a new state of the art.
 
 Full tables, caveats, and the negative results are in [FINDINGS.md](FINDINGS.md).
 
+## More on less
+
+The architecture is a trade, and it should be read on the axis it actually wins.
+Three things get smaller, and one does not:
+
+| axis | Palimpsest | dense comparator | gap |
+|---|---|---|---|
+| **Inference state at 1M tokens** | **390 KiB** (default) / **455 KiB** (long-doc package state), constant | 6.0 / 7.0 GiB fp16 KV, no GQA; grows with context | **~16,000×** less |
+| **Parameters at equal training FLOPs** | 9.8M, **1.00 ± 0.00** at 1M | 50M dense, 0.03 at 16K | **5×** fewer params |
+| **Per-token attention MACs at 1M** | constant | 16,384× more | asymptotic, projections excluded |
+| Short-context wall-clock / training memory | slower per token, ~2× training memory | faster, smaller | **not a win** |
+
+The state does not grow, the parameter count is smaller for the same training
+budget, and the long-context capability is higher at equal FLOPs. The win is
+**not** short-context throughput or training memory; the dense arm is faster
+there and the docs say so.
+
+```bash
+python examples/cost.py --preset longdoc --tokens 1024,8192,65536,1048576 --flops
+```
+
+The KV column is arithmetic for the same width and depth (`2 · n_layer · T ·
+d_model · 2` bytes), deliberately generous to dense (fp16 KV vs the fp32 state).
+The state column is measured from the model.
+
 ## Use it
 
 The public API is a small PyTorch package, `palimpsest_ai`, with the same shape
@@ -149,6 +174,7 @@ publication scale.
 |---|---|
 | `palimpsest_ai/` | `PalimpsestConfig`, `PalimpsestForCausalLM`, streaming state, byte tokenizer |
 | `palimpsest_ai/train.py` | `palimpsest-train`: AMP, warmup/cosine, validation, checkpoints |
+| `examples/cost.py` | state vs fp16 KV, parameter and attention-MAC ratios |
 | `examples/quickstart.py` | CPU: train, generate, prove stream == full |
 | `examples/bench.py` | throughput, peak memory, constant-state check |
 | `examples/gpu_check.py` | one-command GPU/CPU correctness + memory check |
@@ -228,6 +254,7 @@ python gradcheck_chain.py       # recurrent model       -> PASS ~1e-7
 python chain.py                 # depth = loops (CPU, ~2 min)
 python robust_chain.py v8       # 3 seeds, extrapolate to depth 15
 python bench.py --plan          # 10M / 50M equal-compute budgets
+python examples/cost.py --preset longdoc --flops   # state vs fp16 KV, MACs
 python bench.py --scale smoke   # scaled-down equal-compute run
 python test_chunked.py          # chunked kernel == scan; 8-11x faster
 python delta_rule_check.py      # chunked delta == scan; capacity vs overwrite

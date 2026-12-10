@@ -208,6 +208,14 @@
         },
         {
           "@type": "Question",
+          "name": "What does more on less mean here?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "At 1M tokens the state is 390 KiB (default) or 455 KiB (long-document package state), constant, against 6.0–7.0 GiB for an fp16 KV cache without GQA. At equal training FLOPs a 9.8M model reaches 1.00 where a 50M dense model reaches 0.03. It is not a short-context speed or training-memory win."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "Why does the real-text result matter?",
           "acceptedAnswer": {
             "@type": "Answer",
@@ -391,8 +399,8 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <div class="stats"><div><b>0.78</b><span class="mono">val loss at 8,192 · 3 seeds</span></div><div><b>1.95</b><span class="mono">RoPE dense at 8,192</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>05</div>
       <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
-      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K. Three seeds, ±0.00; write selector supervised on token role.</p><br>
-      <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M · 3 seeds, ±0.00</span></div><div><b>448 KB</b><span class="mono">state · flat ~358 MB peak</span></div></div></div></div>
+      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K; at equal training FLOPs the smaller arm still wins. Three seeds, ±0.00; write selector supervised on token role.</p><br>
+      <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M · 3 seeds, ±0.00</span></div><div><b>448 KB</b><span class="mono">state · flat ~358 MB peak</span></div><div><b>~16,000×</b><span class="mono">less state than fp16 KV at 1M</span></div></div></div></div>
   </div></div>
 </section>
 
@@ -438,6 +446,8 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <p>It builds on fast weights (Schmidhuber, 1991), linear attention (Katharopoulos et al., 2020), and the delta rule (DeltaNet; Yang et al., 2024). The contribution is the specific combination — a position-free gated delta-rule writer with an exact chunked kernel — plus an honest measurement of where it helps and where it does not.</p>
       <h3>What does the 1M-token result actually show?</h3>
       <p>On a synthetic long-document task, a 10M-parameter arm answers 32 facts at 1,048,576 tokens from a 448 KB state at 1.00 exact match (±0.00, 3 seeds). It shows the state scales with the stream, not the context window. It is not free-form long-context reasoning.</p>
+      <h3>What does “more on less” mean here?</h3>
+      <p>At 1M tokens the state is 390&nbsp;KiB (default) or 455&nbsp;KiB (long-document package state), constant, against 6.0–7.0&nbsp;GiB for an fp16 KV cache without GQA. At equal training FLOPs a 9.8M model reaches 1.00 where a 50M dense model reaches 0.03. It is not a short-context speed or training-memory win.</p>
       <h3>Why does the real-text result matter?</h3>
       <p>Trained at 1,024 tokens, the position-free arm holds a flat validation loss from 256 to 8,192 tokens while a matched RoPE transformer degrades by 134%. That is a degradation-robustness result outside the training window, not a claim about all long-context modelling.</p>
       <h3>What are the limitations?</h3>

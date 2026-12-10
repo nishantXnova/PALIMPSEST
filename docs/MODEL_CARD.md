@@ -76,6 +76,25 @@ boundaries stay exact.
 supervised selector and curriculum; the TinyStories number is real-text
 language-model loss at 8K. They answer different questions.
 
+### Cost: state, parameters, and equal-FLOPs capability
+
+The honest "more on less" claim is about inference state, parameter count, and
+long-context capability at equal training FLOPs — not short-context speed.
+
+| | Palimpsest | dense comparator |
+|---|---|---|
+| inference state at 1M tokens | 390 KiB (default), 455 KiB (long-doc package state), constant | 6.0 / 7.0 GiB fp16 KV, no GQA |
+| parameters at equal training FLOPs | 9.8M → 1.00 ± 0.00 at 1M | 50M → 0.03 at 16K |
+| per-token attention MACs at 1M | constant | 16,384× more (asymptotic) |
+| short-context wall-clock | slower per token | faster |
+| training memory | ~4.8 GB in the real-text arm | ~2.3 GB |
+
+The KV figure is arithmetic for the same width and depth at fp16 with no grouped
+query attention: `2 · n_layer · T · d_model · 2` bytes. It is generous to dense
+(fp16 KV against an fp32 state) and is not a measured dense run. Reproduce the
+table with `python examples/cost.py --preset longdoc --tokens
+1024,8192,65536,1048576 --flops`.
+
 ## Intended use
 
 - Research on constant-memory sequence models and fast-weight updates.

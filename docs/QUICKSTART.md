@@ -144,11 +144,14 @@ fp32 the zero wins and the state stays finite.
 ```bash
 python examples/bench.py --preset base --seq-lens 1024 --train
 python examples/bench.py --preset longdoc --stream-tokens 1048576
+python examples/cost.py --preset longdoc --tokens 1024,8192,65536,1048576 --flops
 ```
 
-The second command prints the state size after 1M streamed tokens, plus the
-KV-cache arithmetic for the same model (`2 × layers × tokens × d_model × 2`
-bytes, no GQA). That comparison is computed, not a measured dense run.
+`bench.py` measures throughput and peak memory and also prints a KV-cache
+comparison. `cost.py` prints the fixed state against the fp16 KV arithmetic for
+the same width and depth, plus the per-token attention-MAC ratio. That
+comparison is computed, not a measured dense run: at 1M tokens the long-document
+state is 455 KiB against 7.0 GiB of fp16 KV (~16,000×).
 
 Evaluate a checkpoint outside its training window:
 
