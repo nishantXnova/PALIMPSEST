@@ -91,8 +91,10 @@ long-context capability at equal training FLOPs — not short-context speed.
 
 The KV figure is arithmetic for the same width and depth at fp16 with no grouped
 query attention: `2 · n_layer · T · d_model · 2` bytes. It is generous to dense
-(fp16 KV against an fp32 state) and is not a measured dense run. Reproduce the
-table with `python examples/cost.py --preset longdoc --tokens
+(fp16 KV against an fp32 state) and is not a measured dense run. At 1M tokens
+the cache dominates total memory: the fp32 weights are 29–39 MB, so the state is
+a rounding error while the 6–7 GiB KV sits on top of the same weights.
+Reproduce the table with `python examples/cost.py --preset longdoc --tokens
 1024,8192,65536,1048576 --flops`.
 
 ## Intended use

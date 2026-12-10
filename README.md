@@ -59,7 +59,9 @@ Three things get smaller, and one does not:
 The state does not grow, the parameter count is smaller for the same training
 budget, and the long-context capability is higher at equal FLOPs. The win is
 **not** short-context throughput or training memory; the dense arm is faster
-there and the docs say so.
+there and the docs say so. At 1M tokens the cache dominates total memory: the
+fp32 weights are 29–39 MB, so the sub-MB state is a rounding error while the
+6–7 GiB fp16 KV sits on top of the same weights.
 
 ```bash
 python examples/cost.py --preset longdoc --tokens 1024,8192,65536,1048576 --flops
