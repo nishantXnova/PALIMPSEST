@@ -1,0 +1,836 @@
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{xcolor}
+
+\captionsetup{font=small,labelfont=bf}
+\setlist[itemize]{leftmargin=1.35em,itemsep=2pt,topsep=3pt}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=2pt,topsep=3pt}
+\setlength{\parskip}{0pt}
+
+\newcommand{\method}{Palimpsest}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Smat}{S}
+
+\title{\bfseries Palimpsest: Constant-Memory Language Modeling\\ with a Gated Fast-Weight State}
+
+\author{
+Nishant Paudel\\[2pt]
+\small Independent Researcher\\
+\small \url{https://github.com/nishantXnova}\\
+\small \url{https://palimpsest.nishantpaudel.me}
+}
+
+\date{December 2026 \\ \small Research preview}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Transformer inference stores a key and a value for every token, so the cache
+grows linearly with context. We ask whether a language model can instead keep a
+fixed-size state and learn what to write into it. \method{} combines a gated
+linear-attention read with a selective fast-weight write and an exact chunked
+kernel; the state is a small matrix per layer, not a growing cache. The
+released implementation supports Hebbian, delta-rule, and gated-delta writes.
+On a controlled long-document associative-recall task, a 9.8M-parameter model
+answers 32 facts at 1,048,576 tokens with \textbf{1.00 \(\pm\) 0.00} exact match
+across three seeds, using a \textbf{448 KB} state (455 KiB including the key
+carry in the released package). Under an equal-training-FLOPs budget, same-size
+and \(5\times\) larger dense transformers learn the task and then degrade past
+1K tokens; the fixed-state model does not. On byte-level TinyStories, a
+position-free 7.3M model holds validation loss at \textbf{0.775 \(\pm\) 0.002}
+at 8,192 tokens, while a matched RoPE transformer rises from 0.834 at 1,024 to
+\textbf{1.952 \(\pm\) 0.238} at 8,192. At 1M tokens the state is about
+\textbf{16,000\(\times\)} smaller than an fp16 KV cache for the same width and
+depth. These are research-preview results, not a scale result: the long-context
+task is synthetic and uses a supervised token-role selector and a key
+curriculum, and the real-text comparison is 8M parameters. We report the
+boundaries and negative results explicitly. Code, kernels, and reproduction
+commands are at \url{https://github.com/nishantXnova/PALIMPSEST}.
+\end{abstract}
+
+\noindent\textbf{Keywords:} fast weights, linear attention, delta rule,
+constant memory, long context, KV cache, language modeling.
+
+\section{Introduction}
+
+A transformer's inference state is its key--value cache \cite{vaswani2017}. For
+every layer it stores a key and a value for every token that has been read, so
+the cache is \(O(T)\) in context length and must be materialized for attention. The cost is
+not incidental. For the 7.3M-parameter configuration studied in this paper, an
+fp16 cache without grouped-query attention would be
+\(2 \cdot 4 \cdot 1{,}048{,}576 \cdot 384 \cdot 2 \approx 6.0\) GiB at one
+million tokens, roughly two orders of magnitude larger than the 29 MB of fp32
+weights. Long context is therefore as much a memory problem as a modeling
+problem.
+
+A recurrent or linear-attention model offers the opposite trade. It summarizes
+the stream into a state of fixed size and reads from that state. Memory is
+constant, but the summary must decide what to keep. A purely additive (Hebbian)
+state
+\begin{equation}
+\Smat_t = \Smat_{t-1} + v_t k_t^\top
+\end{equation}
+has no mechanism for removing an association that has become stale. Repeated
+keys accumulate and interfere; at long range the state can saturate. The delta
+rule adds an error-correcting write, but the write still has to be selective:
+if every token, including filler, is written with the same strength, useful
+facts are buried.
+
+This paper studies a concrete version of that question. \method{} is a
+fast-weight language model whose state is written while the model reads. The
+read is a gated linear-attention product. The write is a gated fast-weight
+update; in its delta-rule form it overwrites a key's previous value instead of
+only adding to it. A chunked kernel computes the same result as the per-token
+recurrence, so training is parallel within a chunk while the state remains
+fixed across chunks. The released implementation carries the state across
+calls, so a stream of any length can be processed with the same memory.
+
+We make four contributions.
+
+\begin{enumerate}
+\item \textbf{An exact, portable chunked kernel and streaming state.} The
+  chunked forward equals the per-token scan to about \(10^{-7}\) in fp32, and a
+  streamed forward equals a full forward to about \(10^{-6}\). The package is
+  plain PyTorch, with no custom CUDA extension, and runs on CPU, CUDA, and
+  Apple MPS.
+\item \textbf{A controlled long-context study.} On a synthetic long-document
+  associative-recall task, a 9.8M \method{} model is perfect from 256 to
+  1,048,576 tokens over three seeds with a 448 KB state. A same-size dense model
+  and a \(5\times\) larger dense model learn the task under the same curriculum
+  and equal-FLOPs budget, then lose it between 1K and 4K tokens.
+\item \textbf{A real-text degradation study.} On byte-level TinyStories, the
+  position-free arm holds a flat validation loss from 256 to 8,192 tokens,
+  while a matched RoPE transformer's loss rises 134\% from its 1,024-token
+  value. This measures degradation outside the training window, not quality at
+  scale.
+\item \textbf{An honest cost accounting.} At 1M tokens the state is
+  \(16{,}132\times\) smaller than an fp16 KV cache for the same width and
+  depth. At equal training FLOPs the 9.8M model reaches 1.00 where a 50M dense
+  model reaches 0.03. The linear arm is nevertheless slower per token and uses
+  more training memory; those are not wins, and we say so.
+\end{enumerate}
+
+\paragraph{What this paper does not claim.}
+It is not a state-of-the-art result, a scale result, or evidence that dense
+attention should be replaced. The 1M-token result is exact-match recall on a
+synthetic task with a supervised token-role selector and a key curriculum. The
+dense long-context arms are trained at 256 tokens and evaluated out of
+distribution past 1K, and their evaluation is capped by the harness at 16K; we
+do not report an out-of-memory result. The real-text comparison is 8M
+parameters on a children's-story corpus. The claim is narrower: on this task,
+under this budget, a 10M model with a built-in write keeps answering at a
+million tokens while same-size and \(5\times\) dense models do not, and the
+inference state does not grow. Section~\ref{sec:limits} lists every caveat we
+know of.
+
+\section{Related Work}
+
+\paragraph{Fast weights and linear attention.}
+Fast-weight memories were introduced by Schmidhuber \cite{schmidhuber1992} as
+an alternative to dynamic recurrent networks, and revisited by Ba et al.\
+\cite{ba2016} as a way to attend to the recent past. Schlag et al.\
+\cite{schlag2021} showed that linear transformers are fast-weight programmers:
+the state is a running sum of outer products, and the read is a query against
+that memory. Katharopoulos et al.\ \cite{katharopoulos2020} removed the softmax
+from attention and obtained a linear-time recurrent form with the same
+\(O(d^2)\) state. Our read and write are in this family.
+
+\paragraph{Delta rule and gated linear attention.}
+The delta rule replaces the additive write with an error-correcting update,
+subtracting the state's prediction for the current key before writing the new
+value. It appears in the fast-weight programmer view of Schlag et al.\
+\cite{schlag2021} and in DeltaNet and gated delta networks
+\cite{yang2024gated}. Gated linear attention \cite{yang2024gla} and retention
+\cite{sun2023} add data-dependent decay so that old associations can fade.
+\method{} uses a gated delta-rule write and makes the selector explicit: a
+token-role gate decides whether a token is written at all.
+
+\paragraph{State space models and hybrids.}
+Structured state space models \cite{gu2022} and selective variants such as
+Mamba \cite{gu2023mamba} offer another constant-state route. Mamba-2 and the
+state-space duality \cite{dao2024} connect these models to attention, and
+hybrid architectures interleave linear and softmax layers. Our contribution is
+not a new primitive; it is a specific combination with an exact chunked kernel
+and a controlled measurement of where the combination helps.
+
+\paragraph{Recall limits and long-context evaluation.}
+Efficient models can struggle on associative recall and copying
+\cite{arora2023zoology,jelassi2024}. Induction heads provide a mechanistic
+account of in-context recall in transformers \cite{olsson2022}. These results
+motivate a task that isolates recall from reasoning: the model must retrieve a
+value that was written earlier, not infer it from pretraining. We use such a
+task, and we report the dense arms' degradation rather than assuming it.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{State, read, and write}
+
+Each layer keeps a state matrix \(\Smat \in \R^{d_v \times d_k}\) per head. At
+step \(t\), with query \(q_t \in \R^{d_k}\), key \(k_t \in \R^{d_k}\), value
+\(v_t \in \R^{d_v}\), retention gate \(a_t\), and write strength
+\(\beta_t \in \R\), the read is
+\begin{equation}
+y_t = \Smat_{t-1}^{\top} q_t,
+\label{eq:read}
+\end{equation}
+and the delta-rule write is
+\begin{equation}
+\Smat_t = a_t \odot \Smat_{t-1}
+  + \beta_t \bigl(v_t - \Smat_{t-1} k_t\bigr) k_t^{\top}.
+\label{eq:write}
+\end{equation}
+The term \(\Smat_{t-1} k_t\) is the state's current prediction for \(k_t\); the
+write replaces it with \(v_t\). When the prediction is already correct, the
+update is small. This is what lets a rewritten key change its value instead of
+accumulating both values. The Hebbian variant drops the prediction and writes
+\(\beta_t v_t k_t^\top\); we use it as a baseline and as the default in the
+package's simplest configuration. The long-document result in this paper uses
+the Hebbian form with a supervised selector and pinned retention; the delta
+form is evaluated separately as an overwrite fix. The package supports Hebbian,
+delta, and gated-delta writes, and the kernel is exact for all three.
+
+The retention gate \(a_t\) is a per-head, per-dimension decay. In the
+long-document runs the retention is pinned to one under the \texttt{--no-forget}
+setting, so the result is carried by write selectivity rather than by a learned
+decay horizon. This is a deliberate, disclosed choice: it isolates the write
+policy. The write strength \(\beta_t\) is produced by a linear gate from the
+hidden state.
+
+\subsection{Write selectivity}
+
+A fixed state can only hold a bounded number of associations. The capacity law
+for a \(d\)-dimensional state is about \(d\) associations; writing every token
+spends capacity on filler. \method{} therefore includes an optional token-role
+selector. The selector is a small linear head on the embedding that predicts a
+binary gate, initialized near one so that stage-one training is unaffected. For
+the long-document task it is fitted, in a second stage with the rest of the
+model frozen, to the token role (value token versus non-value token), and at
+evaluation it is applied as a hard \(0/1\) mask. The selector is an auxiliary
+write policy, not a retrieval index: it does not store facts and it does not
+look up the query at test time. It decides which tokens are allowed to write.
+
+This distinction matters for interpretation. The headline long-context result
+is not a claim that the model discovers, without supervision, which tokens are
+facts. It is a claim that once a write policy is available, a fixed-state model
+can preserve the selected facts for a million tokens. The real-text arm is
+different: its selector is trained end-to-end with the language-model objective
+and no token-role supervision, and it remains effectively open. The two
+experiments answer different questions and are not merged.
+
+\subsection{Exact chunked kernel}
+
+The per-token recurrence is sequential, which makes long-context training slow.
+We split the stream into chunks of \(C\) tokens. Within a chunk, the delta-rule
+recurrence can be written as a triangular linear system because each write
+depends on the state produced by earlier writes in the same chunk. We use the
+standard WY-style solve used by chunked delta-rule kernels
+\cite{yang2024gated}: the intra-chunk contribution is computed with a unit
+lower-triangular solve, and the inter-chunk state is updated once per chunk.
+The result is algebraically identical to the per-token scan, not an
+approximation.
+
+The chunked form has two practical consequences. First, training is parallel
+across chunks; only the inter-chunk state is sequential. Second, the state that
+must be carried between chunks is exactly the matrix \(\Smat\), plus the last
+key vector needed to make the boundary write exact. In the released package the
+state is
+\begin{equation}
+4 \, n_\ell \, n_h \, \bigl(d_h^2 + d_h\bigr) \text{ bytes}
+\label{eq:statebytes}
+\end{equation}
+in fp32, where \(n_\ell\) is the number of layers, \(n_h\) the number of heads,
+and \(d_h\) the head width. The \(d_h^2\) term is the matrix; the \(d_h\) term
+is the key carry. For the default configuration
+(\(n_\ell=4\), \(n_h=6\), \(d_h=64\)) this is 399,360 bytes, or 390 KiB. For
+the long-document configuration (\(n_\ell=4\), \(n_h=7\), \(d_h=64\)) it is
+465,920 bytes, or 455 KiB; the \(448\) KB headline counts the \(\Smat\) matrix
+alone.
+
+\subsection{Architecture and implementation}
+
+A block is pre-norm: fast-weight attention, residual, GELU MLP with a \(4\times\)
+expansion, residual. The headline arms use no position table; the recurrence
+carries order. A learned position table is available for parity runs. The
+default model has 4 layers, width 384, 6 heads, and a 256-token byte
+vocabulary, for 7,309,878 parameters. The long-document model has 4 layers,
+width 448, 7 heads, and a 160-token vocabulary for the reported run, for
+9,822,463 parameters.
+
+\begin{sloppypar}
+The public package exposes a \texttt{transformers}-style API. It provides
+\texttt{PalimpsestConfig}, \texttt{PalimpsestForCausalLM},
+\texttt{PalimpsestAttention}, and \texttt{PalimpsestState}. \texttt{stream()}
+carries the state across calls, \texttt{save()} and \texttt{load()} persist it,
+and \texttt{generate()} uses the same path. The only hard dependency is
+PyTorch 2.1 or newer. The kernel is written in plain PyTorch, so the same code
+runs on CPU, CUDA, and Apple MPS without a custom extension.
+\end{sloppypar}
+
+\section{Experimental Protocol}
+\label{sec:protocol}
+
+\subsection{Long-document associative recall}
+
+A document is a sequence of \texttt{key value} pairs, then filler, then a query
+key. The target is the value associated with that key. Values never appear at
+the query position, so the answer must come from state written at read time.
+Accuracy is exact match. The vocabulary knob \(K\) (the number of distinct
+key/value tokens) is 64; a document contains 32 facts and up to 256 filler
+tokens. The model is trained at 256 tokens and evaluated from 256 to
+1,048,576 tokens.
+
+The task was calibrated before the decisive run. An earlier attempt used
+\(K=256\) and every arm scored 0.00: the target was a 256-way copy, and both
+architectures collapsed to the uniform value marginal
+(\(\mathrm{loss} \to \ln 256\)) without learning the association. That is a
+task-design failure, not a result. With \(K=64\) a CPU control reaches 1.00
+while dense still plateaus at the marginal, so the measurement is meaningful.
+
+The decisive run uses an equal-FLOPs budget: the 9.8M arms receive 20,363
+steps and the 50M arm receives 4,000 steps, so total training FLOPs are matched
+rather than token counts. The run uses per-architecture learning rates
+(\texttt{--lr 1e-3} for the linear arm, \texttt{--dense-lr 3e-4} for the dense
+arms), a warmup fraction of 0.03, the two-stage recipe, and NaN debugging
+enabled. The \method{} arm is run with three seeds (0, 1, 2). The dense arms are
+run with one seed because of their cost, and are labelled as such. The dense
+evaluation is capped at 16,384 tokens by the harness; this is not an
+out-of-memory demonstration.
+
+The long-document checkpoint converts into the public package with a maximum
+logit difference of 0.0 at 8,192 tokens, and the package's streamed forward
+matches a full forward at 0.0 there. The 455 KiB package state is the 448 KB
+\(\Smat\) plus the key carry.
+
+\subsection{Real text}
+
+The real-text arm is trained on byte-level TinyStories \cite{eldan2023}, 20M
+characters, for 2,000 steps with three seeds and a training context of 1,024
+tokens. The comparison is matched to 0.3\%: 7,309,878 parameters for the
+position-free \method{} arm and 7,289,088 for the RoPE transformer. Evaluation
+lengths are 256, 1,024, 2,048, 4,096, and 8,192 tokens. The position-free arm
+is the clean comparison; an earlier run with a learned position table was
+confounded, and flipping only \texttt{--no-pos} moved the 8,192-token loss from
+0.895 to 0.774. We report the position-free result.
+
+This experiment measures degradation outside the training window. It is not a
+claim about general long-context quality, instruction following, or scale.
+
+\subsection{Capacity, overwrite, and reasoning}
+
+Three smaller experiments isolate the mechanism.
+
+\paragraph{Capacity and control.} A 28,930-parameter writer with a 16 KB state
+is trained on streams of 8 key--value pairs and evaluated to \(N=64\), eight
+times its training length. A fixed-window baseline is capped at \(8/N\). A dense
+transformer with \(4\times\) the parameters (116,096) is trained on the same
+data with the same budget. The 800-step comparison is reported alongside the
+1,500-step headline run.
+
+\paragraph{Overwrite.} On a \(d=64\) state, a key is rewritten eight times and
+the final value is queried. Hebbian and delta writes are compared, and both are
+compared on a capacity test with many distinct keys. This separates
+\emph{overwrite} from \emph{capacity}.
+
+\paragraph{Reasoning as loops.} A 1,730-parameter model with a 4 KB state is
+trained on graph chains of depth 0--4 and evaluated to depth 15 with the same
+weights. One inference loop corresponds to one edge; the number of loops is a
+runtime argument.
+
+\subsection{Hardware and software}
+
+The long-document runs use a Tesla T4 with fp16 and a \texttt{GradScaler}; the
+real-text and capacity comparisons are reproduced on CPU. The package is tested
+with PyTorch 2.14.1+cu130 on the T4 and with PyTorch 2.x on CPU. There is no
+custom CUDA extension. All accuracy numbers are means over seeds where
+multiple seeds are available; \(\pm\) is the standard deviation.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Long-document recall at one million tokens}
+
+Table~\ref{tab:longdoc} reports exact match. The \method{} arm is 1.00 at
+every length, on every seed, with a state that does not grow. The dense arms
+learn the task at the training length and then lose it: the 10M dense model
+falls to 0.88 at 1K and 0.00 at 4K; the 50M dense model falls to 0.91 at 1K,
+0.06 at 4K, and 0.03 at 16K. At 512 tokens all three arms are at 1.00.
+
+\begin{table}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lccccccc}
+\toprule
+Arm & 256 & 1K & 4K & 16K & 64K & 256K & 1M \\
+\midrule
+\method{} 9.8M (3 seeds) & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} & \textbf{1.00\(\pm\)0.00} \\
+Dense 10M (1 seed) & 1.00 & 0.88 & 0.00 & 0.00 & --- & --- & --- \\
+Dense 50M (1 seed) & 1.00 & 0.91 & 0.06 & 0.03 & --- & --- & --- \\
+\bottomrule
+\end{tabular}%
+}
+\caption{Exact-match accuracy on the synthetic long-document task. The
+\method{} row is three seeds; the dense rows are one seed and are labelled.
+Dense evaluation is capped at 16K by the harness, not by an out-of-memory
+event. The \method{} state is 448 KB for the \(\Smat\) matrix; the package
+carries 455 KiB including the key vector.}
+\label{tab:longdoc}
+\end{table}
+
+The evaluation peak is flat as well. Table~\ref{tab:peak} shows 356--359 MB
+for \method{} from 256 to 1M tokens (the variation is below the printout's
+resolution), against 1,851 MB for the 10M dense arm at 16K and 3,756 MB for the
+50M dense arm at 16K. The flatness is the point: the state is not a cache that
+grows with the document.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lccccccc}
+\toprule
+Arm & 256 & 1K & 4K & 16K & 64K & 256K & 1M \\
+\midrule
+\method{} (3 seeds) & 241 & 252 & 297 & 358 & 358 & 358 & \textbf{358} \\
+Dense 10M & 231 & 309 & 617 & 1,851 & --- & --- & --- \\
+Dense 50M & 980 & 1,111 & 1,640 & 3,756 & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\caption{Peak GPU memory in MB during evaluation. The \method{} peak is flat
+because the state is fixed; the dense peaks grow with the context. Dense rows
+stop at the harness limit.}
+\label{tab:peak}
+\end{table}
+
+Three seeds each trained every scheduled step; no arm skipped a step and no
+loss became non-finite. Stage two reached 1.0000 selector accuracy by step 75
+on every seed, with non-value selector output between \(6\times10^{-6}\) and
+\(10^{-5}\). Retention was pinned to one under \texttt{--no-forget}, and the
+measured filler write was 0.0000 at every layer. This is why the result should
+be read as a statement about a selective write, not about an emergent
+unsupervised one.
+
+\subsection{What the state buys}
+
+Table~\ref{tab:cost} separates the axes. The state is 390 KiB for the default
+model and 455 KiB for the long-document package state, independent of length.
+An fp16 KV cache for the same width and depth without grouped-query attention
+is 6.0 GiB and 7.0 GiB at 1M tokens, so the state is \(16{,}132\times\) smaller.
+Against the 448 KB \(\Smat\) alone the ratio is \(16{,}384\times\). The KV column
+is arithmetic, not a measured dense run; it is deliberately generous to dense
+(fp16 cache against an fp32 state). At 1M tokens the cache dominates total
+memory: the fp32 weights are 29--39 MB, so the state is a rounding error next
+to 6--7 GiB of KV.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{p{0.28\textwidth}p{0.30\textwidth}p{0.30\textwidth}}
+\toprule
+Axis & \method{} & Dense comparator \\
+\midrule
+Inference state at 1M & 390 KiB default / 455 KiB long-doc, constant & 6.0 / 7.0 GiB fp16 KV \\
+Parameters at equal FLOPs & 9.8M \(\to\) 1.00 at 1M & 50M \(\to\) 0.03 at 16K \\
+Attention MACs at 1M & constant & \(16{,}384\times\) more, asymptotic \\
+Short-context wall clock & slower per token & faster \\
+Training memory & \(\sim\)4.8 GB (real text) & \(\sim\)2.3 GB \\
+\bottomrule
+\end{tabular}
+\caption{The ``more on less'' accounting. The first three rows are the win;
+the last two are not. The KV figure is arithmetic for the same width and depth
+at fp16 with no GQA.}
+\label{tab:cost}
+\end{table}
+
+The per-token attention-MAC ratio is \(T/d_h\) once projections are excluded:
+at 1M tokens and \(d_h=64\), dense attention performs \(16{,}384\times\) more
+attention multiply--accumulates per token per layer. This is asymptotic
+arithmetic, not a wall-clock claim. At short context the dense kernel is a
+single batched matrix multiplication and is faster in practice. The linear arm
+measures about 81K tokens/s against 145K for the dense arm at \(T=1024\) on a
+T4, and uses about 4.8 GB of training memory against 2.3 GB. Those are costs,
+not wins, and they are stated as such.
+
+\subsection{Real text: flat to eight times the training length}
+
+Table~\ref{tab:realtext} reports validation loss. The position-free arm is
+lower at every length and flat from 256 to 8,192. The RoPE arm rises from 0.834
+at 1,024 to 1.952 at 8,192, a 134\% increase from its own 1,024-token value.
+This is a degradation-robustness result outside the training window, not a
+claim about general language quality.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{rcc}
+\toprule
+Tokens & \method{} (position-free) & RoPE transformer \\
+\midrule
+256  & 0.795 \(\pm\) 0.004 & 0.863 \(\pm\) 0.007 \\
+1,024 & 0.786 \(\pm\) 0.004 & 0.834 \(\pm\) 0.007 \\
+2,048 & 0.802 \(\pm\) 0.001 & 0.936 \(\pm\) 0.044 \\
+4,096 & 0.779 \(\pm\) 0.004 & 1.273 \(\pm\) 0.152 \\
+8,192 & \textbf{0.775 \(\pm\) 0.002} & \textbf{1.952 \(\pm\) 0.238} \\
+\bottomrule
+\end{tabular}
+\caption{Byte-level TinyStories validation loss, 2,000 steps, three seeds,
+matched parameters (7,309,878 vs 7,289,088). Lower is better. The RoPE arm's
+8,192 value is 134\% above its own 1,024 value.}
+\label{tab:realtext}
+\end{table}
+
+\subsection{Capacity, overwrite, and depth}
+
+Table~\ref{tab:capacity} shows the 28,930-parameter writer against a dense
+model with four times the parameters. The dense model never learns the task in
+this budget. \method{} reaches 1.00 in distribution and 0.45 at eight times its
+training length in the 800-step run; the same model trained for 1,500 steps
+reaches 0.54 at \(N=64\), which is the headline number. Both facts are
+reported because they differ by training length, not by a contradiction.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{rccc}
+\toprule
+\(N\) pairs & Dense 116K (800 steps) & \method{} 29K (800 steps) & \method{} 29K (1,500 steps) \\
+\midrule
+8  & 0.14 & \textbf{1.00} & --- \\
+16 & 0.08 & \textbf{0.97} & --- \\
+32 & 0.09 & \textbf{0.84} & --- \\
+64 & 0.09 & \textbf{0.45} & \textbf{0.54} \\
+\bottomrule
+\end{tabular}
+\caption{Recall versus stream length on the S0 task. The dense control has
+four times the parameters and does not learn the task in this budget. The
+1,500-step run is the same 29K model as the 800-step column.}
+\label{tab:capacity}
+\end{table}
+
+On a \(d=64\) state, the delta rule scores 1.00 after eight rewrites of the same
+key, against 0.20 for Hebbian. On a capacity test with many distinct keys, the
+ordering reverses: Hebbian reaches 0.91 at \(N=256\) and delta reaches 0.32.
+The delta rule is an overwrite fix, not a capacity win. This distinction is
+central to the design: the long-document result needs both a selective write
+and an overwrite, but it does not claim that a \(d\)-dimensional state can hold
+more than about \(d\) associations.
+
+The reasoning experiment is a separate use of the same substrate. A
+1,730-parameter model with a 4 KB state, trained on chains of depth 0--4,
+scores 0.99 at depth 7, 0.95 at depth 11, and 0.87 at depth 15 with the same
+weights (three seeds). One inference loop is one edge. A transformer spends a
+layer on a hop it can do in one pass; this model spends a loop, and the loop
+count is a runtime argument. This is evidence that depth can be bought with
+inference compute rather than parameters, not evidence of general reasoning.
+
+\subsection{Kernel and hardware validation}
+
+The chunked kernel equals the per-token scan to about \(10^{-7}\) for forward
+and backward on CPU, and is 8--11\(\times\) faster than the scan in the tested
+regime. The package's streamed forward equals a full forward to about
+\(10^{-6}\) in fp32. On a Tesla T4 with fp16, the maximum logit difference is
+\(2.9\times10^{-3}\), the 7.3M model holds 390.0 KiB after 1,048,576 streamed
+tokens, and peak allocation is 0.15 GiB. At batch 1 and \(T=1024\), the T4
+measures about 12.3K tokens/s forward and 14.4K tokens/s streamed. The legacy
+9.8M checkpoint converts with 0.0 maximum logit difference at 8,192 tokens.
+
+\section{Discussion}
+
+\paragraph{The win is on the constraint axis.}
+The result is not that a fixed-state model is better than a transformer in
+general. It is that when the constraint is inference state or long-context
+memory, a fixed state can be the better answer. At 1M tokens the state is four
+orders of magnitude smaller than the cache; the model still answers. At equal
+training FLOPs the smaller model reaches 1.00 where the \(5\times\) larger dense
+model reaches 0.03. That is the sense in which the architecture does more with
+less.
+
+\paragraph{Why selectivity matters.}
+A fixed state is a lossy summary. Two mechanisms make it useful: a write policy
+that spends capacity on facts rather than filler, and an overwrite rule for
+stale values. The long-document result tests the first: without the selector
+and key curriculum, filler writes accumulate and long-range recall collapses.
+The delta-rule experiment tests the second: without an overwrite, rewritten
+keys interfere. The package exposes both, and the long-document arm uses the
+Hebbian write with selectivity; the delta rule is an additional, independently
+tested fix.
+
+\paragraph{Where it does not win.}
+The linear arm is slower per token than the dense arm at short context and uses
+more training memory. The delta rule does not increase capacity. The 1M result
+is synthetic. The real-text result is 8M parameters. A dense arm trained at long
+filler lengths is still missing, so the length comparison is out of
+distribution. We do not claim an out-of-memory result for dense attention, and
+we do not claim free-form long-document QA.
+
+\paragraph{Deployment shape.}
+The package is designed to be adopted one layer at a time. The attention module
+takes a hidden-state tensor and returns one, so it can replace the long-range
+slot in a pre-norm block while the rest of a transformer stays dense. The state
+is serializable, so an always-on session can be paused and resumed. This hybrid
+path is more plausible than a full replacement at current scale, and it is the
+path we recommend for practitioners.
+
+\section{Limitations}
+\label{sec:limits}
+
+We list the boundaries explicitly; they are part of the result.
+
+\begin{itemize}
+\item \textbf{The long-context task is synthetic.} It is associative recall
+  with a query key, not free-form question answering over real documents.
+\item \textbf{The write selector is supervised.} The 1M result fits a
+  token-role gate in a second stage and deploys it as a hard mask. It is an
+  auxiliary write policy, not retrieval. The model does not discover the role
+  of every token without supervision.
+\item \textbf{The key curriculum is part of the recipe.} The task is trained
+  with a curriculum over the number of keys; the result depends on it.
+\item \textbf{Retention is pinned.} Under \texttt{--no-forget} the retention
+  gates are saturated at one, so the result is carried by selectivity, not by a
+  learned decay horizon.
+\item \textbf{The dense long-context arms are one seed.} The \method{} headline
+  is three seeds; the dense rows are labelled one seed. The dense evaluation is
+  capped at 16K by the harness, not by an out-of-memory event.
+\item \textbf{The real-text result is small.} It is 8M parameters, byte-level
+  TinyStories, 2,000 steps, English children's stories. It measures degradation
+  outside the training window, not quality at scale.
+\item \textbf{The linear arm is slower and heavier in training.} About 81K vs
+  145K tokens/s at \(T=1024\) on a T4, and about 4.8 GB vs 2.3 GB of training
+  memory. The win is inference state, parameters at equal FLOPs, and
+  long-context capability, not throughput or training memory.
+\item \textbf{The delta rule is an overwrite fix, not a capacity win.} On
+  distinct keys, Hebbian has more raw capacity at high \(N\).
+\item \textbf{The capacity law is linear in the state dimension.} A
+  \(d\)-dimensional state holds about \(d\) associations; this is a real limit,
+  not a slogan.
+\item \textbf{No padding masks.} The recurrent state is per contiguous stream;
+  padded batches are rejected rather than silently wrong.
+\item \textbf{The legacy delta path is forward-only.} The package streams
+  Hebbian, delta, and gated-delta; the original \texttt{legacy-delta} research
+  path is a per-token scan and is not streamed.
+\item \textbf{Configuration note.} The reported long-document run uses a
+  160-token vocabulary, while the shipped \texttt{longdoc} preset defaults to
+  256; the parameter counts in this paper use the run configuration.
+  \texttt{examples/cost.py} defaults to 160 for the longdoc preset so its
+  parameter count matches the reported run. The default model and the long-doc
+  model are different configurations and are not interchangeable.
+\item \textbf{The two headline experiments are separate.} The 1M-token result
+  is synthetic recall; the TinyStories result is real-text loss at 8K. They are
+  not merged into a single long-context-QA claim.
+\item \textbf{No instruction tuning or safety tuning.} There is no RLHF,
+  instruction tuning, or content filtering. This is a research artifact.
+\end{itemize}
+
+\section{Reproducibility}
+
+The repository is \url{https://github.com/nishantXnova/PALIMPSEST}. The public
+package installs from a clone with \texttt{pip install -e .}; PyTorch 2.1 or
+newer is the only hard dependency. The core commands are:
+
+\begin{verbatim}
+python examples/quickstart.py       # CPU: train, generate, stream
+python examples/bench.py --preset base --seq-lens 1024 --train
+python examples/cost.py --preset longdoc --tokens 1024,8192,65536,1048576 --flops
+python examples/gpu_check.py --device cuda --dtype fp16 --preset base \
+    --stream-tokens 1048576
+python tests/test_api.py            # API, parity, dtype, legacy
+python tests/test_quality.py        # learning gate, 20K-token flat state
+\end{verbatim}
+
+The long-document harness is \texttt{longdoc\_qa.py}; the real-text harness is
+\texttt{t4\_experiment.py}; the capacity and chain experiments are
+\texttt{control\_dense.py}, \texttt{s0.py}, and \texttt{chain.py}. The chunked
+kernel is checked by \texttt{test\_chunked.py} and
+\texttt{delta\_rule\_check.py}. \texttt{FINDINGS.md} contains the full tables,
+the negative results, and the failure log, including the \(K=256\) task-design
+failure and the fp16 masking bug.
+
+The 1M-token run used a Tesla T4, fp16, \texttt{--equal-flops},
+\texttt{--k-curriculum}, per-architecture learning rates, the two-stage recipe,
+and \texttt{--debug-nan} on. Seeds 0, 1, and 2 each trained every scheduled
+step. The real-text run used byte-level TinyStories, 2,000 steps, three seeds,
+and a 1,024-token training context.
+
+\section{Conclusion}
+
+A fixed-size state is not a free lunch: it forces the model to decide what to
+write and what to overwrite. The experiments here show that, with a selective
+fast-weight write and an exact chunked kernel, a 9.8M model can hold 32 facts
+across a million tokens in 448 KB, while same-size and \(5\times\) dense models
+lose the association between 1K and 4K. The same substrate is flat on real-text
+loss to eight times its training length, and it gives a state that is
+\(16{,}000\times\) smaller than an fp16 KV cache at 1M tokens.
+
+This is a research preview, and it is the beginning of the program rather than
+the end. The next steps are a dense arm trained at long filler lengths, runs at
+publication scale, real checkpoints, and a hybrid layer that can be dropped into
+an existing transformer. The repository will carry the weekly notes and the
+failures alongside the results. The claim we are willing to defend today is
+narrow and measurable: on the constraint that matters for always-on and
+long-context inference, a fixed state written by a selective fast-weight rule
+can do more with less. The rest is work.
+
+\appendix
+
+\section{State and cache arithmetic}
+
+For a model with \(n_\ell\) layers, \(n_h\) heads, head width \(d_h\), width
+\(d = n_h d_h\), and \(T\) tokens, the fp32 streaming state is
+\begin{equation}
+B_{\text{state}} = 4 n_\ell n_h (d_h^2 + d_h)
+\end{equation}
+and an fp16 key--value cache without grouped-query attention is
+\begin{equation}
+B_{\text{KV}} = 2 n_\ell T d \cdot 2.
+\end{equation}
+For the default configuration, \(B_{\text{state}} = 399{,}360\) bytes and
+\(B_{\text{KV}} = 6{,}442{,}450{,}944\) bytes at \(T=1{,}048{,}576\), a ratio
+of \(16{,}132\). For the long-document configuration, the corresponding values
+are \(465{,}920\) bytes and \(7{,}516{,}192{,}768\) bytes, the same ratio. The
+headline 448 KB counts only the \(\Smat\) matrix
+(\(4 n_\ell n_h d_h^2 = 458{,}752\) bytes); the package adds the key carry.
+
+\section{Hyperparameters}
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+ & Default / real text & Long document \\
+\midrule
+Layers & 4 & 4 \\
+Width & 384 & 448 \\
+Heads & 6 & 7 \\
+Head width & 64 & 64 \\
+Feed-forward & 1,536 & 1,792 \\
+Vocabulary & 256 (bytes) & 160 (reported run) \\
+Parameters & 7,309,878 & 9,822,463 \\
+Chunk size & 64 & 128 (T4 run) \\
+Write rule & Hebbian & Hebbian / delta (tested) \\
+Positions & none (headline) & none \\
+State & 390 KiB & 455 KiB package \\
+\bottomrule
+\end{tabular}
+\caption{Configurations used in the paper. The long-document run uses a
+160-token vocabulary; the shipped preset defaults to 256, and the paper's
+parameter count follows the run.}
+\label{tab:hyper}
+\end{table}
+
+\section{Negative results and failure log}
+
+The repository records the failures because they shaped the protocol. An early
+long-document run with \(K=256\) scored 0.00 for every arm: the task was a
+256-way copy and both architectures collapsed to the uniform marginal. An fp16
+masking bug produced NaNs on future key--value pairs because
+\(\infty \times 0\) is NaN in fp16; the fix keeps the masked logits in fp32. An
+unnormalised read and an autocast re-cast were separate fp16 walls. A dense
+curriculum probe showed that the dense arms' early failure at the training
+length was a learning-rate/curriculum artifact, not a capacity wall; the
+reported dense arms use the per-architecture learning rate and the curriculum.
+The pre-fix 3-seed table skipped 4,932 linear-arm steps; the reported table is
+the re-run on the fixed path, with no skipped steps.
+
+\begin{thebibliography}{99}
+
+\bibitem{schmidhuber1992}
+J. Schmidhuber.
+\newblock Learning to control fast-weight memories: An alternative to dynamic
+  recurrent networks.
+\newblock \emph{Neural Computation}, 4(1):131--139, 1992.
+
+\bibitem{ba2016}
+J. Ba, G. Hinton, V. Mnih, J. Z. Leibo, and C. Ionescu.
+\newblock Using fast weights to attend to the recent past.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2016.
+
+\bibitem{schlag2021}
+I. Schlag, K. Irie, and J. Schmidhuber.
+\newblock Linear transformers are secretly fast weight programmers.
+\newblock In \emph{International Conference on Machine Learning}, 2021.
+
+\bibitem{katharopoulos2020}
+A. Katharopoulos, A. Vyas, N. Pappas, and F. Fleuret.
+\newblock Transformers are RNNs: Fast autoregressive transformers with linear
+  attention.
+\newblock In \emph{International Conference on Machine Learning}, 2020.
+
+\bibitem{yang2024gated}
+S. Yang, J. Kautz, and A. Hatamizadeh.
+\newblock Gated delta networks: Improving Mamba2 with the delta rule.
+\newblock \emph{arXiv preprint}, 2024.
+
+\bibitem{yang2024gla}
+S. Yang, B. Wang, Y. Shen, R. Panda, and Y. Kim.
+\newblock Gated linear attention transformers with hardware-efficient training.
+\newblock In \emph{International Conference on Machine Learning}, 2024.
+
+\bibitem{sun2023}
+Y. Sun, L. Dong, S. Huang, S. Ma, Y. Xia, J. Xue, J. Wang, and F. Wei.
+\newblock Retentive network: A successor to transformer for large language
+  models.
+\newblock \emph{arXiv preprint}, 2023.
+
+\bibitem{gu2022}
+A. Gu, K. Goel, and C. R\'e.
+\newblock Efficiently modeling long sequences with structured state spaces.
+\newblock In \emph{International Conference on Learning Representations}, 2022.
+
+\bibitem{gu2023mamba}
+A. Gu and T. Dao.
+\newblock Mamba: Linear-time sequence modeling with selective state spaces.
+\newblock \emph{arXiv preprint}, 2023.
+
+\bibitem{dao2024}
+T. Dao and A. Gu.
+\newblock Transformers are SSMs: Generalized models and efficient algorithms
+  through structured state space duality.
+\newblock In \emph{International Conference on Machine Learning}, 2024.
+
+\bibitem{arora2023zoology}
+S. Arora, S. Eyuboglu, A. Timalsina, B. Wilce, B. Wong, C. Olsson, et al.
+\newblock Zoology: Measuring and improving recall in efficient language models.
+\newblock \emph{arXiv preprint}, 2023.
+
+\bibitem{jelassi2024}
+S. Jelassi, D. Brandfonbrener, S. M. Kakade, and E. Malach.
+\newblock Repeat after me: Transformers are better than state space models at
+  copying.
+\newblock In \emph{International Conference on Machine Learning}, 2024.
+
+\bibitem{olsson2022}
+C. Olsson, N. Elhage, N. Nanda, et al.
+\newblock In-context learning and induction heads.
+\newblock \emph{Transformer Circuits Thread}, 2022.
+
+\bibitem{vaswani2017}
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez,
+  L. Kaiser, and I. Polosukhin.
+\newblock Attention is all you need.
+\newblock In \emph{Advances in Neural Information Processing Systems}, 2017.
+
+\bibitem{eldan2023}
+R. Eldan and Y. Li.
+\newblock TinyStories: How small can language models be and still speak coherent
+  English?
+\newblock \emph{arXiv preprint}, 2023.
+
+\end{thebibliography}
+
+\end{document}

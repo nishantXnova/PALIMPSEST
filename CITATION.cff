@@ -29,3 +29,21 @@ version: 0.2.0
 date-released: 2026-12-04
 license: Apache-2.0
 license-url: "https://www.apache.org/licenses/LICENSE-2.0"
+preferred-citation:
+  type: article
+  title: "Palimpsest: Constant-Memory Language Modeling with a Gated Fast-Weight State"
+  abstract: >-
+    A fast-weight language model that keeps a fixed-size state instead of a
+    growing KV cache. A 9.8M-parameter model answers 32 facts at 1,048,576
+    tokens in 448 KB of state; on byte-level TinyStories a position-free 7.3M
+    model holds validation loss flat to 8,192 tokens while a matched RoPE
+    transformer degrades. Research preview, with limits and negative results
+    stated explicitly.
+  authors:
+    - family-names: Paudel
+      given-names: Nishant
+      website: "https://github.com/nishantXnova"
+  year: 2026
+  month: 12
+  url: "https://palimpsest.nishantpaudel.me/paper/palimpsest.pdf"
+  repository-code: "https://github.com/nishantXnova/PALIMPSEST"

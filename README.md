@@ -15,7 +15,7 @@ Constant memory · unbounded context · no retrieval.
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
 [![status: research preview](https://img.shields.io/badge/status-research%20preview-d6361b.svg)](#status)
 
-[**Website**](https://palimpsest.nishantpaudel.me) · [**Findings**](FINDINGS.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Cite**](CITATION.cff)
+[**Website**](https://palimpsest.nishantpaudel.me) · [**Paper (PDF)**](paper/palimpsest.pdf) · [**Findings**](FINDINGS.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Cite**](CITATION.cff)
 
 </div>
 
@@ -30,7 +30,8 @@ the context grows and there is no retrieval index.
 
 This repository is a research preview: every claim below is measured, the
 failures are documented, and the limits are stated. It is not a scale result and
-not a new state of the art.
+not a new state of the art. The full paper is
+[`paper/palimpsest.pdf`](paper/palimpsest.pdf).
 
 ## At a glance
 
@@ -229,6 +230,7 @@ publication scale.
 | file | what it is |
 |---|---|
 | `README.md` | this file |
+| `paper/palimpsest.pdf` | the research paper (12 pages, LaTeX source alongside) |
 | `FINDINGS.md` | full results, caveats, negative results |
 | `docs/QUICKSTART.md` | install, train, stream, GPU notes, troubleshooting |
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |

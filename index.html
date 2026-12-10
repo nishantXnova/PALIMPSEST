@@ -21,6 +21,12 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="keywords" content="Palimpsest, fast weights, linear attention, gated linear attention, delta rule, state space model, neural memory, constant memory, unbounded context, long context, retrieval-free, recurrent depth, TinyStories, Tesla T4, Nishant Paudel">
+<meta name="citation_title" content="Palimpsest: Constant-Memory Language Modeling with a Gated Fast-Weight State">
+<meta name="citation_author" content="Paudel, Nishant">
+<meta name="citation_publication_date" content="2026/12/10">
+<meta name="citation_pdf_url" content="https://palimpsest.nishantpaudel.me/paper/palimpsest.pdf">
+<meta name="citation_technical_report_institution" content="Independent">
+<link rel="alternate" type="application/pdf" href="paper/palimpsest.pdf" title="Palimpsest paper (PDF)">
 
 <link rel="canonical" href="https://palimpsest.nishantpaudel.me/">
 <link rel="author" href="https://github.com/nishantXnova">
@@ -106,7 +112,7 @@
       "isPartOf": { "@id": "https://palimpsest.nishantpaudel.me/#website" },
       "inLanguage": "en",
       "datePublished": "2026-12-04",
-      "dateModified": "2026-12-08",
+      "dateModified": "2026-12-10",
       "about": { "@id": "https://palimpsest.nishantpaudel.me/#article" },
       "primaryImageOfPage": {
         "@type": "ImageObject",
@@ -125,7 +131,7 @@
       "url": "https://palimpsest.nishantpaudel.me/",
       "inLanguage": "en",
       "datePublished": "2026-12-04",
-      "dateModified": "2026-12-08",
+      "dateModified": "2026-12-10",
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "author": { "@id": "https://palimpsest.nishantpaudel.me/#person" },
@@ -133,6 +139,11 @@
       "mainEntityOfPage": { "@id": "https://palimpsest.nishantpaudel.me/#webpage" },
       "articleSection": "Machine Learning",
       "codeRepository": "https://github.com/nishantXnova/PALIMPSEST",
+      "encoding": {
+        "@type": "MediaObject",
+        "contentUrl": "https://palimpsest.nishantpaudel.me/paper/palimpsest.pdf",
+        "encodingFormat": "application/pdf"
+      },
       "keywords": [
         "fast weights",
         "linear attention",
@@ -335,6 +346,21 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
 .notes .faq h3{font-family:var(--serif);font-size:clamp(21px,2.3vw,30px);letter-spacing:-.01em;text-transform:none;font-style:italic;font-weight:300;margin:32px 0 10px}
 .notes .faq h3:first-child{margin-top:0}
 .notes .faq p{max-width:62ch}
+/* coda */
+.coda{position:relative;background:var(--i);color:var(--p);padding:22vh 5vw 18vh;overflow:hidden}
+.coda .in{position:relative;z-index:1;max-width:1100px;margin:0 auto}
+.coda .kicker{margin-bottom:16px;opacity:.55}
+.coda h2{font-weight:300;font-style:italic;font-size:clamp(46px,9.5vw,168px);letter-spacing:-.05em;line-height:.9}
+.coda h2 em{color:var(--v)}
+.coda p{max-width:56ch;line-height:1.6;font-size:clamp(17px,1.6vw,21px);margin-top:7vh}
+.coda .stay{margin-top:5vh;font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;opacity:.75}
+.coda .btns{display:flex;gap:18px;flex-wrap:wrap;margin-top:8vh}
+.coda .btn{width:auto;height:auto;padding:19px 30px;border-radius:999px;border:1px solid rgba(232,224,204,.45);color:var(--p);font-size:12px;text-align:center}
+.coda .btn:hover{background:var(--p);color:var(--i)}
+.coda .ghost{position:absolute;right:-2vw;bottom:-9vw;font-size:34vw;font-style:italic;font-weight:300;color:transparent;-webkit-text-stroke:1px var(--p);opacity:.1;line-height:.8;pointer-events:none;user-select:none}
+/* nav */
+.nav-r{display:flex;align-items:center;gap:clamp(14px,2.4vw,28px)}
+@media (max-width:700px){.coda{padding:16vh 6vw 14vh}.coda .btn{padding:16px 22px}}
 </style>
 <noscript>
 <style>
@@ -362,7 +388,7 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
 <body>
 <div class="cur" id="cur"></div>
 <canvas id="trail" aria-hidden="true"></canvas>
-<nav aria-label="Primary"><a href="#" class="mono mag">Palimpsest</a><a class="mono mag" href="https://github.com/nishantXnova/PALIMPSEST" target="_blank" rel="noopener noreferrer">GitHub ↗</a></nav>
+<nav aria-label="Primary"><a href="#" class="mono mag">Palimpsest</a><div class="nav-r"><a class="mono mag" href="paper/palimpsest.pdf" target="_blank" rel="noopener noreferrer">Paper ↗</a><a class="mono mag" href="https://github.com/nishantXnova/PALIMPSEST" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div></nav>
 
 <div id="app" role="main">
 <section class="hero" id="hero">
@@ -454,6 +480,20 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <p>The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The synthetic task uses a supervised token-role selector and a key curriculum. Neither is a scale result, and the 1M number is exact-match recall, not free-form QA.</p>
       <h3>How do I reproduce it?</h3>
       <p>Every number comes from the repository. The README and FINDINGS.md carry the commands, seeds, and failures; the chunked kernel is checked against the reference scan to about 1e-7.</p>
+    </div>
+  </div>
+</section>
+
+<section class="coda" id="beginning" aria-labelledby="coda-h">
+  <div class="ghost" aria-hidden="true">0</div>
+  <div class="in">
+    <div class="mono kicker">Version 0 · page one</div>
+    <h2 id="coda-h">This is<br><em>the beginning.</em></h2>
+    <p>Palimpsest is a research preview, built in public. The paper is the first full account of the idea — not the last word. New experiments, checkpoints, and notes land every week, failures included.</p>
+    <div class="stay">Stay tuned — the ending is not written yet.</div>
+    <div class="btns">
+      <a class="btn mag" href="paper/palimpsest.pdf" target="_blank" rel="noopener noreferrer">Read the paper ↗</a>
+      <a class="btn mag" href="https://github.com/nishantXnova/PALIMPSEST" target="_blank" rel="noopener noreferrer">Watch the repo ↗</a>
     </div>
   </div>
 </section>
