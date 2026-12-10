@@ -15,7 +15,7 @@ Constant memory · unbounded context · no retrieval.
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/nishantXnova/PALIMPSEST/blob/main/colab_test.ipynb)
 [![status: research preview](https://img.shields.io/badge/status-research%20preview-d6361b.svg)](#status)
 
-[**Website**](https://palimpsest.nishantpaudel.me) · [**Paper (PDF)**](paper/palimpsest.pdf) · [**Findings**](FINDINGS.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Cite**](CITATION.cff)
+[**Website**](https://palimpsest.nishantpaudel.me) · [**Paper (PDF)**](paper/palimpsest.pdf) · [**Figures**](charts/) · [**Findings**](FINDINGS.md) · [**Architecture**](docs/ARCHITECTURE.md) · [**Cite**](CITATION.cff)
 
 </div>
 
@@ -67,6 +67,10 @@ fp32 weights are 29–39 MB, so the sub-MB state is a rounding error while the
 ```bash
 python examples/cost.py --preset longdoc --tokens 1024,8192,65536,1048576 --flops
 ```
+
+<p align="center">
+  <img src="charts/memory.png" alt="Left: state stays at 455 KiB while an fp16 KV cache grows to 7.0 GiB at 1M tokens. Right: measured T4 peak stays flat at 358 MB." width="900">
+</p>
 
 The KV column is arithmetic for the same width and depth (`2 · n_layer · T ·
 d_model · 2` bytes), deliberately generous to dense (fp16 KV vs the fp32 state).
@@ -237,6 +241,8 @@ publication scale.
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
+| `make_charts.py` | renders the four-figure chart pack into `charts/` |
+| `charts/` | longdoc, memory, realtext, capacity figures (PNG + SVG) |
 | `index.html` | the single-page site (palimpsest.nishantpaudel.me) |
 | `CITATION.cff` | citation metadata |
 | `LICENSE`, `NOTICE` | Apache 2.0 |
@@ -314,6 +320,10 @@ attention, trained on the *same* 8-pair streams:
 Both columns are **800-step** runs; Panel B's `0.54` at N=64 is the same model
 at **1,500 steps**, so the two tables differ by training length, not by a
 contradiction.
+
+<p align="center">
+  <img src="charts/capacity.png" alt="Palimpsest 29K recalls 1.00/0.97/0.84/0.45 at 8/16/32/64 pairs while the 116K dense control stays near chance; delta fixes overwrite while Hebbian holds more distinct keys." width="900">
+</p>
 
 The dense model never learns the task in this budget — even with positional
 embeddings, a 2→4→8 curriculum, and dense per-token supervision (it plateaus
@@ -408,7 +418,7 @@ layers); every run is scored at 256 / 1,024 / 2,048 / 4,096 / 8,192 tokens.
 | 8,192 | **0.775 ± 0.002** | 1.952 ± 0.238 |
 
 <p align="center">
-  <img src="chart-realtext.png" alt="Validation loss versus context length: Palimpsest stays flat near 0.78 while dense plus RoPE rises to 1.95 with a widening band." width="820">
+  <img src="charts/realtext.png" alt="Validation loss versus context length: Palimpsest stays flat near 0.775 while dense plus RoPE rises to 1.952 at 8,192 tokens, with a widening seed band." width="900">
 </p>
 
 7,309,878 vs 7,289,088 params (matched to 0.3%). The fast-weight arm is **lower
@@ -618,6 +628,10 @@ point of the curriculum fix — and then show their `O(T)` decay:
 | **palimpsest10** (3 seeds) | 9.8M | **448 KB** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** |
 | dense10 (1 seed) | 9.8M | O(T) | 1.00 | 1.00 | 0.88 | 0.00 | 0.00 | — | — | — |
 | dense50 (1 seed) | 49.8M | O(T) | 1.00 | 1.00 | 0.91 | 0.06 | 0.03 | — | — | — |
+
+<p align="center">
+  <img src="charts/longdoc.png" alt="Exact-match accuracy versus context length: Palimpsest stays at 1.00 from 256 to 1,048,576 tokens while dense 10M and 50M fall to zero after 1K." width="900">
+</p>
 
 Read this table narrowly. The dense arms are trained at a 256-token filler
 length and evaluated out of distribution past 1K, so this is not "dense cannot

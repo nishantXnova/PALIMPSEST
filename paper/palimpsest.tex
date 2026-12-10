@@ -658,7 +658,9 @@ The long-document harness is \texttt{longdoc\_qa.py}; the real-text harness is
 kernel is checked by \texttt{test\_chunked.py} and
 \texttt{delta\_rule\_check.py}. \texttt{FINDINGS.md} contains the full tables,
 the negative results, and the failure log, including the \(K=256\) task-design
-failure and the fp16 masking bug.
+failure and the fp16 masking bug. The four figures are generated from the same
+tables by \texttt{make\_charts.py} into \texttt{charts/} (PNG and SVG); no
+plotted value is illustrative.
 
 The 1M-token run used a Tesla T4, fp16, \texttt{--equal-flops},
 \texttt{--k-curriculum}, per-architecture learning rates, the two-stage recipe,

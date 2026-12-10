@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Palimpsest — the figures</title>
+<style>
+  :root{--ink:#100e0b;--panel:#17140f;--bone:#efe7d6;--muted:#a79d8b;--line:#2b261e;--lime:#d9f36a;--red:#ff5738}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--bone);font-family:"Segoe UI",system-ui,sans-serif;line-height:1.5}
+  .wrap{max-width:1180px;margin:0 auto;padding:64px 24px 96px}
+  .kicker{font-family:Consolas,monospace;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--lime)}
+  h1{font-family:Georgia,serif;font-weight:700;font-size:clamp(38px,6vw,72px);letter-spacing:-.03em;line-height:.95;margin:14px 0 18px}
+  .intro{max-width:62ch;color:var(--muted);font-size:18px}
+  .links{margin-top:22px;display:flex;gap:12px;flex-wrap:wrap}
+  .links a{color:var(--bone);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:10px 18px;font-family:Consolas,monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase}
+  .links a:hover{background:var(--bone);color:var(--ink)}
+  figure{margin:56px 0 0;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+  figure img{display:block;width:100%;height:auto}
+  figcaption{padding:20px 24px 24px;display:flex;gap:18px;align-items:baseline;border-top:1px solid var(--line)}
+  figcaption b{font-family:Consolas,monospace;font-size:12px;color:var(--lime);letter-spacing:.1em}
+  figcaption span{color:var(--muted);font-size:14px}
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--line);color:var(--muted);font-size:13px;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  footer a{color:var(--bone)}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <div class="kicker">Palimpsest · figures</div>
+  <h1>The evidence,<br>at a glance.</h1>
+  <p class="intro">Four views of the same idea: a fixed-size state that keeps what it reads. All values are measured and come from the repository’s result tables, failures included.</p>
+  <div class="links">
+    <a href="../paper/palimpsest.pdf">Read the paper</a>
+    <a href="https://github.com/nishantXnova/PALIMPSEST">GitHub</a>
+    <a href="../index.html">Back to the site</a>
+  </div>
+
+  <figure>
+    <img src="longdoc.png" alt="Palimpsest stays at 1.00 exact match from 256 to 1,048,576 tokens; dense 10M and 50M models fall to near zero after 1K." loading="lazy">
+    <figcaption><b>01 · RECALL</b><span>One million tokens, one flat line. Dense evaluation stops at the 16K harness cap.</span></figcaption>
+  </figure>
+
+  <figure>
+    <img src="memory.png" alt="State is flat at 455 KiB while an fp16 KV cache reaches 7.0 GiB at 1M; measured GPU peak stays at 358 MB." loading="lazy">
+    <figcaption><b>02 · MEMORY</b><span>455 KiB at 1M tokens versus 7.0 GiB of fp16 KV. Measured peak: 358 MB, flat.</span></figcaption>
+  </figure>
+
+  <figure>
+    <img src="realtext.png" alt="Byte-level TinyStories validation loss stays flat near 0.775 for the position-free model while RoPE rises to 1.952 at 8,192 tokens." loading="lazy">
+    <figcaption><b>03 · REAL TEXT</b><span>Byte-level TinyStories at 8× the training context. Position-free holds; RoPE rises 134%.</span></figcaption>
+  </figure>
+
+  <figure>
+    <img src="capacity.png" alt="A 29K-parameter writer recalls more than a 4× larger dense model; delta fixes overwrite while Hebbian holds more distinct keys." loading="lazy">
+    <figcaption><b>04 · MECHANISM</b><span>Capacity versus a 4× larger dense control, and the overwrite/capacity split.</span></figcaption>
+  </figure>
+
+  <footer>
+    <span>Nishant Paudel · Palimpsest</span>
+    <span><a href="https://palimpsest.nishantpaudel.me">palimpsest.nishantpaudel.me</a></span>
+  </footer>
+</main>
+</body>
+</html>
