@@ -20,7 +20,7 @@ ecosystem — all engineering, none of them information-theoretic.
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
 | 3 | **Short-context throughput** | ~81K vs ~145K tok/s at T=1,024 on a T4 | High | At the lengths where most tokens actually live, the linear arm is *slower*. The crossover is the whole argument. |
 | 4 | **Training memory** | ~4.8 GB vs ~2.3 GB (activations, not state) | High | It is cheaper to *infer* and more expensive to *train*. That inverts the usual pitch. |
-| 5 | **Write policy is supervised** | A learned token-role selector, deployed as a hard mask; two-stage calibration | High | The 1M result depends on knowing *which* tokens to write. That is an auxiliary policy, not a learned skill. |
+| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask; two-stage calibration. **A learned per-token gate now matches the oracle on a controlled recall task** (`learned_selector.py`) | High → Medium | The 1M run still used the supervisor, but the mask is demonstrably learnable from the task loss alone. The remaining step is to train the long-document run without it. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
 | 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0 | Medium | The long-range win is carried by the mask and the pin, not by learned forgetting. |
@@ -144,9 +144,9 @@ copy.
 
 ## 6. Status of this work
 
-Five reproducible artifacts now exist. Four are NumPy/CPU, no GPU, no training;
-the fifth is a fused Triton kernel validated on CPU through Triton's
-interpreter and ready to benchmark on a GPU:
+Six reproducible artifacts now exist. Five are NumPy/PyTorch on CPU, no GPU; the
+sixth is a fused Triton kernel validated on CPU through Triton's interpreter and
+ready to benchmark on a GPU:
 
 | file | what it measures | runtime |
 |---|---|---|
@@ -155,6 +155,7 @@ interpreter and ready to benchmark on a GPU:
 | `hybrid_layer.py` | window + register + state read; exact-local vs lossy-global | ~10 s |
 | `kernel_triton.py` | fused chunked-delta forward; Neumann-series inverse, no host solve | parity in ~10 s |
 | `kernel_bench.py` | CPU scan vs chunked vs SDPA; GPU table when CUDA is present | ~1 min CPU |
+| `learned_selector.py` | learned write gate vs oracle vs write-everything | ~3 min / 3 seeds |
 
 ```bash
 python capacity_frontier.py
@@ -162,7 +163,8 @@ python register.py
 python hybrid_layer.py
 python kernel_triton.py            # needs TRITON_INTERPRET=1 without a GPU
 python kernel_bench.py             # add --gpu on a CUDA machine
-python -m pytest tests -q          # 46 tests, includes 8 register + 6 kernel
+python learned_selector.py --steps 800 --N 32 --seeds 3
+python -m pytest tests -q          # 54 tests, includes 8 register + 6 kernel + 8 selector
 ```
 
 ### Register: exactness has a policy
@@ -237,17 +239,49 @@ has a driver but a CPU-only torch, so the Triton arm runs only in interpreter
 mode here. `kernel_bench.py --gpu` in Colab on a T4 is the next number to get,
 and until it runs the GPU cell stays empty rather than guessed.
 
+### Selector: learned, not supervised
+
+The most awkward caveat in the shipped result is the supervised token-role
+selector. `learned_selector.py` removes it: the same delta state is trained on
+streaming associative recall with frozen keys and one-hot write values, so there
+is no learned value projection that can hide irrelevant writes. Retention is
+pinned to 1; only the write gate varies. `d=64`, `K=64`, 32 facts per training
+document, 800 steps, 3 seeds:
+
+| arm | N=8 | N=16 | N=32 | N=48 |
+|---|---|---|---|---|
+| no memory | 0.00 | 0.00 | 0.00 | 0.00 |
+| write everything | 1.00 | 0.99 | 0.89 | 0.73 |
+| learned, content only | 1.00 | 0.99 | 0.91 ± 0.01 | 0.77 ± 0.02 |
+| **learned, per-token** | **1.00** | **0.99** | **0.95 ± 0.00** | **0.84 ± 0.01** |
+| oracle mask | 1.00 | 1.00 | 0.94 ± 0.01 | 0.82 ± 0.01 |
+
+The learned per-token gate matches the oracle within seed noise and beats
+write-everything by +0.06 at N=32 and +0.11 at N=48. At N=32 it puts `b=0.80`
+on value tokens, `0.09` on key tokens, and `0.09` on the query key — it found
+the role with no labels. A content-only gate reaches 0.91/0.77 and `b=0.32` on
+keys: the role is partly readable from representation, but the per-token path
+closes the gap.
+
+This is a controlled recall task, not the 1M-token long-document run. It shows
+the selector is learnable; it does not yet show the long-document checkpoint
+trained without one. That is the next run, not a claim.
+
 ### What this does and does not prove
 
 - It proves the register/LFU/hybrid read works and is cheap.
 - It proves the fused delta forward is numerically correct and faster than the
   scan on CPU.
+- It proves the write mask is learnable from the task loss in a controlled
+  associative-recall task, matching an oracle mask.
 - It does not prove a trained LM uses the register well; the admission gate is
   a heuristic, and learning it is the next experiment.
 - It does not prove GPU throughput or memory; that measurement needs CUDA.
+- It does not yet prove the 1M long-document run can drop the supervisor; that
+  run is the follow-up.
 - It does not make the state exact at long range. Nothing can at this state
   size; the register is a bounded exception, not a cure.
 
-Next artifacts to build: a learned admission/eviction gate, the GPU kernel
-benchmark on a T4, and the 100M equal-FLOPs run.
+Next artifacts to build: the learned gate inside the long-document run, the GPU
+kernel benchmark on a T4, and the 100M equal-FLOPs run.
 

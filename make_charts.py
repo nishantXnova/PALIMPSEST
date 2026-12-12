@@ -88,6 +88,17 @@ RT_ROPE = np.array(
     ]
 )
 
+# Learned write selector (FINDINGS.md, learned_selector.py, 3 seeds).
+SEL_N = np.array([8, 16, 32, 48])
+SEL_ALL = np.array([1.00, 0.99, 0.89, 0.73])
+SEL_ALL_SD = np.array([0.00, 0.00, 0.00, 0.02])
+SEL_CONTENT = np.array([1.00, 0.99, 0.91, 0.77])
+SEL_CONTENT_SD = np.array([0.00, 0.00, 0.01, 0.02])
+SEL_TOKEN = np.array([1.00, 0.99, 0.95, 0.84])
+SEL_TOKEN_SD = np.array([0.00, 0.00, 0.00, 0.01])
+SEL_ORACLE = np.array([1.00, 1.00, 0.94, 0.82])
+SEL_ORACLE_SD = np.array([0.00, 0.00, 0.01, 0.01])
+
 # Capacity: 8 pairs at train, tested to 64 (FINDINGS.md / control_dense.py).
 CAP_N = np.array([8, 16, 32, 64])
 CAP_PAL = np.array([1.00, 0.97, 0.84, 0.45])
@@ -852,6 +863,130 @@ def chart_capacity(outdir):
 
 
 # ---------------------------------------------------------------------------
+# 5. Learned write selector
+# ---------------------------------------------------------------------------
+
+
+def chart_selector(outdir):
+    fig = plt.figure(figsize=(16, 9))
+    ax = fig.add_axes([0.072, 0.145, 0.878, 0.605])
+    ax.set_facecolor(INK)
+
+    ax.set_xscale("log", base=2)
+    ax.set_xlim(6.4, 64)
+    ax.set_ylim(0.62, 1.02)
+    ax.set_xticks(SEL_N)
+    ax.set_xticklabels([str(n) for n in SEL_N])
+    ax.xaxis.set_minor_locator(NullLocator())
+    ax.set_yticks([0.65, 0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00])
+    axes_style(ax, grid="y", xgrid=True)
+    ax.set_xlabel("facts in the document (N)", labelpad=12, fontsize=10.5)
+    ax.set_ylabel("exact match", labelpad=12, fontsize=10.5)
+
+    ax.axvline(32, color=MUTED, lw=1.0, ls=(0, (2.5, 4)), alpha=0.55, zorder=0)
+    ax.text(
+        32 * 1.06,
+        1.008,
+        "trained here · N = 32",
+        color=MUTED,
+        fontsize=9.8,
+        va="top",
+        ha="left",
+    )
+
+    def line(x, y, sd, color, lw=2.3, ls="-", z=4):
+        ax.errorbar(
+            x,
+            y,
+            yerr=sd,
+            fmt="none",
+            ecolor=color,
+            alpha=0.5,
+            capsize=4,
+            lw=1.1,
+            zorder=z - 1,
+        )
+        ax.plot(
+            x,
+            y,
+            color=color,
+            lw=lw,
+            ls=ls,
+            solid_capstyle="round",
+            zorder=z,
+        )
+        dot(ax, x, y, color, size=32, z=z + 1)
+
+    line(SEL_N, SEL_ALL, SEL_ALL_SD, AMBER, z=4)
+    line(SEL_N, SEL_CONTENT, SEL_CONTENT_SD, MUTED, z=5)
+    line(SEL_N, SEL_ORACLE, SEL_ORACLE_SD, BONE, lw=1.9, ls=(0, (4, 3)), z=6)
+    glow(ax, SEL_N, SEL_TOKEN, LIME, lw=3.1, z=8)
+    dot(ax, SEL_N, SEL_TOKEN, LIME, size=36, z=9)
+
+    ax.annotate(
+        "",
+        xy=(50, SEL_TOKEN[-1]),
+        xytext=(50, SEL_ALL[-1]),
+        arrowprops=dict(arrowstyle="<->", color=LIME, lw=1.5, shrinkA=0, shrinkB=0),
+        zorder=5,
+    )
+    ax.text(
+        52,
+        (SEL_TOKEN[-1] + SEL_ALL[-1]) / 2,
+        f"+{SEL_TOKEN[-1] - SEL_ALL[-1]:.2f}\nat N=48",
+        color=LIME,
+        fontsize=9.8,
+        va="center",
+        ha="left",
+        linespacing=1.35,
+    )
+
+    stat_card(
+        ax,
+        0.030,
+        0.700,
+        "0",
+        "hand labels",
+        "the gate found the role",
+        color=LIME,
+        w=0.235,
+        h=0.235,
+    )
+
+    handles = [
+        Line2D([0], [0], color=AMBER, lw=2.3, label="write everything"),
+        Line2D([0], [0], color=MUTED, lw=2.3, label="learned · content only"),
+        Line2D([0], [0], color=BONE, lw=1.9, ls=(0, (4, 3)),
+               label="oracle mask (supervisor)"),
+        Line2D([0], [0], color=LIME, lw=3.1, label="learned · per-token"),
+    ]
+    ax.legend(
+        handles=handles,
+        loc="lower right",
+        bbox_to_anchor=(0.995, 0.015),
+        ncol=2,
+        fontsize=9.8,
+        handlelength=2.0,
+        columnspacing=1.6,
+        labelcolor=BONE,
+        borderpad=0.2,
+    )
+
+    title_block(
+        fig,
+        "SELECTOR  ·  NO LABELS, JUST THE LOSS",
+        "The selector is learnable.",
+        "A learned gate matches the oracle and beats write-everything by 11 points at N=48.",
+    )
+    footer(
+        fig,
+        "Controlled recall: 32 pairs, d=64, 800 steps, 3 seeds. No memory = 0.00. "
+        "Scope: the mask is learnable; not yet the 1M run.",
+    )
+    save(fig, outdir, "selector")
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -860,6 +995,7 @@ CHARTS = {
     "memory": chart_memory,
     "realtext": chart_realtext,
     "capacity": chart_capacity,
+    "selector": chart_selector,
 }
 
 

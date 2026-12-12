@@ -212,6 +212,47 @@ skip the output head, so a document can be streamed in chunks with `O(chunk)`
 memory instead of `O(context)`. That is what makes the 1M-token eval possible
 on a 16 GB T4.
 
+## The write policy is learnable
+
+The shipped long-document result uses a supervised token-role selector. That is
+the most awkward caveat in the work, so we removed it and asked whether the
+model can learn the same mask end-to-end.
+
+`learned_selector.py` trains the same delta-rule state on streaming associative
+recall (key/value pairs, then a query key). Keys and values are frozen: a random
+unit codebook and one-hot write values, so there is no learned value projection
+that can quietly zero out irrelevant writes. Retention is pinned to 1. The only
+thing that varies is the write gate `b_t`:
+
+| arm | write gate `b_t` |
+|---|---|
+| `learned` | `sigmoid(gate)` — a parameter trained on the task loss |
+| `oracle` | 1 at value tokens, 0 elsewhere — the supervisor, as an upper bound |
+| `all` | 1 everywhere — no selectivity |
+| `none` | 0 everywhere — no memory, the floor |
+
+`d=64`, `K=64`, 32 facts per training document, 800 steps, 3 seeds. Exact match:
+
+| arm | N=8 | N=16 | N=32 | N=48 |
+|---|---|---|---|---|
+| no memory (`none`) | 0.00 | 0.00 | 0.00 | 0.00 |
+| write everything (`all`) | 1.00 | 0.99 | 0.89 | 0.73 |
+| learned, content only | 1.00 | 0.99 | 0.91 ± 0.01 | 0.77 ± 0.02 |
+| **learned, per-token** | **1.00** | **0.99** | **0.95 ± 0.00** | **0.84 ± 0.01** |
+| oracle mask | 1.00 | 1.00 | 0.94 ± 0.01 | 0.82 ± 0.01 |
+
+The learned per-token gate **matches the oracle within seed noise** and beats
+write-everything by +0.06 at N=32 and +0.11 at N=48. It learns the role with no
+label: at N=32 it puts `b=0.80` on value tokens, `0.09` on key tokens, and
+`0.09` on the query key. A content-only gate, which sees the frozen codebook but
+not the token id, reaches 0.91/0.77 and `b=0.32` on keys — the role is partly
+readable from representation, but the per-token path is what closes the gap.
+
+**Scope.** This is a controlled associative-recall task, not the 1M-token
+long-document run. It shows the selector is *learnable*; it does not show the
+shipped long-document checkpoint was trained without one. Wall #5 is attacked,
+not closed.
+
 ## Long-document QA: what the decisive experiment measures
 
 A document is `key value` pairs, then filler, then a query key; the target is

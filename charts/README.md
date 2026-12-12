@@ -1,6 +1,6 @@
 # Palimpsest figures
 
-Four standalone charts, generated from the committed result tables in
+Five standalone charts, generated from the committed result tables in
 [`FINDINGS.md`](../FINDINGS.md). Every point is a measured number; nothing is
 illustrative.
 
@@ -10,12 +10,13 @@ illustrative.
 | `memory.png` / `.svg` | Left: 455 KiB state versus an fp16 KV cache that reaches 7.0 GiB at 1M (16,132×). Right: measured T4 peak memory, flat at 358 MB. |
 | `realtext.png` / `.svg` | Byte-level TinyStories validation loss at 8× the training context. Position-free stays flat; matched RoPE rises 134%. |
 | `capacity.png` / `.svg` | A 29K writer versus a 4× larger dense control, plus the overwrite/capacity split between the delta rule and Hebbian writes. |
+| `selector.png` / `.svg` | A learned write gate versus an oracle mask and write-everything. No labels; the gate matches the oracle at 32–48 facts. |
 
 The canvases are 16:9 at 180 dpi (2880 × 1620 PNG) plus a vector SVG. The
 palette is ink `#100e0b`, bone `#efe7d6`, vermilion `#ff5738`, chartreuse
 `#d9f36a`, and amber `#ffb347`.
 
-Regenerate all four:
+Regenerate all five:
 
 ```bash
 python make_charts.py

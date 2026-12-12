@@ -233,6 +233,7 @@ publication scale.
 | `capacity_frontier.py` | capacity vs state dim; rank law; shipped-state headroom |
 | `register.py` | bounded exact memory; ring/LFU/novelty admission + eviction |
 | `hybrid_layer.py` | window + register + state read; exact-local, lossy-global |
+| `learned_selector.py` | learned write gate vs oracle vs write-everything; selector removed |
 | `bench.py` | equal-compute bake-off; `--plan` prints the 10M/50M budgets |
 
 **Docs and site**
@@ -247,8 +248,8 @@ publication scale.
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
-| `make_charts.py` | renders the four-figure chart pack into `charts/` |
-| `charts/` | longdoc, memory, realtext, capacity figures (PNG + SVG) |
+| `make_charts.py` | renders the five-figure chart pack into `charts/` |
+| `charts/` | longdoc, memory, realtext, capacity, selector figures (PNG + SVG) |
 | `index.html` | the single-page site (palimpsest.nishantpaudel.me) |
 | `CITATION.cff` | citation metadata |
 | `LICENSE`, `NOTICE` | Apache 2.0 |
@@ -521,6 +522,39 @@ million-token document possible on a 16 GB T4: memory is `O(chunk)`, not
 ```bash
 python test_chunked.py    # ALL TESTS PASSED
 ```
+
+## The selector: removed, and relearned
+
+The one caveat that mattered most: the long-document result used a **supervised
+token-role selector** to decide which tokens enter the state. `learned_selector.py`
+deletes it and asks whether the write mask is learnable from the task loss.
+
+The task is streaming associative recall with frozen random keys and one-hot
+values — there is no learned value projection that can quietly zero out
+irrelevant writes. Retention is pinned to 1; only the write gate `b_t` varies.
+`d=64`, `K=64`, 32 facts per training document, 800 steps, 3 seeds:
+
+| arm | N=8 | N=16 | N=32 | N=48 |
+|---|---|---|---|---|
+| no memory | 0.00 | 0.00 | 0.00 | 0.00 |
+| write everything | 1.00 | 0.99 | 0.89 | 0.73 |
+| learned, content only | 1.00 | 0.99 | 0.91 ± 0.01 | 0.77 ± 0.02 |
+| **learned, per-token** | **1.00** | **0.99** | **0.95 ± 0.00** | **0.84 ± 0.01** |
+| oracle mask (supervisor) | 1.00 | 1.00 | 0.94 ± 0.01 | 0.82 ± 0.01 |
+
+<p align="center">
+  <img src="charts/selector.png" alt="A learned write gate matches an oracle mask and beats writing every token by 11 points at 48 facts; no hand labels." width="900">
+</p>
+
+The learned per-token gate **matches the oracle within seed noise** and beats
+write-everything by +0.06 at N=32 and +0.11 at N=48. It finds the role with no
+labels: at N=32 it writes value tokens at `b=0.80`, key tokens at `0.09`, and
+the query key at `0.09`. A content-only gate reaches 0.91/0.77 — the role is
+partly readable from representation, but the per-token path closes the gap.
+
+This is a controlled recall task, not the 1M-token run. It shows the mask is
+**learnable**, not that the shipped long-document checkpoint was trained without
+one. Wall #5 is attacked, not closed.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 
