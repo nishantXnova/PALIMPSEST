@@ -228,6 +228,9 @@ publication scale.
 | `test_chunked.py` | kernel oracle / gradient / speed tests |
 | `test_longdoc_task.py` | long-document task unit tests |
 | `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
+| `capacity_frontier.py` | capacity vs state dim; rank law; shipped-state headroom |
+| `register.py` | bounded exact memory; ring/LFU/novelty admission + eviction |
+| `hybrid_layer.py` | window + register + state read; exact-local, lossy-global |
 | `bench.py` | equal-compute bake-off; `--plan` prints the 10M/50M budgets |
 
 **Docs and site**
@@ -239,6 +242,7 @@ publication scale.
 | `docs/QUICKSTART.md` | install, train, stream, GPU notes, troubleshooting |
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
+| `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the four-figure chart pack into `charts/` |
