@@ -27,7 +27,7 @@ then a query key, predict its value. The state stores v at the key of the
 *previous* token, so a value is filed under the key that precedes it.
 
 Run:  python learned_selector.py
-      python learned_selector.py --steps 600 --modes learned oracle
+      python learned_selector.py --steps 800 --N 32 --seeds 3 --gate-kind token
 """
 
 from __future__ import annotations
@@ -255,7 +255,7 @@ def main() -> None:
     ap.add_argument("--log-every", type=int, default=0)
     ap.add_argument("--gate-l1", type=float, default=0.0,
                     help="L1 pressure on the write gate (pushes it sparse)")
-    ap.add_argument("--gate-kind", default="content",
+    ap.add_argument("--gate-kind", default="token",
                     choices=("content", "token", "both"),
                     help="what the learned gate reads: token content, token id, or both")
     ap.add_argument("--ckpt-dir", default="")

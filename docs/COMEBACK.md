@@ -163,7 +163,7 @@ python register.py
 python hybrid_layer.py
 python kernel_triton.py            # needs TRITON_INTERPRET=1 without a GPU
 python kernel_bench.py             # add --gpu on a CUDA machine
-python learned_selector.py --steps 800 --N 32 --seeds 3
+python learned_selector.py --steps 800 --N 32 --seeds 3 --gate-kind token
 python -m pytest tests -q          # 54 tests, includes 8 register + 6 kernel + 8 selector
 ```
 
