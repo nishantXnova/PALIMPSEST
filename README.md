@@ -228,6 +228,8 @@ publication scale.
 | `test_chunked.py` | kernel oracle / gradient / speed tests |
 | `test_longdoc_task.py` | long-document task unit tests |
 | `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
+| `kernel_triton.py` | fused Triton chunked-delta forward; Neumann inverse, autograd |
+| `kernel_bench.py` | scan vs chunked vs SDPA throughput; GPU table with `--gpu` |
 | `capacity_frontier.py` | capacity vs state dim; rank law; shipped-state headroom |
 | `register.py` | bounded exact memory; ring/LFU/novelty admission + eviction |
 | `hybrid_layer.py` | window + register + state read; exact-local, lossy-global |

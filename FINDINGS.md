@@ -194,7 +194,18 @@ only `T/C` sequential steps remain. It was checked, not assumed:
 | PyTorch parameter gradients vs scan | max error `7.1e-7` |
 | delta-rule fallback | bit-identical |
 | streaming in arbitrary pieces vs full forward | max error `2.9e-7` |
+| fused Triton forward vs PyTorch reference (`TRITON_INTERPRET=1`, `T=37`) | max error `2.4e-7` (state `3.0e-7`) |
 | CPU forward+backward, `d=128`, batch 4 | **8–11×** at T=256/T=512 |
+| CPU forward, `d=64`, batch 4, scan vs chunked | **14.9× / 15.7× / 16.6×** at T=256/1024/4096 |
+| CPU forward, SDPA (dense attention), same shapes | 117× / 61× / 24× vs scan |
+
+The fused Triton kernel (`kernel_triton.py`) builds the within-chunk triangular
+inverse with a terminating Neumann series, so the whole forward stays on the
+device with no host solve and no `T × T` matrix. It is validated in Triton's CPU
+interpreter; **GPU throughput and peak memory are not yet measured** and stay
+blank until `kernel_bench.py --gpu` runs on a T4. Short-context dense attention
+is still faster on CPU — the fused path is a long-context and GPU claim, not a
+short-context one.
 
 `forward_stream(x, state)` carries the fast-weight state across calls and can
 skip the output head, so a document can be streamed in chunks with `O(chunk)`

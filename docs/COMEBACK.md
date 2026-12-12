@@ -144,19 +144,25 @@ copy.
 
 ## 6. Status of this work
 
-Three reproducible artifacts now exist, all NumPy/CPU, no GPU, no training:
+Five reproducible artifacts now exist. Four are NumPy/CPU, no GPU, no training;
+the fifth is a fused Triton kernel validated on CPU through Triton's
+interpreter and ready to benchmark on a GPU:
 
 | file | what it measures | runtime |
 |---|---|---|
 | `capacity_frontier.py` | capacity vs state dim; the ~D^1.4 rank law; shipped-state headroom | ~2 min |
 | `register.py` | bounded exact memory; ring vs LFU vs novelty under Zipf traffic | ~10 s |
 | `hybrid_layer.py` | window + register + state read; exact-local vs lossy-global | ~10 s |
+| `kernel_triton.py` | fused chunked-delta forward; Neumann-series inverse, no host solve | parity in ~10 s |
+| `kernel_bench.py` | CPU scan vs chunked vs SDPA; GPU table when CUDA is present | ~1 min CPU |
 
 ```bash
 python capacity_frontier.py
 python register.py
 python hybrid_layer.py
-python -m pytest tests -q          # 40 tests, includes 8 for the register
+python kernel_triton.py            # needs TRITON_INTERPRET=1 without a GPU
+python kernel_bench.py             # add --gpu on a CUDA machine
+python -m pytest tests -q          # 46 tests, includes 8 register + 6 kernel
 ```
 
 ### Register: exactness has a policy
@@ -196,14 +202,52 @@ an exact memory covers the query, and the state's lossy recall everywhere else.
 It does **not** hide the state's long-range loss — that is wall #5 (training)
 and wall #6 (scale), and the register is not a substitute for them.
 
+### Kernel: the forward pass, fused
+
+`kernel_triton.py` is the first piece of wall #2 (ecosystem) and wall #3
+(throughput). It computes the interleaved chunked-delta forward in one Triton
+program per (batch, head) stream, holding the state in registers:
+
+- the within-chunk triangular inverse is built with a Neumann series that
+  terminates exactly (the strictly-lower `A` satisfies `A^C = 0`), so there is
+  no host-side `solve_triangular` and no C×C materialisation in eager PyTorch;
+- no T×T matrix is ever created, so memory is O(C² + D²) per program;
+- ragged lengths are padded and masked inside the kernel.
+
+Parity against the PyTorch reference, measured in Triton's CPU interpreter:
+
+| case | out error | state error |
+|---|---|---|
+| T=37 (not divisible by C=16) | 2.4e-07 | 3.0e-07 |
+| multi-head, gradient flow | finite | finite |
+
+CPU throughput, forward pass, d=64, 4 streams (`kernel_bench.py`):
+
+| arm | T=256 | T=1024 | T=4096 |
+|---|---|---|---|
+| scan (per-token) | 10,140 | 9,501 | 10,590 tok/s |
+| chunked (PyTorch) | 14.9× | 15.7× | 16.6× |
+| SDPA (dense attention) | 117× | 61× | 24× |
+
+The chunked kernel already beats the scan by **15–17×** on CPU. On short
+contexts dense attention still wins on raw speed — that is wall #3, and it is
+exactly the trade the long-context argument has to make on a GPU, where the
+fused Triton path applies. **GPU throughput is not yet measured**: this machine
+has a driver but a CPU-only torch, so the Triton arm runs only in interpreter
+mode here. `kernel_bench.py --gpu` in Colab on a T4 is the next number to get,
+and until it runs the GPU cell stays empty rather than guessed.
+
 ### What this does and does not prove
 
 - It proves the register/LFU/hybrid read works and is cheap.
+- It proves the fused delta forward is numerically correct and faster than the
+  scan on CPU.
 - It does not prove a trained LM uses the register well; the admission gate is
   a heuristic, and learning it is the next experiment.
+- It does not prove GPU throughput or memory; that measurement needs CUDA.
 - It does not make the state exact at long range. Nothing can at this state
   size; the register is a bounded exception, not a cure.
 
-Next artifacts to build: a learned admission/eviction gate, a fused Triton
-chunked-delta kernel, and the 100M equal-FLOPs run.
+Next artifacts to build: a learned admission/eviction gate, the GPU kernel
+benchmark on a T4, and the 100M equal-FLOPs run.
 
