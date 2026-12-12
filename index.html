@@ -235,10 +235,18 @@
         },
         {
           "@type": "Question",
+          "name": "Was the write selector supervised?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "In the 1M run, yes. A separate controlled experiment trains the write gate from the task loss alone; it matches an oracle mask (0.95 vs 0.94 at 32 facts, 0.84 vs 0.82 at 48) while writing every token falls to 0.73. The mask is learnable, but the 1M run has not yet been retrained without it."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "What are the limitations?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The synthetic long-document task uses a supervised token-role selector and a key curriculum. Neither is a scale result, and the 1M number is exact-match recall, not free-form QA."
+            "text": "The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The synthetic 1M task uses a supervised token-role selector and a key curriculum; a controlled follow-up shows the mask is learnable, but the 1M run has not been retrained without it. Neither is a scale result, and the 1M number is exact-match recall, not free-form QA."
           }
         },
         {
@@ -425,7 +433,7 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <div class="stats"><div><b>0.78</b><span class="mono">val loss at 8,192 · 3 seeds</span></div><div><b>1.95</b><span class="mono">RoPE dense at 8,192</span></div></div></div></div>
     <div class="panel"><div class="num" data-h>05</div>
       <h2>Long context.<br>A million tokens,<br><em>flat memory.</em></h2>
-      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K; at equal training FLOPs the smaller arm still wins. Three seeds, ±0.00; write selector supervised on token role.</p><br>
+      <div><p>The 10M arm answers 32 facts at 1,048,576 tokens with a 448&nbsp;KB state. Same-size and 5× dense arms learn the task, then lose it past 1K; at equal training FLOPs the smaller arm still wins. Three seeds, ±0.00; the write selector here is supervised on token role, and a follow-up makes that mask learnable from the loss alone.</p><br>
       <div class="stats"><div><b>1.00</b><span class="mono">exact match at 1M · 3 seeds, ±0.00</span></div><div><b>448 KB</b><span class="mono">state · flat ~358 MB peak</span></div><div><b>~16,000×</b><span class="mono">less state than fp16 KV at 1M</span></div></div></div></div>
   </div></div>
 </section>
@@ -460,7 +468,7 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       </div>
       <div>
         <h3>What this is not</h3>
-        <p>Not a scale result. The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The 1M-token result is exact-match recall on a synthetic long-document task with a supervised token-role selector and a key curriculum.</p>
+        <p>Not a scale result. The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The 1M-token result is exact-match recall on a synthetic long-document task with a supervised token-role selector and a key curriculum. A separate controlled experiment now shows the write mask is learnable from the task loss alone, matching an oracle mask; the 1M run has not yet been retrained without it.</p>
       </div>
       <div>
         <h3>Reproduce it</h3>
@@ -476,8 +484,10 @@ footer .small{max-width:60ch;line-height:1.6;font-size:15px}
       <p>At 1M tokens the state is 390&nbsp;KiB (default) or 455&nbsp;KiB (long-document package state), constant, against 6.0–7.0&nbsp;GiB for an fp16 KV cache without GQA. At equal training FLOPs a 9.8M model reaches 1.00 where a 50M dense model reaches 0.03. It is not a short-context speed or training-memory win.</p>
       <h3>Why does the real-text result matter?</h3>
       <p>Trained at 1,024 tokens, the position-free arm holds a flat validation loss from 256 to 8,192 tokens while a matched RoPE transformer degrades by 134%. That is a degradation-robustness result outside the training window, not a claim about all long-context modelling.</p>
+      <h3>Was the write selector supervised?</h3>
+      <p>In the 1M run, yes: a token-role mask chose the writes. A separate controlled experiment now trains the gate from the task loss alone, and it matches the oracle mask — 0.95 vs 0.94 at 32 facts, 0.84 vs 0.82 at 48 — while writing every token falls to 0.73. The mask is learnable. The 1M run has not yet been retrained without it; that is the next experiment, not a claim. <a href="charts">See the chart →</a></p>
       <h3>What are the limitations?</h3>
-      <p>The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The synthetic task uses a supervised token-role selector and a key curriculum. Neither is a scale result, and the 1M number is exact-match recall, not free-form QA.</p>
+      <p>The real-text comparison is 8M parameters, byte-level TinyStories, 2,000 steps, three seeds. The synthetic 1M task uses a supervised token-role selector and a key curriculum; a controlled follow-up shows the mask is learnable, but the 1M run has not been retrained without it. Neither is a scale result, and the 1M number is exact-match recall, not free-form QA.</p>
       <h3>How do I reproduce it?</h3>
       <p>Every number comes from the repository. The README and FINDINGS.md carry the commands, seeds, and failures; the chunked kernel is checked against the reference scan to about 1e-7.</p>
     </div>
