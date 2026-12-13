@@ -3,6 +3,19 @@
 T4 time is the scarce resource. This session is ordered so the cheapest,
 highest-information run comes first and a failure does not burn the rest.
 
+## The one cell
+
+Colab, runtime type **T4**, one cell:
+
+```bash
+!bash -c "$(curl -fsSL https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/scripts/t4_session.sh)"
+```
+
+It clones the repo, checks the GPU is a T4 (and refuses otherwise), runs the
+speed/memory tables, then the one-seed task-loss selector retrain, and zips
+`runs/` for download. Overrides live at the top of `scripts/t4_session.sh`.
+The manual version follows, step by step.
+
 Everything below is copy-paste in Colab with a **Tesla T4** runtime. All commands
 run from the repository root. Save each `tee` log; paste the logs back to fill
 the measured tables in `FINDINGS.md`.
