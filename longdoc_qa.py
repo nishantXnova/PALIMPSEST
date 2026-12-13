@@ -379,6 +379,59 @@ def calibrate_write_gates(model, cfg, args, steps, filler, lr, device):
         p.requires_grad_(True)
 
 
+def calibrate_selector_task_loss(model, cfg, args, steps, filler, lr, device):
+    """Stage 2: fit *only* the token-role selector on the task loss.
+
+    This is the end-to-end version of `learned_selector.py` on the real
+    long-document task: the checkpoint is frozen, no value/non-value label is
+    used, and the selector is trained on the same next-token cross-entropy the
+    task already optimises.  Long and short filler alternate so the selector
+    sees both the failure mode and the easy case.
+    """
+    for p in model.parameters():
+        p.requires_grad_(False)
+    model.wn.weight.requires_grad_(True)
+    model.wn.bias.requires_grad_(True)
+    model.hard_selector = False
+
+    captures = []
+    hooks = [model.wn.register_forward_hook(
+        lambda _m, _i, out: captures.append(out))]
+
+    opt = torch.optim.Adam([model.wn.weight, model.wn.bias], lr=lr)
+    gen = torch.Generator(device=device).manual_seed(7)
+    K = cfg["K"]
+    for step in range(steps):
+        Ffill = filler if step % 2 == 0 else int(
+            torch.randint(0, filler + 1, (1,)).item())
+        x, y, mask = make_train_batch(
+            args.batch, args.N, Ffill, min(args.M, args.N),
+            K, cfg["FV"], gen, device)
+        captures.clear()
+        with autocast_ctx(args.fp16 and device == "cuda"):
+            logits = model(x, head_mask=mask)
+            loss = F.cross_entropy(logits, y[mask])
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        opt.step()
+        if step % max(1, steps // 4) == 0 or step == steps - 1:
+            with torch.no_grad():
+                sel = torch.sigmoid(captures[0].float())
+                is_value = (x >= K) & (x < 2 * K)
+                acc = ((sel > 0.5)
+                       == is_value.unsqueeze(-1)).float().mean()
+                print(f"  selector(task) {step:4d}/{steps}  "
+                      f"loss {loss.item():.4f}  "
+                      f"v {float(sel[is_value].mean()):.3f} "
+                      f"nv {float(sel[~is_value].mean()):.2e} "
+                      f"acc {float(acc):.4f}")
+
+    for h in hooks:
+        h.remove()
+    for p in model.parameters():
+        p.requires_grad_(True)
+
+
 def retention_stats(model, cfg, args, device):
     """Learned gate/write means and the implied retention horizon."""
     if cfg["kind"] != "linear":
@@ -696,14 +749,20 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
                 b.attn.wg.bias.fill_(20.0)
     calibration = None
     if kind == "linear" and args.gate_calib_steps > 0:
-        calibrate_write_gates(
-            model, cfg, args, args.gate_calib_steps, args.gate_calib_filler,
-            args.gate_calib_lr, device)
+        if args.gate_calib_objective == "task":
+            calibrate_selector_task_loss(
+                model, cfg, args, args.gate_calib_steps,
+                args.gate_calib_filler, args.gate_calib_lr, device)
+        else:
+            calibrate_write_gates(
+                model, cfg, args, args.gate_calib_steps,
+                args.gate_calib_filler, args.gate_calib_lr, device)
         # Deploy the learned selector as a hard 0/1 mask: with no decay, even
         # a small tail of non-value writes accumulates over 100K tokens.
         model.hard_selector = True
         calibration = {"kind": "selector", "steps": args.gate_calib_steps,
                        "filler": args.gate_calib_filler,
+                       "objective": args.gate_calib_objective,
                        "no_forget": args.no_forget}
 
     train_peak = peak_mb(device)
@@ -994,6 +1053,10 @@ def main():
                     help="max filler length used by stage-2 gate calibration")
     ap.add_argument("--gate-calib-lr", type=float, default=1e-1,
                     help="learning rate for the stage-2 selector fit")
+    ap.add_argument("--gate-calib-objective", choices=["bce", "task"],
+                    default="bce",
+                    help="bce: supervised value/non-value fit (original); "
+                         "task: learn the selector from the recall CE only")
     ap.add_argument("--no-forget", action="store_true",
                     help="pin the retention gate to 1 after training, so "
                          "facts written early never decay")

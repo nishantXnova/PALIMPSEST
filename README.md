@@ -583,6 +583,12 @@ This is a controlled recall task, not the 1M-token run. It shows the mask is
 **learnable**, not that the shipped long-document checkpoint was trained without
 one. Wall #5 is attacked, not closed.
 
+The long-document pipeline also has the end-to-end option now:
+`--gate-calib-objective task` freezes the trained model and fits only the
+selector on the task CE, with no value/non-value label. A CPU smoke run
+(119K params) drops the non-value gate from 1.00 to 0.46 while keeping 0.94–1.00
+accuracy through 512 tokens. The full T4 retrain is the open step.
+
 ## Long-document QA: the decisive 10M-vs-50M protocol
 
 `longdoc_qa.py` builds a synthetic document that is exactly checkable:

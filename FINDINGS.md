@@ -308,6 +308,28 @@ long-document run. It shows the selector is *learnable*; it does not show the
 shipped long-document checkpoint was trained without one. Wall #5 is attacked,
 not closed.
 
+### Stage 2 without the supervisor
+
+The long-document recipe can now fit the selector directly on the task loss.
+`--gate-calib-objective task` freezes the trained checkpoint, leaves only `wn`
+trainable, and runs the same next-token cross-entropy the task already uses —
+no value/non-value label. The original supervised BCE fit stays available as
+`--gate-calib-objective bce` (the default for old runs).
+
+A CPU smoke run (`--preset smoke --no-forget --gate-calib-steps 100`, 119K
+params, not a headline) exercises the path end-to-end:
+
+| | value-token gate | non-value gate | short-range accuracy |
+|---|---|---|---|
+| before stage 2 | 1.000 | 1.00 | — |
+| after 100 task-loss steps | 0.960 | **0.46** | 1.00 / 1.00 / 0.97 / 0.94 at 64 / 128 / 256 / 512 |
+
+The non-value gate falls by more than half and short-range accuracy is
+preserved without any token-role label. The tiny smoke model still collapses
+at 1,024 tokens (0.12), which is the model, not the selector. The open step is
+the same recipe on the real 10M checkpoint on a T4; until that run exists, the
+shipped 1M result still uses the supervised fit.
+
 ## Long-document QA: what the decisive experiment measures
 
 A document is `key value` pairs, then filler, then a query key; the target is
