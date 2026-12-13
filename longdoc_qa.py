@@ -1049,8 +1049,9 @@ def main():
     ap.add_argument("--gate-calib-steps", type=int, default=0,
                     help="stage-2 steps that fit only the token-role write "
                          "selector after the main training loop; 0 = off")
-    ap.add_argument("--gate-calib-filler", type=int, default=128,
-                    help="max filler length used by stage-2 gate calibration")
+    ap.add_argument("--gate-calib-filler", type=int, default=0,
+                    help="max filler length used by stage-2 calibration; "
+                         "0 = 128 for bce, 8x F_train for task")
     ap.add_argument("--gate-calib-lr", type=float, default=1e-1,
                     help="learning rate for the stage-2 selector fit")
     ap.add_argument("--gate-calib-objective", choices=["bce", "task"],
@@ -1086,6 +1087,11 @@ def main():
               f"K~96; use --k 64 for a run that trains.")
     args.N = args.n_facts or preset["N"]
     args.F_train = args.f_train or preset["F_train"]
+    if not args.gate_calib_filler:
+        # The task-loss selector needs filler long enough for stray writes to
+        # actually hurt; the supervised BCE fit does not.
+        args.gate_calib_filler = (
+            8 * args.F_train if args.gate_calib_objective == "task" else 128)
     args.M = args.m_queries or preset["M"]
     args.steps = args.steps or preset["steps"]
     args.batch = args.batch or preset["batch"]

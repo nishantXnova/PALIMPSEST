@@ -246,6 +246,7 @@ publication scale.
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
+| `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the five-figure chart pack into `charts/` |
@@ -586,8 +587,9 @@ one. Wall #5 is attacked, not closed.
 The long-document pipeline also has the end-to-end option now:
 `--gate-calib-objective task` freezes the trained model and fits only the
 selector on the task CE, with no value/non-value label. A CPU smoke run
-(119K params) drops the non-value gate from 1.00 to 0.46 while keeping 0.94–1.00
-accuracy through 512 tokens. The full T4 retrain is the open step.
+(119K params, filler 256) drops the non-value gate from 1.00 to 0.22 while
+keeping 1.00 accuracy through 512 tokens (0.69 at 1,024, up from 0.12). The
+full T4 retrain is the open step.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 

@@ -317,18 +317,19 @@ no value/non-value label. The original supervised BCE fit stays available as
 `--gate-calib-objective bce` (the default for old runs).
 
 A CPU smoke run (`--preset smoke --no-forget --gate-calib-steps 100`, 119K
-params, not a headline) exercises the path end-to-end:
+params, filler auto-set to `8 × F_train = 256`, not a headline) exercises the
+path end-to-end:
 
-| | value-token gate | non-value gate | short-range accuracy |
+| | value-token gate | non-value gate | accuracy at 64 / 128 / 256 / 512 / 1,024 |
 |---|---|---|---|
 | before stage 2 | 1.000 | 1.00 | — |
-| after 100 task-loss steps | 0.960 | **0.46** | 1.00 / 1.00 / 0.97 / 0.94 at 64 / 128 / 256 / 512 |
+| after 100 task-loss steps | 0.956 | **0.22** | 1.00 / 1.00 / 1.00 / 1.00 / 0.69 |
 
-The non-value gate falls by more than half and short-range accuracy is
-preserved without any token-role label. The tiny smoke model still collapses
-at 1,024 tokens (0.12), which is the model, not the selector. The open step is
-the same recipe on the real 10M checkpoint on a T4; until that run exists, the
-shipped 1M result still uses the supervised fit.
+The non-value gate falls by nearly 5× and the measured filler write drops to
+`0.05`, with no token-role label. Short-range accuracy is unchanged (1.00
+through 512) and the tiny model's 1,024-token score rises from 0.12 to 0.69.
+The open step is the same recipe on the real 10M checkpoint on a T4; until that
+run exists, the shipped 1M result still uses the supervised fit.
 
 ## Long-document QA: what the decisive experiment measures
 
