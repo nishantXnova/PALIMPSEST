@@ -36,9 +36,11 @@ import numpy as np
 try:  # torch is optional for the NumPy oracle / local tests
     import torch
     import torch.nn as nn
+    import torch.nn.functional as F
 except ImportError:  # pragma: no cover - exercised on machines without torch
     torch = None
     nn = None
+    F = None
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +79,7 @@ def chunked_linear_attention_np(q, k, v, g, w, chunk: int = 64):
 
     for c in range(n_chunks):
         sl = slice(c * chunk, (c + 1) * chunk)
-        qc, kc, vc, kpc = q[:, :, sl], k[:, :, sl], v[:, :, sl], k_prev[:, :, sl]
+        qc, vc, kpc = q[:, :, sl], v[:, :, sl], k_prev[:, :, sl]
         gc, wc = g[:, :, sl], w[:, :, sl]
 
         log_g = np.cumsum(np.log(np.clip(gc.astype(np.float32), 1e-6, None)), axis=2)
@@ -123,6 +125,46 @@ def scan_linear_attention_np(q, k, v, g, w):
 # ---------------------------------------------------------------------------
 if torch is not None:
 
+    class _ScaledLinear(torch.autograd.Function):
+        """`o(y)` on fp16 tensor cores, with an exact fp32-gradient backward.
+
+        The read `y` is unnormalised, so a direct autocast to fp16 can
+        overflow.  Since `o` is linear and bias-free, `o(y) = o(y/s) * s` for
+        any scalar `s`; dividing by the per-token RMS bounds every GEMM input
+        by `sqrt(d)`.  The gradient of the unscaled projection is
+        `dL/dy = grad_out @ W`, which does not contain `s` at all, so the
+        backward is the exact gradient of `o(y)`, not of the rescaled
+        surrogate.
+
+        The backward is written out instead of relying on autograd through
+        `(y/s)` because autograd would cast the intermediate `grad_out * s`
+        to fp16 and overflow for a large read.  AMP's loss scaling is handled
+        by RMS-normalising `grad_out` before its fp16 matmul and rescaling.
+        """
+
+        @staticmethod
+        def forward(ctx, y, weight):
+            s = y.pow(2).mean(-1, keepdim=True).clamp_min(1e-12).sqrt()
+            inp = (y / s).to(torch.float16)
+            w16 = weight.to(torch.float16)
+            out = F.linear(inp, w16)
+            ctx.save_for_backward(inp, w16, s)
+            return out.float() * s
+
+        @staticmethod
+        def backward(ctx, grad_out):
+            inp, w16, s = ctx.saved_tensors
+            g = grad_out.float()
+            g_rms = g.pow(2).mean(-1, keepdim=True).clamp_min(1e-12).sqrt()
+            g_in = F.linear((g / g_rms).to(torch.float16), w16.t()).float()
+            g_in = g_in * g_rms
+            # dL/dW = grad_out^T y = (grad_out * s)^T (y / s).  The weight
+            # gradient is a reduction, so it is computed in fp32; `s` can be
+            # large and must not be cast to fp16.
+            gs = g.reshape(-1, g.shape[-1]) * s.reshape(-1, 1)
+            g_w = gs.t() @ inp.reshape(-1, inp.shape[-1]).float()
+            return g_in, g_w
+
     class ChunkedLinearAttn(nn.Module):
         """Palimpsest fast-weight state, computed in parallel chunks.
 
@@ -131,11 +173,17 @@ if torch is not None:
         `wg.bias` starts at 1.0 (retain), matching the reference model.
         """
 
-        def __init__(self, d, h, delta=False, chunk=64, rule=None):
+        def __init__(self, d, h, delta=False, chunk=64, rule=None, fast=True):
             super().__init__()
             self.h, self.dh, self.delta = h, d // h, delta
             self.chunk = chunk
             self.rule = rule or ("legacy-delta" if delta else "hebbian")
+            # `fast` switches on two algebraically exact speed paths:
+            #   * the output projection is rescaled per token so it can run on
+            #     fp16 tensor cores under AMP without the fp32 fallback;
+            #   * k/v/q are projected with one fused GEMM instead of three.
+            # The reference path stays available for parity benchmarks.
+            self.fast = fast
             self.wk = nn.Linear(d, d, bias=False)
             self.wv = nn.Linear(d, d, bias=False)
             self.wq = nn.Linear(d, d, bias=False)
@@ -158,19 +206,51 @@ if torch is not None:
             return masks
 
         # -- projections -----------------------------------------------------
-        def _project(self, x, sel=None):
+        def _project(self, x, sel=None, fused=None):
             B, T, _ = x.shape
             H, dh = self.h, self.dh
-            k = self.wk(x).view(B, T, H, dh).transpose(1, 2)
+            if fused is None:
+                fused = self.fast
+            if fused:
+                # One (T x 3d) GEMM instead of three (T x d) GEMMs: same FLOPs,
+                # a third of the launches, and a wider tile for tensor cores.
+                # Concatenating parameters is differentiable and flows into
+                # each leaf weight.
+                wqkv = torch.cat(
+                    [self.wk.weight, self.wv.weight, self.wq.weight], dim=0)
+                k, v, q = F.linear(x, wqkv).chunk(3, dim=-1)
+            else:
+                k, v, q = self.wk(x), self.wv(x), self.wq(x)
+            k = k.view(B, T, H, dh).transpose(1, 2)
             if self.rule in ("delta", "gated-delta"):
-                k = torch.nn.functional.normalize(k, dim=-1)
-            v = self.wv(x).view(B, T, H, dh).transpose(1, 2)
-            q = self.wq(x).view(B, T, H, dh).transpose(1, 2)
+                k = F.normalize(k, dim=-1)
+            v = v.view(B, T, H, dh).transpose(1, 2)
+            q = q.view(B, T, H, dh).transpose(1, 2)
             g = torch.sigmoid(self.wg(x)).transpose(1, 2)   # B,H,T
             w = torch.sigmoid(self.ww(x))                   # B,T,H
             if sel is not None:
                 w = w * sel                                 # token-role mask
             return q, k, v, g, w.transpose(1, 2)
+
+        def _project_state(self, x, sel=None):
+            """k/v/g/w only: the write path of a state-only ingest chunk."""
+            B, T, _ = x.shape
+            H, dh = self.h, self.dh
+            if self.fast:
+                wkv = torch.cat([self.wk.weight, self.wv.weight], dim=0)
+                k, v = F.linear(x, wkv).chunk(2, dim=-1)
+            else:
+                k, v = self.wk(x), self.wv(x)
+            k = k.view(B, T, H, dh).transpose(1, 2)
+            if self.rule in ("delta", "gated-delta"):
+                k = F.normalize(k, dim=-1)
+            v = v.view(B, T, H, dh).transpose(1, 2)
+            g = torch.sigmoid(self.wg(x)).transpose(1, 2)
+            w = torch.sigmoid(self.ww(x))
+            if sel is not None:
+                w = w * sel
+            return k, v, g, w.transpose(1, 2)
+
 
         # -- one chunk -------------------------------------------------------
         def _chunk_forward(self, qc, kc, vc, kpc, gc, wc, S):
@@ -223,26 +303,67 @@ if torch is not None:
                 torch.exp(log_g[:, :, -1])[:, :, None, None] * S
                 + torch.einsum(
                     "bhcd,bhce->bhde",
-                    vc.float() * coeff.unsqueeze(-1),
-                    kpc.float(),
+                    vf * coeff.unsqueeze(-1),
+                    kf,
                 )
             )
             return y, S
 
-        def _out_proj(self, y, x):
-            """Output projection in fp32.
+        def _chunk_state(self, vc, kpc, gc, wc, S):
+            """Advance the Hebbian state without computing the read.
 
-            The read is not normalised before this projection (the following
-            LayerNorm removes any scale), so its magnitude can grow past the
-            fp16 maximum while the loss stays near zero.  Under autocast the
-            projection would cast the read to fp16 first and overflow to inf;
-            running this one projection in fp32 is the same function without
-            that round-trip.
+            Only `k, v, g, w` enter the write, so an ingest pass that will
+            never be read can skip q, the C x C intra-chunk matrix, the state
+            read, the output projection and the MLP.  The arithmetic for S is
+            identical to `_chunk_forward_fp32`.
+            """
+            with torch.autocast(device_type=vc.device.type, enabled=False):
+                log_g = torch.cumsum(
+                    torch.log(gc.float().clamp_min(1e-6)), dim=-1)
+                coeff = wc * torch.exp(log_g[:, :, -1:] - log_g)
+                vf = vc.float()
+                kf = kpc.float()
+                S = (
+                    torch.exp(log_g[:, :, -1])[:, :, None, None] * S
+                    + torch.einsum(
+                        "bhcd,bhce->bhde",
+                        vf * coeff.unsqueeze(-1),
+                        kf,
+                    )
+                )
+            return S
+
+        def _out_proj(self, y, x):
+            """Linear read projection, overflow-safe on tensor cores.
+
+            The read is unnormalised, so its magnitude can exceed the fp16
+            maximum while the loss is still finite.  A direct autocast would
+            cast it to fp16 and overflow.
+
+            `o` has no bias, so for any per-token scale `s`::
+
+                o(y) = o(y / s) * s
+
+            Dividing by the per-token RMS makes every GEMM input entry bounded
+            by `sqrt(d)`, so it can run in fp16 on tensor cores and be rescaled
+            in fp32.  This is the same function, not an approximation.  The
+            reference fp32 path stays behind `fast=False` for parity checks.
             """
             B, T, d = x.shape
-            y = y.transpose(1, 2).reshape(B, T, d).float()
+            flat = y.transpose(1, 2).reshape(B, T, d).float()
+            if not self.fast:
+                with torch.autocast(device_type=x.device.type, enabled=False):
+                    out = F.linear(flat, self.o.weight.float())
+                return out.to(self.o.weight.dtype)
+            if torch.is_autocast_enabled(x.device.type):
+                with torch.autocast(device_type=x.device.type, enabled=False):
+                    out = _ScaledLinear.apply(flat, self.o.weight)
+                return out.to(self.o.weight.dtype)
+            # No AMP: the read is already fp32 and there is nothing to gain
+            # from a half-precision cast here.
             with torch.autocast(device_type=x.device.type, enabled=False):
-                return self.o(y)
+                out = F.linear(flat, self.o.weight.float())
+            return out.to(self.o.weight.dtype)
 
         # -- full sequence ---------------------------------------------------
         def forward(self, x, sel=None):
@@ -269,36 +390,46 @@ if torch is not None:
                 return self._out_proj(y, x)
 
             S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
-            prev = torch.zeros(B, H, dh, device=x.device, dtype=torch.float32)
+            # Hoist the causal key shift out of the loop: one cat per call
+            # instead of one per chunk.
+            k_prev = torch.cat(
+                [torch.zeros_like(k[:, :, :1]), k[:, :, :-1]], dim=2)
             outs = []
             for start in range(0, T, C):
                 sl = slice(start, min(start + C, T))
                 qc, kc, vc = q[:, :, sl], k[:, :, sl], v[:, :, sl]
-                kpc = torch.cat([prev.unsqueeze(2), kc[:, :, :-1]], dim=2)
                 yc, S = self._chunk_forward(
-                    qc, kc, vc, kpc, g[:, :, sl], w[:, :, sl], S
+                    qc, kc, vc, k_prev[:, :, sl], g[:, :, sl], w[:, :, sl], S
                 )
                 outs.append(yc)
-                prev = kc[:, :, -1].float()
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
             return self._out_proj(y, x)
 
         # -- streaming -------------------------------------------------------
-        def forward_stream(self, x, state=None, sel=None):
+        def forward_stream(self, x, state=None, sel=None, state_only=False,
+                           chunk=None):
             """Run a chunk (or any prefix) with a carried (S, prev) state.
 
             `state` is (S, prev) from a previous call, or None to start empty.
-            Returns (y, new_state).  Memory is O(chunk), independent of how
-            many times this is called, which is what makes unbounded context
-            possible.
+            Returns (y, new_state), with `y=None` when `state_only=True`.
+
+            `state_only` skips the read entirely: it is exact when the caller
+            will discard the outputs (ingesting a document whose final query
+            is read separately), because the Hebbian write depends only on
+            k, v, g and w.  Memory is O(chunk) either way, independent of how
+            many times this is called.
+
+            `chunk` overrides the sub-chunk size for this call.  In a
+            state-only ingest this block has no C x C intra-chunk term, so a
+            larger chunk removes launch overhead; intermediate blocks still
+            need their read.  The math is identical for any C.
             """
             if self.rule != "hebbian":
                 raise ValueError("streaming supports the Hebbian write only")
 
             B, T, d = x.shape
-            H, dh, C = self.h, self.dh, self.chunk
-            q, k, v, g, w = self._project(x, sel)
+            H, dh, C = self.h, self.dh, (chunk or self.chunk)
 
             if state is None:
                 S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
@@ -308,18 +439,29 @@ if torch is not None:
                 S = S.float()
                 prev = prev.float()
 
+            if state_only:
+                k, v, g, w = self._project_state(x, sel)
+                k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
+                for start in range(0, T, C):
+                    sl = slice(start, min(start + C, T))
+                    S = self._chunk_state(
+                        v[:, :, sl], k_prev[:, :, sl],
+                        g[:, :, sl], w[:, :, sl], S)
+                prev = k[:, :, -1].float()
+                return None, (S, prev)
+
+            q, k, v, g, w = self._project(x, sel)
+            k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
             outs = []
             for start in range(0, T, C):
                 sl = slice(start, min(start + C, T))
-                qc, kc, vc = q[:, :, sl], k[:, :, sl], v[:, :, sl]
-                kpc = torch.cat([prev.unsqueeze(2), kc[:, :, :-1]], dim=2)
                 yc, S = self._chunk_forward(
-                    qc, kc, vc, kpc, g[:, :, sl], w[:, :, sl], S
-                )
+                    q[:, :, sl], k[:, :, sl], v[:, :, sl],
+                    k_prev[:, :, sl], g[:, :, sl], w[:, :, sl], S)
                 outs.append(yc)
-                prev = kc[:, :, -1].float()
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
+            prev = k[:, :, -1].float()
             return (
                 self._out_proj(y, x),
                 (S, prev),
@@ -329,7 +471,9 @@ if torch is not None:
         def _scan(self, x, sel=None):
             B, T, d = x.shape
             H, dh = self.h, self.dh
-            q, k, v, g, w = self._project(x, sel)
+            # The reference scan keeps the unfused projections so it stays
+            # bit-identical to `LinearAttn` (the published oracle).
+            q, k, v, g, w = self._project(x, sel, fused=False)
             S = torch.zeros(B, H, dh, dh, device=x.device, dtype=x.dtype)
             prev = torch.zeros(B, H, dh, device=x.device, dtype=x.dtype)
             outs = []

@@ -229,7 +229,7 @@ publication scale.
 | `test_longdoc_task.py` | long-document task unit tests |
 | `delta_rule_check.py` | chunked gated delta vs scan; capacity vs overwrite |
 | `kernel_triton.py` | fused Triton chunked-delta forward; Neumann inverse, autograd |
-| `kernel_bench.py` | scan vs chunked vs SDPA throughput; GPU table with `--gpu` |
+| `kernel_bench.py` | scan vs chunked vs SDPA, fast vs legacy LM step, ingest sweep; GPU with `--gpu` |
 | `capacity_frontier.py` | capacity vs state dim; rank law; shipped-state headroom |
 | `register.py` | bounded exact memory; ring/LFU/novelty admission + eviction |
 | `hybrid_layer.py` | window + register + state read; exact-local, lossy-global |
@@ -521,6 +521,33 @@ million-token document possible on a 16 GB T4: memory is `O(chunk)`, not
 
 ```bash
 python test_chunked.py    # ALL TESTS PASSED
+```
+
+### The speed path (exact, and T4-ready)
+
+`ChunkedLinearAttn(fast=True)` is the default. `fast=False` keeps the reference
+kernel, so the two can be benchmarked on the same machine. The fast path is
+algebra, not approximation:
+
+* one fused QKV GEMM instead of three;
+* a per-token RMS-rescaled output projection, `o(y) = o(y/s)·s`, so the
+  unnormalised read can use fp16 tensor cores under AMP without overflowing;
+  the custom backward is exact in fp32;
+* a state-only last block that skips q, the intra-chunk matrix, the read, the
+  output projection and the MLP when only the state is needed;
+* `head_mask` applies the LM head only to scored query positions.
+
+State-only ingest skips the last block's read, and a larger chunk cuts launch
+overhead; the other blocks still pay an `O(C)` intra term, so the chunk is
+measured. On CPU (`d=448`, 4 layers, T=16,384): `C=64` 3,003 tok/s, **`C=128`
+3,889 tok/s**, `C=256` 3,192, `C=512` 1,806. The default is 128. A real
+training step (B=8, T=1,024) is parity on CPU (`fast` 1,608 vs legacy 1,635
+tok/s), as expected where there are no fp16 tensor cores. **No T4 number is
+claimed:** run the harness on the T4 and record it.
+
+```bash
+python kernel_bench.py --model --gpu --amp   # fast vs legacy, head mask, ingest, peak MB
+python kernel_bench.py --gpu                 # scan vs chunked vs Triton vs SDPA
 ```
 
 ## The selector: removed, and relearned

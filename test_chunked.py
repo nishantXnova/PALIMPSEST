@@ -146,7 +146,6 @@ def test_chunked_delta_rules():
         ch.load_state_dict(ref.state_dict())
         counts.append(sum(p.numel() for p in ch.parameters()))
         x = torch.randn(2, 19, 32, generator=torch.Generator().manual_seed(7))
-        target = torch.randn(2, 19, 32, generator=torch.Generator().manual_seed(8))
 
         outputs, grads = [], []
         for model in (ref, ch):
@@ -223,28 +222,38 @@ def test_fp16_overflow_guard():
 
 
 def test_read_overflow_guard():
-    """The unnormalised read can exceed fp16; the output projection is fp32.
+    """The unnormalised read can exceed fp16; the projection must survive.
 
-    `_out_proj` must not cast its input to fp16, and it must stay differentiable.
+    A 1e6-magnitude read must stay finite in both the output and the gradient,
+    and the scaled projection must match the plain fp32 projection for normal
+    magnitudes.  The read is rescaled by its per-token RMS so the GEMM can run
+    on tensor cores; the custom backward makes that exact.
     """
     d, h, C = 32, 2, 8
     attn = ChunkedLinearAttn(d, h, chunk=C)
     B, T, dh = 2, 5, d // h
     x = torch.zeros(B, T, d)
-    y = torch.full((B, h, T, dh), 1e6)
+    y = torch.full((B, h, T, dh), 1e6, requires_grad=True)
     flat = y.transpose(1, 2).reshape(B, T, d)
 
     raw = torch.nn.functional.linear(flat.half(), attn.o.weight.half())
     assert not torch.isfinite(raw).all(), "case is not extreme enough"
 
-    y = y.requires_grad_(True)
     with torch.autocast("cpu", dtype=torch.float16):
         out = attn._out_proj(y, x)
     assert out.dtype == torch.float32, f"output projection ran in {out.dtype}"
-    assert torch.isfinite(out).all(), "fp32 output projection overflowed"
+    assert torch.isfinite(out).all(), "scaled output projection overflowed"
     out.sum().backward()
     assert torch.isfinite(y.grad).all(), "no finite gradient through _out_proj"
-    print("  read overflow guard (1e6 read stays finite in fp32): ok\n")
+
+    # Exactness for a normal-magnitude read (no autocast -> fp32 path).
+    y2 = torch.randn(B, h, T, dh, requires_grad=True)
+    ref = torch.nn.functional.linear(
+        y2.transpose(1, 2).reshape(B, T, d), attn.o.weight)
+    got = attn._out_proj(y2, x)
+    rel = (got - ref).abs().max().item() / max(1e-8, ref.abs().max().item())
+    assert rel < 1e-6, f"scaled projection is not exact in fp32: {rel:.2e}"
+    print("  read overflow guard (1e6 read stays finite; fp32 exact): ok\n")
 
 
 def test_delta_autocast_guard():
@@ -303,7 +312,7 @@ def test_stream():
             cuts = sorted({0, 1, 3, 5, T // 2, T - 2, T})
             cuts = [c for c in cuts if 0 <= c <= T]
             y_parts, state = [], None
-            for a, b in zip(cuts[:-1], cuts[1:]):
+            for a, b in zip(cuts[:-1], cuts[1:], strict=True):
                 if b > a:
                     y, state = ch.forward_stream(x[:, a:b], state)
                     y_parts.append(y)
@@ -345,26 +354,27 @@ def test_lm_stream():
 def bench():
     torch.set_num_threads(max(1, torch.get_num_threads()))
     d, h, B = 128, 8, 4
+
+    def run(model, x, target):
+        model.zero_grad(set_to_none=True)
+        ((model(x) - target) ** 2).mean().backward()
+        return model
+
     for T in (256, 512):
         x = torch.randn(B, T, d)
         target = torch.randn(B, T, d)
 
-        def run(model):
-            model.zero_grad(set_to_none=True)
-            ((model(x) - target) ** 2).mean().backward()
-            return model
-
         ref, ch = _pair(d, h)
         ch.chunk = 64
         for model in (ref, ch):
-            run(model)                              # warmup
+            run(model, x, target)                   # warmup
         t0 = time.time()
         for _ in range(3):
-            run(ref)
+            run(ref, x, target)
         t_ref = (time.time() - t0) / 3
         t0 = time.time()
         for _ in range(3):
-            run(ch)
+            run(ch, x, target)
         t_ch = (time.time() - t0) / 3
         print(f"  T={T:4d}  scan {t_ref*1000:7.1f} ms  chunked {t_ch*1000:7.1f} ms  "
               f"speedup {t_ref/t_ch:5.1f}x")

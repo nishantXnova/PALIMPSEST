@@ -163,9 +163,11 @@ Bound the claim three ways:
    (0.048) are far outside the ≤0.004 linear seed spread. The learned-position
    row above is a baseline, not a finding: it collapses because positions `T+`
    were never trained.
-3. The linear arm is slower per token (~81K vs 145K at `T=1024`) and needs more
-   training memory (~4.8 GB vs 2.3 GB, activations not state), so this does not
-   flatter it on compute.
+3. The linear arm was slower per token (~81K vs 145K at `T=1024`) and needed
+   more training memory (~4.8 GB vs 2.3 GB, activations not state) in that run.
+   That run predates the fast path (below), which targets exactly those two
+   axes, but **the T4 re-measurement is not in yet**; do not read the CPU parity
+   table as a GPU win.
 
 **300 steps, 1 seed**, for reference - the earlier run, ~7.5M params:
 
@@ -211,6 +213,59 @@ short-context one.
 skip the output head, so a document can be streamed in chunks with `O(chunk)`
 memory instead of `O(context)`. That is what makes the 1M-token eval possible
 on a 16 GB T4.
+
+### The speed path: exact skips and tensor-core projection
+
+`ChunkedLinearAttn(fast=True)` is the default, and `fast=False` keeps the
+reference implementation so the two can be compared on the same machine. The
+fast path is algebraic, not an approximation:
+
+* **one fused QKV GEMM** instead of three (`(T × 3d)` once, not `(T × d)` three
+  times): same FLOPs, a third of the launches, a wider tensor-core tile;
+* **overflow-safe output projection**: the read is per-token RMS-rescaled,
+  `o(y) = o(y/s) · s`, so the `d × d` projection can run in fp16 on tensor
+  cores under AMP without the unnormalised read overflowing. The custom
+  backward is exact in fp32, and the reference fp32 path remains for parity;
+* **state-only last block**: when only the fast-weight state is needed, the
+  final block skips q, the intra-chunk matrix, the read, the output projection
+  and the MLP. The write depends only on k, v, g and w, so this is exact;
+* **scored-position LM head**: `head_mask` computes logits only for the
+  supervised query tokens, never for the whole document.
+
+The last block's state-only ingest skips its `C × C` intra-chunk term; the
+intermediate blocks still need their read, so a larger chunk trades more intra
+work for fewer launches. Measured on CPU (`torch 2.15.0+cpu`,
+`d=448 h=7 layers=4 dff=1792`, B=1, T=16,384):
+
+| ingest chunk | tok/s | wall ms |
+|---|---|---|
+| 64 | 3,003 | 5,456 |
+| **128** | **3,889** | **4,213** |
+| 256 | 3,192 | 5,133 |
+| 512 | 1,806 | 9,070 |
+
+That is a **1.29×** exact ingest win at `C=128`; the default for
+`forward_stream(..., state_only=True)` is now 128, tunable per call.
+
+A real training step at the same width (B=8, T=1,024) is parity on CPU, where
+there are no fp16 tensor cores to exploit:
+
+| path | training tok/s | step ms |
+|---|---|---|
+| fast | 1,608 | 5,095 |
+| legacy (`fast=False`) | 1,635 | 5,011 |
+
+**No T4 throughput or peak-memory number is claimed here.** The fp16/fused
+wins are GPU-specific and must be measured on a T4 with the harness:
+
+```bash
+python kernel_bench.py --model --gpu --amp          # fast vs legacy, head mask, ingest
+python kernel_bench.py --gpu                        # kernel table incl. Triton
+```
+
+The harness prints training tok/s, step ms, ingest tok/s by chunk, and peak
+MB, so the short-context wall (#3) and the training-memory wall (#4) can be
+scored with measured numbers instead of estimates.
 
 ## The write policy is learnable
 
@@ -738,6 +793,11 @@ not a learned decay horizon.
 * chain following: 11-hop extrapolation from 4-hop training; 1-hop training composes
 * V=16 scaling: the same mechanism holds on a 16-node graph (0.98 at L10)
 * chunked kernel: exact against the scan (`~1e-6`), gradients `~7e-7`, 8-11× CPU speedup
+* speed path: fused QKV, scaled fp16 output projection and state-only ingest are
+  parity-checked against the reference in `tests/test_speed_paths.py` and
+  `test_chunked.py`; state-only ingest at `C=128` is 1.29× on CPU, training is
+  parity on CPU. **GPU throughput is not measured yet**; `kernel_bench.py
+  --model --gpu --amp` is the T4 command.
 * long-document QA pipeline: 119K Palimpsest with 8 KB state scores 1.00 at
   8,192 tokens, 0.75 at 32,768, 0.09 at 131,072; before stage 2 the failure is
   retention-gate decay (`g≈0.97`), not state size; dense degrades past its

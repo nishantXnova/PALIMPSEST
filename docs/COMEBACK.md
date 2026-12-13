@@ -18,8 +18,8 @@ ecosystem — all engineering, none of them information-theoretic.
 |---|---|---|---|---|
 | 1 | **Scale is unproven** | 7–10M parameters only; TinyStories; no 100M+ perplexity run | Critical | Nobody adopts an architecture with no scaling curve. A 10M result is a proof of concept, not a model. |
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
-| 3 | **Short-context throughput** | ~81K vs ~145K tok/s at T=1,024 on a T4 | High | At the lengths where most tokens actually live, the linear arm is *slower*. The crossover is the whole argument. |
-| 4 | **Training memory** | ~4.8 GB vs ~2.3 GB (activations, not state) | High | It is cheaper to *infer* and more expensive to *train*. That inverts the usual pitch. |
+| 3 | **Short-context throughput** | ~81K vs ~145K tok/s at T=1,024 on a T4 (pre-fast-path run) | High → Medium | At the lengths where most tokens actually live, the linear arm was *slower*. The fast path (fused QKV, fp16-safe read, scored-position head) targets this; CPU parity is measured, the T4 re-run is the open number. |
+| 4 | **Training memory** | ~4.8 GB vs ~2.3 GB (activations, not state) | High → Medium | The scored-position head removes the `T × vocab` logits, and the streamed ingest skips the read/MLP. The T4 peak must be re-measured, not assumed. |
 | 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask; two-stage calibration. **A learned per-token gate now matches the oracle on a controlled recall task** (`learned_selector.py`) | High → Medium | The 1M run still used the supervisor, but the mask is demonstrably learnable from the task loss alone. The remaining step is to train the long-document run without it. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
@@ -122,8 +122,10 @@ instruction-following tasks.
 
 ### 3. The kernel that wins (the speed)
 A fused chunked-delta Triton kernel with no materialized T×T matrix, fused
-gates, and IO-aware tiling. Target: beat FlashAttention-2 at 8K–32K on T4 and
-A100. Flips walls #3 and #4 into wins and makes the crossover honest.
+gates, and IO-aware tiling. The exact two-thirds — fused QKV, fp16-safe read
+projection, state-only ingest, scored-position head — is implemented and
+parity-checked. Target: beat FlashAttention-2 at 8K–32K on T4 and A100. Flips
+walls #3 and #4 into wins and makes the crossover honest.
 
 ### 4. Test-time memory (the thing transformers cannot do)
 The state updates at inference on the user's documents, no gradients, no

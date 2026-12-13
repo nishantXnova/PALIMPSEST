@@ -34,7 +34,6 @@ import torch.nn.functional as F
 
 from chunked_linear_attn import ChunkedLinearAttn
 
-
 # torch >= 2.0 moved AMP under torch.amp; keep a fallback for older builds.
 _NEW_AMP = hasattr(torch, "amp") and hasattr(torch.amp, "GradScaler")
 
@@ -151,7 +150,7 @@ class LinearAttn(nn.Module):
 
 class Block(nn.Module):
     def __init__(self, d, h, dff, kind, delta=False, chunk=64, scan=False,
-                 rope=False, rule="hebbian"):
+                 rope=False, rule="hebbian", fast=True):
         super().__init__()
         self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
         if kind == "softmax":
@@ -159,7 +158,8 @@ class Block(nn.Module):
         elif scan:
             self.attn = LinearAttn(d, h, delta, rule)
         else:
-            self.attn = ChunkedLinearAttn(d, h, delta, chunk=chunk, rule=rule)
+            self.attn = ChunkedLinearAttn(
+                d, h, delta, chunk=chunk, rule=rule, fast=fast)
         self.mlp = nn.Sequential(nn.Linear(d, dff), nn.GELU(), nn.Linear(dff, d))
 
     def forward(self, x, sel=None):
@@ -169,11 +169,19 @@ class Block(nn.Module):
             x = x + self.attn(self.ln1(x), sel)
         return x + self.mlp(self.ln2(x))
 
-    def forward_stream(self, x, state=None, sel=None):
+    def forward_stream(self, x, state=None, sel=None, state_only=False,
+                       chunk=None):
+        if state_only:
+            # Only the recurrent state is needed; skip the read and the MLP.
+            _, state = self.attn.forward_stream(
+                self.ln1(x), state, sel, state_only=True, chunk=chunk)
+            return x, state
         if sel is None:
-            a, state = self.attn.forward_stream(self.ln1(x), state)
+            a, state = self.attn.forward_stream(
+                self.ln1(x), state, chunk=chunk)
         else:
-            a, state = self.attn.forward_stream(self.ln1(x), state, sel)
+            a, state = self.attn.forward_stream(
+                self.ln1(x), state, sel, chunk=chunk)
         x = x + a
         return x + self.mlp(self.ln2(x)), state
 
@@ -181,9 +189,10 @@ class Block(nn.Module):
 class LM(nn.Module):
     def __init__(self, vocab, d, h, n_layer, dff, kind, delta=False,
                  max_T=4096, chunk=64, scan=False, use_pos=True, rope=False,
-                 rule="hebbian"):
+                 rule="hebbian", fast=True):
         super().__init__()
         self.vocab, self.chunk, self.use_pos = vocab, chunk, use_pos
+        self.fast = fast
         self.E = nn.Embedding(vocab, d)
         self.pos = nn.Embedding(max_T, d) if use_pos else None
         # One token-role selector, computed from the embedding and shared by
@@ -197,7 +206,7 @@ class LM(nn.Module):
             nn.init.zeros_(self.wn.weight)
             nn.init.constant_(self.wn.bias, 10.0)
         self.blocks = nn.ModuleList(
-            [Block(d, h, dff, kind, delta, chunk, scan, rope, rule)
+            [Block(d, h, dff, kind, delta, chunk, scan, rope, rule, fast)
              for _ in range(n_layer)])
         self.lnf = nn.LayerNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)
@@ -211,7 +220,14 @@ class LM(nn.Module):
             sel = (sel > 0.5).to(sel.dtype)
         return sel
 
-    def forward(self, x):
+    def forward(self, x, head_mask=None):
+        """Full-sequence forward.
+
+        `head_mask` (B, T) bool restricts the LM head and loss to the tokens
+        that are actually scored.  The long-document task supervises only the
+        query positions, so this skips a head over the whole document.  With
+        `head_mask=None` every position is scored, as before.
+        """
         B, T = x.shape
         h = self.E(x)
         sel = self._selector(h)
@@ -219,32 +235,49 @@ class LM(nn.Module):
             h = h + self.pos(torch.arange(T, device=x.device))[None]
         for b in self.blocks:
             h = b(h, sel)
-        return self.head(self.lnf(h))
+        h = self.lnf(h)
+        if head_mask is not None:
+            h = h[head_mask]
+        return self.head(h)
 
     def forward_stream(self, x, states=None, last_only=False, pos_offset=0,
-                       return_logits=True):
+                       return_logits=True, state_only=True, chunk=None):
         """Constant-memory forward for the linear arm.
 
         Feeds `x` through all layers in chunks, carrying one (S, prev) state
         per block.  Only the last chunk is kept when `last_only=True`, so peak
         memory does not grow with the number of tokens streamed.  With
-        `return_logits=False` the head is skipped entirely: useful for
-        streaming a long document whose outputs are discarded.
+        `return_logits=False` the head is skipped entirely, the intermediate
+        hidden states are not collected, and the final block updates its state
+        without computing a read or an MLP: useful for streaming a long
+        document whose outputs are discarded.
+
+        `chunk` overrides both the outer slice and the attention sub-chunk.
+        The last block skips its read and intra-chunk term, and a larger chunk
+        cuts launch overhead; the other blocks still pay an `O(C)` intra term,
+        so the best C is measured, not assumed (128 on CPU).
         """
         B, T = x.shape
         if states is None:
             states = [None] * len(self.blocks)
+        n_blocks = len(self.blocks)
+        step = chunk or self.chunk
         outs = []
-        for start in range(0, T, self.chunk):
-            end = min(start + self.chunk, T)
+        for start in range(0, T, step):
+            end = min(start + step, T)
             h = self.E(x[:, start:end])
             sel = self._selector(h)
             if self.use_pos:
                 h = h + self.pos(
                     torch.arange(start, end, device=x.device) + pos_offset)[None]
             for i, b in enumerate(self.blocks):
-                h, states[i] = b.forward_stream(h, states[i], sel)
-            if not last_only or end == T:
+                # Ingest only needs the state; the last block's read feeds
+                # nothing (head skipped, no later layer), so skip it exactly.
+                skip_read = (
+                    (not return_logits) and state_only and (i == n_blocks - 1))
+                h, states[i] = b.forward_stream(
+                    h, states[i], sel, skip_read, chunk=chunk)
+            if return_logits and (not last_only or end == T):
                 outs.append(h)
         if not return_logits:
             return None, states
@@ -347,7 +380,7 @@ def train_arm(kind, data, args, device, delta=False, seed=0, arm_name=None,
             eval_ts = [t for t in eval_ts if t <= args.max_T]
     eval_ts = sorted(set(eval_ts))
 
-    print("  length generalisation (train T=%d):" % args.T)
+    print(f"  length generalisation (train T={args.T}):")
     val = {}
     eval_peak = {}
     for T in eval_ts:

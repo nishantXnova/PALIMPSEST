@@ -116,6 +116,171 @@ def print_rows(rows, device):
         print(f"  {name:<8} {t:>6}  {tps:>10.0f}  {rel:>8.2f}x {peak_s}")
 
 
+def _build_lm(args, fast, device, max_T, delta=True, use_pos=True):
+    from t4_experiment import LM
+
+    return LM(
+        256,
+        args.model_d,
+        args.model_h,
+        args.model_layers,
+        args.model_dff,
+        "linear",
+        delta=delta,
+        max_T=max_T,
+        chunk=args.chunk,
+        use_pos=use_pos,
+        rule="delta" if delta else "hebbian",
+        fast=fast,
+    ).to(device)
+
+
+def model_step_bench(model, T, B, device, amp, iters=3):
+    """Time a real LM training step: forward, backward, AdamW, scaler."""
+    from t4_experiment import autocast_ctx, make_scaler, peak_mb
+
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    scaler = make_scaler(amp and device == "cuda")
+    x = torch.randint(0, 256, (B, T), device=device)
+    y = torch.randint(0, 256, (B, T), device=device)
+
+    def step():
+        with autocast_ctx(amp and device == "cuda"):
+            loss = F.cross_entropy(model(x).reshape(-1, 256), y.reshape(-1))
+        opt.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(opt)
+        scaler.update()
+
+    # Warm up (allocator, cuDNN autotune, AMP caches).
+    step()
+    step()
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(iters):
+        step()
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    secs = (time.perf_counter() - t0) / iters
+    return B * T / secs, secs * 1e3, peak_mb(device)
+
+
+def model_masked_step_bench(model, T, B, device, amp, frac=0.01, iters=3):
+    """Training step that scores only `frac` of positions (long-doc task)."""
+    from t4_experiment import autocast_ctx, make_scaler, peak_mb
+
+    opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
+    scaler = make_scaler(amp and device == "cuda")
+    x = torch.randint(0, 256, (B, T), device=device)
+    y = torch.randint(0, 256, (B, T), device=device)
+    n_score = max(1, int(T * frac))
+    if frac >= 1.0:
+        mask = None
+    else:
+        mask = torch.zeros(B, T, dtype=torch.bool, device=device)
+        mask[:, :n_score] = True
+
+    def step():
+        with autocast_ctx(amp and device == "cuda"):
+            if mask is None:
+                loss = F.cross_entropy(
+                    model(x).reshape(-1, 256), y.reshape(-1))
+            else:
+                logits = model(x, head_mask=mask)
+                loss = F.cross_entropy(logits, y[mask])
+        opt.zero_grad(set_to_none=True)
+        scaler.scale(loss).backward()
+        scaler.unscale_(opt)
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        scaler.step(opt)
+        scaler.update()
+
+    step()
+    step()
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    t0 = time.perf_counter()
+    for _ in range(iters):
+        step()
+    if torch.cuda.is_available():
+        torch.cuda.synchronize()
+    secs = (time.perf_counter() - t0) / iters
+    return B * T / secs, secs * 1e3, peak_mb(device), n_score / T
+
+
+def model_ingest_bench(model, T, B, device, state_only=True, chunk=None):
+    """Time constant-memory ingest (forward only, head skipped)."""
+    from t4_experiment import peak_mb
+
+    x = torch.randint(0, 256, (B, T), device=device)
+    with torch.no_grad():
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+        t0 = time.perf_counter()
+        model.forward_stream(
+            x, None, return_logits=False, state_only=state_only, chunk=chunk)
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        secs = time.perf_counter() - t0
+        peak = peak_mb(device)
+    return B * T / secs, secs * 1e3, peak
+
+
+def run_model_bench(args, device):
+    amp = args.amp
+    train_T, train_B, ingest_T = args.T, args.batch, args.ingest_T
+    print(
+        f"\n  model: d={args.model_d} h={args.model_h} "
+        f"layers={args.model_layers} dff={args.model_dff} "
+        f"chunk={args.chunk}")
+    if not args.ingest_only:
+        print(
+            f"  training step: B={train_B} T={train_T} "
+            f"amp={'on' if amp and device == 'cuda' else 'off'}")
+        print("  path      tok/s    step ms   peak MB")
+        models = {}
+        for name, fast in (("fast", True), ("legacy", False)):
+            model = _build_lm(args, fast, device, max_T=train_T, delta=True)
+            models[name] = model
+            tps, ms, peak = model_step_bench(
+                model, train_T, train_B, device, amp)
+            peak_s = f"{peak:8.0f}" if peak is not None else "       -"
+            print(f"  {name:<8} {tps:>10.0f}  {ms:>8.1f} {peak_s}")
+
+        print(
+            f"\n  long-doc head mask: score {args.head_frac:.0%} of positions "
+            f"(fast path)")
+        print("  mode       tok/s    step ms   peak MB")
+        for mode, frac in (("full", 1.0), ("masked", args.head_frac)):
+            tps, ms, peak, _ = model_masked_step_bench(
+                models["fast"], train_T, train_B, device, amp, frac=frac)
+            peak_s = f"{peak:8.0f}" if peak is not None else "       -"
+            print(f"  {mode:<8} {tps:>10.0f}  {ms:>8.1f} {peak_s}")
+
+    print(
+        "\n  ingest (forward only, head skipped, B=1; Hebbian stream path):")
+    print("  path     mode    chunk       T     tok/s   wall ms   peak MB")
+    for name, fast in (("fast", True), ("legacy", False)):
+        model = _build_lm(
+            args, fast, device, max_T=args.chunk, delta=False, use_pos=False)
+        for mode, state_only in (("state", True), ("full", False)):
+            chunks = [args.chunk]
+            if state_only and args.ingest_chunk != args.chunk:
+                chunks.append(args.ingest_chunk)
+            for ck in chunks:
+                tps, ms, peak = model_ingest_bench(
+                    model, ingest_T, 1, device, state_only=state_only,
+                    chunk=ck)
+                peak_s = f"{peak:8.0f}" if peak is not None else "       -"
+                print(
+                    f"  {name:<7} {mode:<7} {ck:>5} {ingest_T:>7} "
+                    f"{tps:>10.0f} {ms:>9.0f} {peak_s}")
+    return
+
+
 def memory_arithmetic(d=64, t=1_048_576):
     state = d * d * 4  # bytes, fp32, one head
     kv = 2 * t * d * 2  # K and V, fp16, one head
@@ -130,11 +295,36 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--gpu", action="store_true")
     ap.add_argument("--d", type=int, default=64)
+    ap.add_argument("--model", action="store_true",
+                    help="benchmark a full LM training step and ingest")
+    ap.add_argument("--amp", action="store_true",
+                    help="fp16 autocast for the model benchmark (CUDA)")
+    ap.add_argument("--T", type=int, default=1024)
+    ap.add_argument("--batch", type=int, default=16)
+    ap.add_argument("--ingest-T", type=int, default=1 << 20)
+    ap.add_argument("--chunk", type=int, default=64)
+    ap.add_argument("--ingest-chunk", type=int, default=128,
+                    help="state-only ingest chunk; last block has no C x C "
+                         "term, others trade intra work for fewer launches")
+    ap.add_argument("--model-d", type=int, default=448)
+    ap.add_argument("--model-h", type=int, default=7)
+    ap.add_argument("--model-layers", type=int, default=4)
+    ap.add_argument("--model-dff", type=int, default=1792)
+    ap.add_argument("--head-frac", type=float, default=0.01,
+                    help="fraction of positions scored in the masked step")
+    ap.add_argument("--ingest-only", action="store_true",
+                    help="skip the training-step table")
     args = ap.parse_args()
 
     device = "cuda" if (args.gpu and torch.cuda.is_available()) else "cpu"
     if args.gpu and device != "cuda":
         print("CUDA is not available; running the CPU table instead.")
+    if args.model:
+        # The 1M ingest path is only affordable on a GPU; keep CPU quick.
+        if device == "cpu" and args.ingest_T > (1 << 14):
+            args.ingest_T = 1 << 14
+        run_model_bench(args, device)
+        return
     lengths = [256, 1024, 4096] if device == "cpu" else [1024, 4096, 16384]
     if device == "cpu":
         print(

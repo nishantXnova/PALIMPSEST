@@ -65,7 +65,6 @@ import torch.nn.functional as F
 
 from t4_experiment import LM, autocast_ctx, make_scaler, peak_mb
 
-
 # ---------------------------------------------------------------------------
 # presets
 # ---------------------------------------------------------------------------
@@ -260,7 +259,8 @@ def eval_stream(model, args, cfg, L, device, gen):
         for _ in range(args.eval_batches):
             pair_x, qkey, qval = make_query(B, N, K, gen, device)
             _, states = model.forward_stream(
-                pair_x, None, return_logits=False)
+                pair_x, None, return_logits=False,
+                chunk=args.ingest_chunk)
 
             remaining = F
             while remaining > 0:
@@ -268,7 +268,8 @@ def eval_stream(model, args, cfg, L, device, gen):
                 fill = fill_base(K) + torch.randint(
                     0, FV, (B, c), generator=gen, device=device)
                 _, states = model.forward_stream(
-                    fill, states, return_logits=False)
+                    fill, states, return_logits=False,
+                    chunk=args.ingest_chunk)
                 remaining -= c
 
             logits, _ = model.forward_stream(
@@ -612,8 +613,10 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         w_captures.clear()
         g_captures.clear()
         with autocast_ctx(args.fp16 and device == "cuda"):
-            logits = model(x)
-            ce_loss = F.cross_entropy(logits[mask], y[mask])
+            # Only the query positions are scored.  Projecting the head at
+            # every document position is pure waste, so select first.
+            logits = model(x, head_mask=mask)
+            ce_loss = F.cross_entropy(logits, y[mask])
         loss = ce_loss
         if w_captures and args.filler_write_penalty > 0:
             # Only value tokens should write: they are the tokens whose
@@ -675,7 +678,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         tokens += args.batch * x.shape[1]
         if step % args.log_every == 0 or step == steps - 1:
             with torch.no_grad():
-                pred = logits[mask].argmax(-1)
+                pred = logits.argmax(-1)
                 acc = (pred == y[mask]).float().mean().item()
             print(f"  step {step:6d}/{steps}  loss {ce_loss.item():.3f}  "
                   f"batch_acc {acc:.2f}  {time.time()-t0:.0f}s")
@@ -752,6 +755,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         "dff": cfg["dff"], "params": n, "state_kb": state_kb,
         "steps": steps, "T_train": T_train, "tokens": tokens,
         "lr": arm_lr,
+        "ingest_chunk": args.ingest_chunk,
         "train_loss": (last_finite_loss if last_finite_loss is not None
                        else float("nan")),
         "skipped_steps": skipped, "train_s": train_s,
@@ -889,6 +893,9 @@ def main():
     ap.add_argument("--chunk", type=int, default=0,
                     help="chunk size for the exact chunked kernel (0 = preset)")
     ap.add_argument("--stream-chunk", type=int, default=0)
+    ap.add_argument("--ingest-chunk", type=int, default=128,
+                    help="state-only ingest chunk; the last block has no C x C "
+                         "term, the others trade intra work for fewer launches")
     ap.add_argument("--dense-max-len", type=int, default=0)
     ap.add_argument("--eval-batch", type=int, default=0)
     ap.add_argument("--eval-batches", type=int, default=0)
