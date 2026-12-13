@@ -155,6 +155,8 @@ def model_step_bench(model, T, B, device, amp, iters=3):
         scaler.update()
 
     # Warm up (allocator, cuDNN autotune, AMP caches).
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     step()
     step()
     if torch.cuda.is_available():
@@ -198,6 +200,8 @@ def model_masked_step_bench(model, T, B, device, amp, frac=0.01, iters=3):
         scaler.step(opt)
         scaler.update()
 
+    if torch.cuda.is_available():
+        torch.cuda.reset_peak_memory_stats()
     step()
     step()
     if torch.cuda.is_available():
@@ -237,16 +241,31 @@ def run_model_bench(args, device):
         f"layers={args.model_layers} dff={args.model_dff} "
         f"chunk={args.chunk}")
     if not args.ingest_only:
+        train_rows = []
+        masked_rows = []
+        model = _build_lm(args, True, device, max_T=train_T, delta=True)
+        tps, ms, peak = model_step_bench(
+            model, train_T, train_B, device, amp)
+        train_rows.append(("fast", tps, ms, peak))
+        for mode, frac in (("full", 1.0), ("masked", args.head_frac)):
+            tps, ms, peak, _ = model_masked_step_bench(
+                model, train_T, train_B, device, amp, frac=frac)
+            masked_rows.append((mode, tps, ms, peak))
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+        model = _build_lm(args, False, device, max_T=train_T, delta=True)
+        tps, ms, peak = model_step_bench(
+            model, train_T, train_B, device, amp)
+        train_rows.append(("legacy", tps, ms, peak))
+        del model
+
         print(
             f"  training step: B={train_B} T={train_T} "
             f"amp={'on' if amp and device == 'cuda' else 'off'}")
         print("  path      tok/s    step ms   peak MB")
-        models = {}
-        for name, fast in (("fast", True), ("legacy", False)):
-            model = _build_lm(args, fast, device, max_T=train_T, delta=True)
-            models[name] = model
-            tps, ms, peak = model_step_bench(
-                model, train_T, train_B, device, amp)
+        for name, tps, ms, peak in train_rows:
             peak_s = f"{peak:8.0f}" if peak is not None else "       -"
             print(f"  {name:<8} {tps:>10.0f}  {ms:>8.1f} {peak_s}")
 
@@ -254,9 +273,7 @@ def run_model_bench(args, device):
             f"\n  long-doc head mask: score {args.head_frac:.0%} of positions "
             f"(fast path)")
         print("  mode       tok/s    step ms   peak MB")
-        for mode, frac in (("full", 1.0), ("masked", args.head_frac)):
-            tps, ms, peak, _ = model_masked_step_bench(
-                models["fast"], train_T, train_B, device, amp, frac=frac)
+        for mode, tps, ms, peak in masked_rows:
             peak_s = f"{peak:8.0f}" if peak is not None else "       -"
             print(f"  {mode:<8} {tps:>10.0f}  {ms:>8.1f} {peak_s}")
 
@@ -267,17 +284,21 @@ def run_model_bench(args, device):
         model = _build_lm(
             args, fast, device, max_T=args.chunk, delta=False, use_pos=False)
         for mode, state_only in (("state", True), ("full", False)):
+            t_mode = ingest_T if state_only else args.full_ingest_T
             chunks = [args.chunk]
             if state_only and args.ingest_chunk != args.chunk:
                 chunks.append(args.ingest_chunk)
             for ck in chunks:
                 tps, ms, peak = model_ingest_bench(
-                    model, ingest_T, 1, device, state_only=state_only,
+                    model, t_mode, 1, device, state_only=state_only,
                     chunk=ck)
                 peak_s = f"{peak:8.0f}" if peak is not None else "       -"
                 print(
-                    f"  {name:<7} {mode:<7} {ck:>5} {ingest_T:>7} "
+                    f"  {name:<7} {mode:<7} {ck:>5} {t_mode:>7} "
                     f"{tps:>10.0f} {ms:>9.0f} {peak_s}")
+        del model
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
     return
 
 
@@ -302,6 +323,8 @@ def main() -> None:
     ap.add_argument("--T", type=int, default=1024)
     ap.add_argument("--batch", type=int, default=16)
     ap.add_argument("--ingest-T", type=int, default=1 << 20)
+    ap.add_argument("--full-ingest-T", type=int, default=1 << 14,
+                    help="shorter T for the full (non-state-only) ingest row")
     ap.add_argument("--chunk", type=int, default=64)
     ap.add_argument("--ingest-chunk", type=int, default=128,
                     help="state-only ingest chunk; last block has no C x C "
