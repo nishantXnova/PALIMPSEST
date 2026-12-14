@@ -229,7 +229,9 @@ if torch is not None:
             g = torch.sigmoid(self.wg(x)).transpose(1, 2)   # B,H,T
             w = torch.sigmoid(self.ww(x))                   # B,T,H
             if sel is not None:
-                w = w * sel                                 # token-role mask
+                # The selector is fp32 (its gradient dies in fp16); cast it to
+                # the write-gate dtype so the state math stays fp16 under AMP.
+                w = w * sel.to(w.dtype)                     # token-role mask
             return q, k, v, g, w.transpose(1, 2)
 
         def _project_state(self, x, sel=None):
@@ -248,7 +250,7 @@ if torch is not None:
             g = torch.sigmoid(self.wg(x)).transpose(1, 2)
             w = torch.sigmoid(self.ww(x))
             if sel is not None:
-                w = w * sel
+                w = w * sel.to(w.dtype)
             return k, v, g, w.transpose(1, 2)
 
 

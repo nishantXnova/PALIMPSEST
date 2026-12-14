@@ -393,12 +393,14 @@ fit was unaffected because it computes `binary_cross_entropy_with_logits` on the
 **logit**, whose gradient at saturation is `sigmoid(x) - y ≈ 1`, not `s(1-s)`.
 
 The fix is to compute the selector in fp32 outside autocast
-(`torch.autocast(..., enabled=False)`), returning a mask in the activation
-dtype. The forward value is still 1.0 in fp16, so deployment is unchanged; only
-the backward path becomes live. A CPU bf16-autocast reproduction shows the
-before/after directly: gradient `0.0` before, `0.0102` after. Regression tests
-`TestSelectorUnderAutocast` cover it. The T4 re-run is the next paid step; the
-1M result still uses the supervised selector until it lands.
+(`torch.autocast(..., enabled=False)`) and cast the mask to the write-gate dtype
+where it is applied, so the fp16 state math and memory are unchanged. The
+forward value is still 1.0 in fp16, so deployment is unchanged; only the
+backward path becomes live. A CPU bf16-autocast reproduction shows the
+before/after directly: gradient `0.0` before, `0.0102` after, including through
+a full model forward. Regression tests `TestSelectorUnderAutocast` cover it.
+The T4 re-run is the next paid step; the 1M result still uses the supervised
+selector until it lands.
 
 ## Long-document QA: what the decisive experiment measures
 

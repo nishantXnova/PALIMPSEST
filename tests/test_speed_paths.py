@@ -117,7 +117,6 @@ class TestSelectorUnderAutocast(unittest.TestCase):
         # rounds to exactly 1.0, so the derivative is exactly 0.
         with torch.autocast("cpu", dtype=torch.bfloat16):
             sel = model._selector(h)
-        self.assertEqual(sel.dtype, h.dtype)
         # The forward value is still ~1, so stage-1 writes are unchanged.
         self.assertGreater(sel.min().item(), 0.999)
         sel.float().sum().backward()
@@ -125,6 +124,18 @@ class TestSelectorUnderAutocast(unittest.TestCase):
         self.assertIsNotNone(grad)
         self.assertGreater(grad.abs().sum().item(), 0.0,
                            "selector received no gradient under autocast")
+
+    def test_full_forward_reaches_the_selector_under_autocast(self) -> None:
+        torch.manual_seed(0)
+        model = self._model()
+        x = torch.randint(0, 64, (2, 7))
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            logits = model(x)
+        self.assertTrue(torch.isfinite(logits).all())
+        logits.float().square().mean().backward()
+        grad = model.wn.weight.grad
+        self.assertIsNotNone(grad)
+        self.assertGreater(grad.abs().sum().item(), 0.0)
 
     def test_hard_selector_is_exactly_one_at_init(self) -> None:
         model = self._model()

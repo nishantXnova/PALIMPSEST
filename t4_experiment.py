@@ -220,7 +220,8 @@ class LM(nn.Module):
         learnable selector receives **no gradient at all** under AMP.  That
         silently froze the task-loss stage-2 fit on a T4 (300 steps, gate
         pinned at 1.0).  Computing the gate in fp32 keeps the derivative
-        (`4.5e-5`) alive while the returned mask still matches `h`'s dtype.
+        (`4.5e-5`) alive.  The mask is cast to the write-gate dtype where it is
+        applied, so the fp16 state math is unchanged.
         """
         if self.wn is None:
             return None
@@ -228,7 +229,7 @@ class LM(nn.Module):
             sel = torch.sigmoid(self.wn(h.float()))
         if self.hard_selector:
             sel = (sel > 0.5).to(sel.dtype)
-        return sel.to(h.dtype)
+        return sel
 
     def forward(self, x, head_mask=None):
         """Full-sequence forward.
