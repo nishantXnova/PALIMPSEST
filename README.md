@@ -585,11 +585,14 @@ python kernel_bench.py --model --gpu --amp   # fast vs legacy, head mask, ingest
 python kernel_bench.py --gpu                 # scan vs chunked vs Triton vs SDPA
 ```
 
-## The selector: removed, and relearned
+## The selector: learnable in a controlled task, still supervised at 10M
 
 The one caveat that mattered most: the long-document result used a **supervised
 token-role selector** to decide which tokens enter the state. `learned_selector.py`
-deletes it and asks whether the write mask is learnable from the task loss.
+deletes it and asks whether the write mask is learnable from the task loss. It
+is, on a controlled recall task. It is not yet at 10M: the T4 re-run below
+reaches only 0.659 oracle agreement and collapses past 4K, so the 1M result
+still uses the supervisor.
 
 The task is streaming associative recall with frozen random keys and one-hot
 values — there is no learned value projection that can quietly zero out
