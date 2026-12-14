@@ -549,6 +549,37 @@ tokens, and peak allocation is 0.15 GiB. At batch 1 and \(T=1024\), the T4
 measures about 12.3K tokens/s forward and 14.4K tokens/s streamed. The legacy
 9.8M checkpoint converts with 0.0 maximum logit difference at 8,192 tokens.
 
+A fused Triton forward is also measured on the T4 (one head, \(d=64\), forward
+only). It builds the within-chunk triangular inverse with a terminating Neumann
+series, so no host solve and no \(T\times T\) matrix is materialised:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{rrrr}
+\toprule
+\(T\) & scan & PyTorch chunked & fused Triton \\
+\midrule
+1,024 & 10,763 & 228,904 (21.3\(\times\)) & \textbf{1,726,433} (160.4\(\times\)) \\
+4,096 & 13,688 & 219,176 (16.0\(\times\)) & \textbf{1,763,376} (128.8\(\times\)) \\
+16,384 & 13,520 & 271,179 (20.1\(\times\)) & \textbf{1,781,646} (131.8\(\times\)) \\
+\bottomrule
+\end{tabular}
+\caption{Fused Triton forward on a Tesla T4, tokens/s. The Triton path is flat
+at about 1.75M tokens/s and uses 73 MB at 16K versus 89 MB for scan/chunked.
+At 1K, dense SDPA is still faster (5.27M tokens/s); this is a memory and
+long-\(T\) win, not a short-context one.}
+\label{tab:triton}
+\end{table}
+
+At the model level the picture is more mixed. At \(d=448\), 4 layers,
+\(B=16\), \(T=1024\), the fused fast path measures 46,078 tokens/s against
+50,836 for the reference path, a 9\% \emph{slower} step with 54 MB less peak
+memory. The measured win is constant-memory ingest: 1,048,576 tokens at
+\(C=128\) streams at 22,958 tokens/s, 1.99\(\times\) the \(C=64\) rate, in
+72 MB. The fast path is therefore deployed for ingest and long streaming, not
+as a short-context training-speed claim.
+
 \section{Discussion}
 
 \paragraph{The win is on the constraint axis.}
@@ -611,8 +642,17 @@ We list the boundaries explicitly; they are part of the result.
   outside the training window, not quality at scale.
 \item \textbf{The linear arm is slower and heavier in training.} About 81K vs
   145K tokens/s at \(T=1024\) on a T4, and about 4.8 GB vs 2.3 GB of training
-  memory. The win is inference state, parameters at equal FLOPs, and
-  long-context capability, not throughput or training memory.
+  memory. The newer fused path was measured separately at \(B=16\): 46,078 vs
+  50,836 tokens/s, i.e. it does not close the gap. The win is inference state,
+  parameters at equal FLOPs, long-context capability, and constant-memory
+  ingest, not throughput or training memory.
+\item \textbf{The unsupervised selector is not yet shown at 10M.} The 1M result
+  still uses the supervised token-role mask. The first full-scale task-loss fit
+  returned a null: under autocast the selector's linear layer ran in fp16,
+  where \(\sigma(10)\) is exactly one and the derivative \(\sigma(1-\sigma)\) is
+  exactly zero, so the gate received no gradient for 300 steps. The gate is now
+  computed in fp32 outside autocast, with a regression test; the T4 re-run is
+  pending, and no unsupervised 10M number is claimed.
 \item \textbf{The delta rule is an overwrite fix, not a capacity win.} On
   distinct keys, Hebbian has more raw capacity at high \(N\).
 \item \textbf{The capacity law is linear in the state dimension.} A

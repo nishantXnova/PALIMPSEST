@@ -18,9 +18,9 @@ ecosystem — all engineering, none of them information-theoretic.
 |---|---|---|---|---|
 | 1 | **Scale is unproven** | 7–10M parameters only; TinyStories; no 100M+ perplexity run | Critical | Nobody adopts an architecture with no scaling curve. A 10M result is a proof of concept, not a model. |
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
-| 3 | **Short-context throughput** | ~81K vs ~145K tok/s at T=1,024 on a T4 (pre-fast-path run) | High → Medium | At the lengths where most tokens actually live, the linear arm was *slower*. The fast path (fused QKV, fp16-safe read, scored-position head) targets this; CPU parity is measured, the T4 re-run is the open number. |
-| 4 | **Training memory** | ~4.8 GB vs ~2.3 GB (activations, not state) | High → Medium | The scored-position head removes the `T × vocab` logits, and the streamed ingest skips the read/MLP. The T4 peak must be re-measured, not assumed. |
-| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask; two-stage calibration. **A learned per-token gate now matches the oracle on a controlled recall task** (`learned_selector.py`), and **stage 2 can now be fit on the task loss alone** (`--gate-calib-objective task`) | High → Medium | The 1M run still used the supervisor, but the mask is learnable from the task loss on both the controlled task and a CPU smoke of the real long-doc pipeline. The remaining step is the full T4 retrain without the supervisor. |
+| 3 | **Short-context throughput** | Measured on a T4 at `d=448`, B=16, T=1,024: fast **46,078** vs legacy **50,836 tok/s** — the fuse is **~9% slower**. The Triton forward is 1.73–1.78M tok/s (129–160× scan) and 1M state-only ingest is 1.99× at `C=128` | High | The fast path did **not** close this. At the lengths where most tokens live, the model-level step is slower; the wins are ingest and the kernel, not training throughput. |
+| 4 | **Training memory** | Measured T4 peaks: **2,636 MB** fast / **2,690 MB** legacy at B=16, T=1,024; **4,832 MB** at the long-doc shape (dense 10M: 603 MB). Head mask: 2,629 vs 2,634 MB | High | The fast path saves ~54 MB and the scored head saves ~5 MB — both noise. Fitting a T4 was never the issue; the linear arm still costs several times dense's activations. |
+| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). The first full T4 task-loss run was a **null caused by an fp16 saturation bug**: `sigmoid(10)` rounds to 1.0 in fp16, derivative 0, gate frozen for 300 steps. Fixed in fp32 with a regression test; T4 re-run pending | High → Medium | The 1M run still used the supervisor. The bug is fixed, but "unsupervised at 10M" is not measured yet. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
 | 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0 | Medium | The long-range win is carried by the mask and the pin, not by learned forgetting. |
@@ -146,9 +146,8 @@ copy.
 
 ## 6. Status of this work
 
-Six reproducible artifacts now exist. Five are NumPy/PyTorch on CPU, no GPU; the
-sixth is a fused Triton kernel validated on CPU through Triton's interpreter and
-ready to benchmark on a GPU:
+Six reproducible artifacts now exist. All six run on CPU; the Triton kernel and
+the benchmark harness also have measured Tesla T4 numbers:
 
 | file | what it measures | runtime |
 |---|---|---|
@@ -156,7 +155,7 @@ ready to benchmark on a GPU:
 | `register.py` | bounded exact memory; ring vs LFU vs novelty under Zipf traffic | ~10 s |
 | `hybrid_layer.py` | window + register + state read; exact-local vs lossy-global | ~10 s |
 | `kernel_triton.py` | fused chunked-delta forward; Neumann-series inverse, no host solve | parity in ~10 s |
-| `kernel_bench.py` | CPU scan vs chunked vs SDPA; GPU table when CUDA is present | ~1 min CPU |
+| `kernel_bench.py` | CPU scan vs chunked vs SDPA; T4 scan vs chunked vs Triton vs SDPA | ~1 min CPU, ~50 s T4 |
 | `learned_selector.py` | learned write gate vs oracle vs write-everything | ~3 min / 3 seeds |
 
 ```bash
@@ -166,7 +165,7 @@ python hybrid_layer.py
 python kernel_triton.py            # needs TRITON_INTERPRET=1 without a GPU
 python kernel_bench.py             # add --gpu on a CUDA machine
 python learned_selector.py --steps 800 --N 32 --seeds 3 --gate-kind token
-python -m pytest tests -q          # 54 tests, includes 8 register + 6 kernel + 8 selector
+python -m pytest tests -q          # 65 tests, incl. selector/autocast and speed paths
 ```
 
 ### Register: exactness has a policy
@@ -233,13 +232,19 @@ CPU throughput, forward pass, d=64, 4 streams (`kernel_bench.py`):
 | chunked (PyTorch) | 14.9× | 15.7× | 16.6× |
 | SDPA (dense attention) | 117× | 61× | 24× |
 
-The chunked kernel already beats the scan by **15–17×** on CPU. On short
-contexts dense attention still wins on raw speed — that is wall #3, and it is
-exactly the trade the long-context argument has to make on a GPU, where the
-fused Triton path applies. **GPU throughput is not yet measured**: this machine
-has a driver but a CPU-only torch, so the Triton arm runs only in interpreter
-mode here. `kernel_bench.py --gpu` in Colab on a T4 is the next number to get,
-and until it runs the GPU cell stays empty rather than guessed.
+The chunked kernel already beats the scan by **15–17×** on CPU. Measured on a
+**Tesla T4** (`kernel_bench.py --gpu`, one head, d=64, forward only):
+
+| T | scan | chunked | **Triton** | SDPA |
+|---|---|---|---|---|
+| 1,024 | 10,763 tok/s | 228,904 | **1,726,433 (160.4×)** | 5,268,994 |
+| 4,096 | 13,688 | 219,176 | **1,763,376 (128.8×)** | 2,303,126 |
+| 16,384 | 13,520 | 271,179 | **1,781,646 (131.8×)** | — |
+
+The Triton path is 6.5–7.5× the PyTorch chunked kernel and flat at ~1.75M tok/s
+from 1K to 16K; at 16K it peaks at **73 MB** vs 89 MB for scan/chunked. On short
+contexts SDPA still wins on raw speed (5.27M at 1K) — that is wall #3, and the
+linear arm's claim is memory and long `T`, not short-context FLOPs.
 
 ### Selector: learned, not supervised
 
@@ -269,21 +274,32 @@ This is a controlled recall task, not the 1M-token long-document run. It shows
 the selector is learnable; it does not yet show the long-document checkpoint
 trained without one. That is the next run, not a claim.
 
+The first full-scale T4 attempt at that run produced a **null with a clean
+cause**. The gate stayed at 1.0 for 300 stage-2 steps and the model collapsed
+past its training length (1.00 at 256 → 0.59 at 1,024 → 0.00 at 262,144).
+Under autocast the selector's `Linear` runs in fp16, and `sigmoid(10)` in fp16
+is exactly 1.0 — so `s(1-s) = 0` and the task-loss gate had **no gradient**. The
+supervised BCE path was immune because it backprops the logit. The gate now
+computes in fp32 outside autocast; a CPU bf16-autocast check moves from `0.0`
+to `0.0102` gradient, with a regression test. The T4 re-run is queued.
+
 ### What this does and does not prove
 
 - It proves the register/LFU/hybrid read works and is cheap.
-- It proves the fused delta forward is numerically correct and faster than the
-  scan on CPU.
+- It proves the fused delta forward is numerically correct, ~16× the scan on
+  CPU, and 129–160× the scan on a T4.
+- It proves 1M-token ingest is constant-memory and 1.99× faster at `C=128`.
 - It proves the write mask is learnable from the task loss in a controlled
   associative-recall task, matching an oracle mask.
 - It does not prove a trained LM uses the register well; the admission gate is
   a heuristic, and learning it is the next experiment.
-- It does not prove GPU throughput or memory; that measurement needs CUDA.
+- It does not prove the training step is faster on a T4; measured, it is ~9%
+  slower at B=16/T=1024, and peak training memory is unchanged.
 - It does not yet prove the 1M long-document run can drop the supervisor; that
-  run is the follow-up.
+  run is the follow-up, and its first attempt was an fp16-gradient null.
 - It does not make the state exact at long range. Nothing can at this state
   size; the register is a bounded exception, not a cure.
 
-Next artifacts to build: the learned gate inside the long-document run, the GPU
-kernel benchmark on a T4, and the 100M equal-FLOPs run.
+Next artifacts to build: the task-loss selector re-run on a T4 (bug fixed), the
+100M equal-FLOPs run, and a real-text long-context benchmark.
 

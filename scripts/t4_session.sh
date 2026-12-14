@@ -12,6 +12,7 @@
 #   RUN_SELECTOR=0                      # speed only
 #   CALIB_STEPS=500                     # more task-loss selector steps
 #   SELECTOR_SEEDS=0,1,2                # all seeds (only after seed 0 holds)
+#   ARMS=palimpsest10                   # skip the dense comparator arms
 #   ALLOW_NON_T4=1                      # do not refuse a non-T4 GPU
 #   WORKDIR=/content REPO_URL=...       # different location / fork
 #
@@ -28,6 +29,7 @@ RUN_KERNEL="${RUN_KERNEL:-1}"
 RUN_SELECTOR="${RUN_SELECTOR:-1}"
 SELECTOR_SEEDS="${SELECTOR_SEEDS:-0}"
 CALIB_STEPS="${CALIB_STEPS:-300}"
+ARMS="${ARMS:-}"
 ALLOW_NON_T4="${ALLOW_NON_T4:-0}"
 
 say() { echo; echo "### $*"; }
@@ -102,11 +104,14 @@ fi
 # --- 6. Selector without the supervisor ------------------------------------
 if [ "$RUN_SELECTOR" = "1" ]; then
   OUT_TAG="${SELECTOR_SEEDS//,/_}"
-  run_phase selector python longdoc_qa.py \
-    --preset t4 --fp16 --equal-flops --k-curriculum --no-forget \
-    --gate-calib-steps "$CALIB_STEPS" --gate-calib-objective task \
-    --seeds "$SELECTOR_SEEDS" \
-    --out "runs/t4_task_selector_seed${OUT_TAG}.json"
+  ARGS=(--preset t4 --fp16 --equal-flops --k-curriculum --no-forget
+        --gate-calib-steps "$CALIB_STEPS" --gate-calib-objective task
+        --seeds "$SELECTOR_SEEDS"
+        --out "runs/t4_task_selector_seed${OUT_TAG}.json")
+  if [ -n "$ARMS" ]; then
+    ARGS+=(--arms "$ARMS")
+  fi
+  run_phase selector python longdoc_qa.py "${ARGS[@]}"
 fi
 
 # --- 7. Summary and archive ------------------------------------------------

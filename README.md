@@ -55,7 +55,7 @@ Three things get smaller, and one does not:
 | **Inference state at 1M tokens** | **390 KiB** (default) / **455 KiB** (long-doc package state), constant | 6.0 / 7.0 GiB fp16 KV, no GQA; grows with context | **~16,000×** less |
 | **Parameters at equal training FLOPs** | 9.8M, **1.00 ± 0.00** at 1M | 50M dense, 0.03 at 16K | **5×** fewer params |
 | **Per-token attention MACs at 1M** | constant | 16,384× more | asymptotic, projections excluded |
-| Short-context wall-clock / training memory | slower per token, ~2× training memory | faster, smaller | **not a win** |
+| Short-context wall-clock / training memory | slower per token; **4.8 GB** training peak at the long-doc shape (dense 10M: 0.6 GB) | faster, smaller | **not a win** |
 
 The state does not grow, the parameter count is smaller for the same training
 budget, and the long-context capability is higher at equal FLOPs. The win is
@@ -240,13 +240,14 @@ publication scale.
 | file | what it is |
 |---|---|
 | `README.md` | this file |
-| `paper/palimpsest.pdf` | the research paper (12 pages, LaTeX source alongside) |
+| `paper/palimpsest.pdf` | the research paper (13 pages, LaTeX source alongside) |
 | `FINDINGS.md` | full results, caveats, negative results |
 | `docs/QUICKSTART.md` | install, train, stream, GPU notes, troubleshooting |
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
+| `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the five-figure chart pack into `charts/` |
@@ -489,7 +490,7 @@ python t4_experiment.py --fp16 --steps 2000 --T 1024 --max-T 8192 --eval-batch 2
 python t4_experiment.py --fp16 --steps 2000 --T 512 --max-T 2048  # longer
 ```
 
-## The kernel: exact, and 8-11x faster
+## The kernel: exact, and 129-160x faster on T4
 
 The reference linear arm writes one token at a time in Python. The chunked
 kernel (`chunked_linear_attn.py`) computes the same recurrence in chunks of
@@ -513,7 +514,18 @@ checked against the scan, not assumed:
 | streaming in arbitrary pieces vs full forward | `~3e-7` |
 
 On CPU, forward+backward at `d=128`, batch 4: **8–11×** at `T=256`/`T=512`.
-On the T4 the gap is larger because the scan is Python-bound.
+On the T4 the gap is larger because the scan is Python-bound. The fused Triton
+forward, measured on a Tesla T4:
+
+| T | scan | chunked | **Triton** | SDPA |
+|---|---|---|---|---|
+| 1,024 | 10,763 tok/s | 228,904 | **1,726,433 (160.4×)** | 5,268,994 |
+| 4,096 | 13,688 | 219,176 | **1,763,376 (128.8×)** | 2,303,126 |
+| 16,384 | 13,520 | 271,179 | **1,781,646 (131.8×)** | — |
+
+At 16K the Triton path uses 73 MB vs 89 MB for scan/chunked, and runs ~7× the
+PyTorch chunked kernel. At 1K, SDPA is ~3× faster than Triton: this is a memory
+and long-context win, not a short-context one. One head, `d=64`, forward only.
 
 `ChunkedLinearAttn.forward_stream(x, state)` carries the `(S, prev)` state
 across calls and can skip the output head. That is the piece that makes a
@@ -541,10 +553,32 @@ algebra, not approximation:
 State-only ingest skips the last block's read, and a larger chunk cuts launch
 overhead; the other blocks still pay an `O(C)` intra term, so the chunk is
 measured. On CPU (`d=448`, 4 layers, T=16,384): `C=64` 3,003 tok/s, **`C=128`
-3,889 tok/s**, `C=256` 3,192, `C=512` 1,806. The default is 128. A real
-training step (B=8, T=1,024) is parity on CPU (`fast` 1,608 vs legacy 1,635
-tok/s), as expected where there are no fp16 tensor cores. **No T4 number is
-claimed:** run the harness on the T4 and record it.
+3,889 tok/s**, `C=256` 3,192, `C=512` 1,806. The default is 128.
+
+On a **Tesla T4** (`--model --gpu --amp`, B=16, T=1,024), the honest result is
+that the fast path is not faster per training step at this shape:
+
+| path | tok/s | step ms | peak MB |
+|---|---|---|---|
+| fast | 46,078 | 355.6 | 2,636 |
+| legacy | 50,836 | 322.3 | 2,690 |
+
+That is **~9% slower** and **~54 MB lighter**. The fused algebra is exact, but
+at `T=1024` the rescaling and tile layout do not pay off. The scored-position
+head is also a wash (full 51,429 vs masked 51,700 tok/s).
+
+Where the fast path does win is **1M-token state-only ingest**: `C=128` reaches
+**22,958 tok/s (45.7 s) in 72 MB**, **1.99×** the `C=64` rate, and a 16K full
+ingest runs at ~11,014 tok/s in 62 MB. Constant memory, measured.
+
+```bash
+python kernel_bench.py --model --gpu --amp   # fast vs legacy, head mask, ingest, peak MB
+python kernel_bench.py --gpu                 # scan vs chunked vs Triton vs SDPA
+```
+
+Measured kernel forward on the T4: **Triton 1.73–1.78M tok/s**, 129–160× the
+scan and 6.5–7.5× the PyTorch chunked kernel; SDPA still wins at 1K
+(5.27M tok/s). See `FINDINGS.md` for the full table.
 
 ```bash
 python kernel_bench.py --model --gpu --amp   # fast vs legacy, head mask, ingest, peak MB
@@ -590,6 +624,18 @@ selector on the task CE, with no value/non-value label. A CPU smoke run
 (119K params, filler 256) drops the non-value gate from 1.00 to 0.22 while
 keeping 1.00 accuracy through 512 tokens (0.69 at 1,024, up from 0.12). The
 full T4 retrain is the open step.
+
+The first T4 attempt at it **failed, and the failure was informative**. At the
+full 10M shape the gate stayed at exactly 1.0 for all 300 stage-2 steps and the
+model collapsed past its training length (1.00 at 256, 0.59 at 1,024, 0.00 at
+262,144). The cause was fp16: `sigmoid(10)` rounds to exactly `1.0` in fp16, so
+`s(1-s) = 0` and the task-loss gate got **zero gradient** under autocast. The
+supervised BCE path never hit this because it backprops the logit directly.
+The selector now computes its sigmoid in fp32 outside autocast; a CPU
+bf16-autocast test moves from gradient `0.0` to `0.0102`, and
+`TestSelectorUnderAutocast` guards it. The T4 re-run is queued — until then the
+1M result still uses the supervised selector. The collapsed run is also a clean
+control: without a working write policy, the 10M model forgets at 1K.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 

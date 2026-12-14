@@ -1,0 +1,483 @@
+{
+  "config": {
+    "preset": "t4",
+    "arms": "",
+    "steps": 4000,
+    "batch": 16,
+    "lr": 0.001,
+    "dense_lr": 0.0003,
+    "lr_warmup_frac": 0.0,
+    "chunk": 128,
+    "stream_chunk": 8192,
+    "ingest_chunk": 128,
+    "dense_max_len": 16384,
+    "eval_batch": 8,
+    "eval_batches": 4,
+    "lens": [
+      256,
+      512,
+      1024,
+      4096,
+      16384,
+      65536,
+      262144,
+      1048576
+    ],
+    "n_facts": 0,
+    "k": 0,
+    "fv": 0,
+    "f_train": 0,
+    "m_queries": 0,
+    "random_f": false,
+    "f_curriculum": false,
+    "ramp_random": false,
+    "ramp_frac": 0.2,
+    "n_curriculum": true,
+    "n_ramp_frac": 0.5,
+    "k_curriculum": true,
+    "k_floor": 8,
+    "k_ramp_frac": 0.6666666666666666,
+    "f_staircase": false,
+    "layers": 0,
+    "auto_curriculum": true,
+    "max_len": 1200000,
+    "gate_bias": 10.0,
+    "write_bias": 0.0,
+    "filler_write_penalty": 0.0,
+    "filler_write_target": 0.02,
+    "filler_write_warmup": 0.3,
+    "retention_penalty": 0.0,
+    "retention_warmup": 0.3,
+    "hard_write_mask": false,
+    "gate_calib_steps": 300,
+    "gate_calib_filler": 2048,
+    "gate_calib_lr": 0.1,
+    "gate_calib_objective": "task",
+    "no_forget": true,
+    "equal_flops": true,
+    "fp16": true,
+    "seeds": "0",
+    "log_every": 100,
+    "debug_nan": false,
+    "out": "runs/t4_task_selector_seed0.json",
+    "md": "",
+    "save": "",
+    "K": 64,
+    "FV": 32,
+    "N": 32,
+    "F_train": 256,
+    "M": 4
+  },
+  "results": [
+    {
+      "arm": "palimpsest10",
+      "kind": "linear",
+      "seed": 0,
+      "d": 448,
+      "h": 7,
+      "layers": 4,
+      "dff": 1792,
+      "params": 9822463,
+      "state_kb": 448.0,
+      "steps": 20363,
+      "T_train": 327,
+      "tokens": 59515472,
+      "lr": 0.001,
+      "ingest_chunk": 128,
+      "train_loss": 9.151361882686615e-05,
+      "skipped_steps": 0,
+      "train_s": 1124.7956302165985,
+      "train_peak_mb": 4832.56064,
+      "train_tok_s": 52912.25392522132,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 236.832256,
+        "tok_s": 50554.83341527609,
+        "sec": 0.2031853199005127
+      },
+      "evals": [
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 236.82816,
+          "tok_s": 52353.54816532633,
+          "sec": 0.15647459030151367
+        },
+        {
+          "L": 512,
+          "status": "ok",
+          "acc": 0.84375,
+          "peak_mb": 236.844544,
+          "tok_s": 76348.18764554262,
+          "sec": 0.21459579467773438
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 0.59375,
+          "peak_mb": 236.877312,
+          "tok_s": 87298.91115121235,
+          "sec": 0.3753540515899658
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 0.09375,
+          "peak_mb": 237.07392,
+          "tok_s": 105554.09580850511,
+          "sec": 1.2417519092559814
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 0.03125,
+          "peak_mb": 237.34016,
+          "tok_s": 136482.21315776408,
+          "sec": 3.8414382934570312
+        },
+        {
+          "L": 65536,
+          "status": "ok",
+          "acc": 0.03125,
+          "peak_mb": 237.34016,
+          "tok_s": 139776.54140634436,
+          "sec": 15.003604888916016
+        },
+        {
+          "L": 262144,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 237.34016,
+          "tok_s": 137113.59416065627,
+          "sec": 61.17998766899109
+        },
+        {
+          "L": 1048576,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 237.34016,
+          "tok_s": 136125.39130251363,
+          "sec": 246.49649620056152
+        }
+      ],
+      "save_path": "",
+      "retention": [
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 0.04436798393726349,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 0.3112301826477051,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 0.25148844718933105,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 0.19389203190803528,
+          "horizon_tokens": 999999999.9999999
+        }
+      ]
+    },
+    {
+      "arm": "dense10",
+      "kind": "softmax",
+      "seed": 0,
+      "d": 448,
+      "h": 7,
+      "layers": 4,
+      "dff": 1792,
+      "params": 9794176,
+      "state_kb": null,
+      "steps": 20363,
+      "T_train": 327,
+      "tokens": 59774048,
+      "lr": 0.0003,
+      "ingest_chunk": 128,
+      "train_loss": 5.062669515609741e-06,
+      "skipped_steps": 0,
+      "train_s": 555.9808006286621,
+      "train_peak_mb": 603.062784,
+      "train_tok_s": 107510.99306381067,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 234.74944,
+        "tok_s": 367412.48891807307,
+        "sec": 0.027957677841186523
+      },
+      "evals": [
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 226.774528,
+          "tok_s": 349521.77781394636,
+          "sec": 0.0234377384185791
+        },
+        {
+          "L": 512,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 254.979584,
+          "tok_s": 391666.6290651681,
+          "sec": 0.04183149337768555
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 0.75,
+          "peak_mb": 305.71264,
+          "tok_s": 374216.7322549289,
+          "sec": 0.08756422996520996
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 614.190592,
+          "tok_s": 263290.9967586455,
+          "sec": 0.4978218078613281
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 1848.245248,
+          "tok_s": 125748.20566539139,
+          "sec": 4.169347763061523
+        },
+        {
+          "L": 65536,
+          "status": "skipped_dense"
+        },
+        {
+          "L": 262144,
+          "status": "skipped_dense"
+        },
+        {
+          "L": 1048576,
+          "status": "skipped_dense"
+        }
+      ],
+      "save_path": "",
+      "retention": null
+    },
+    {
+      "arm": "dense50",
+      "kind": "softmax",
+      "seed": 0,
+      "d": 768,
+      "h": 12,
+      "layers": 7,
+      "dff": 3072,
+      "params": 49840896,
+      "state_kb": null,
+      "steps": 4000,
+      "T_train": 327,
+      "tokens": 11830288,
+      "lr": 0.0003,
+      "ingest_chunk": 128,
+      "train_loss": 0.0001285560429096222,
+      "skipped_steps": 0,
+      "train_s": 403.1669065952301,
+      "train_peak_mb": 2097.252352,
+      "train_tok_s": 29343.40047874347,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 985.490432,
+        "tok_s": 105155.7562891278,
+        "sec": 0.09768366813659668
+      },
+      "evals": [
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 975.164416,
+          "tok_s": 97271.88879892649,
+          "sec": 0.08421754837036133
+        },
+        {
+          "L": 512,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 1018.795008,
+          "tok_s": 96294.04762612066,
+          "sec": 0.17014551162719727
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 0.53125,
+          "peak_mb": 1105.400832,
+          "tok_s": 91815.41478717755,
+          "sec": 0.3568899631500244
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 1635.881984,
+          "tok_s": 74164.03465997077,
+          "sec": 1.7673256397247314
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 0.0,
+          "peak_mb": 3751.809536,
+          "tok_s": 38948.23339575021,
+          "sec": 13.4611496925354
+        },
+        {
+          "L": 65536,
+          "status": "skipped_dense"
+        },
+        {
+          "L": 262144,
+          "status": "skipped_dense"
+        },
+        {
+          "L": 1048576,
+          "status": "skipped_dense"
+        }
+      ],
+      "save_path": "",
+      "retention": null
+    }
+  ],
+  "summary": {
+    "palimpsest10": {
+      "params": 9822463,
+      "state_kb": 448.0,
+      "lr": 0.001,
+      "seeds": 1,
+      "acc": {
+        "256": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "512": {
+          "mean": 0.84375,
+          "std": 0.0,
+          "n": 1
+        },
+        "1024": {
+          "mean": 0.59375,
+          "std": 0.0,
+          "n": 1
+        },
+        "4096": {
+          "mean": 0.09375,
+          "std": 0.0,
+          "n": 1
+        },
+        "16384": {
+          "mean": 0.03125,
+          "std": 0.0,
+          "n": 1
+        },
+        "65536": {
+          "mean": 0.03125,
+          "std": 0.0,
+          "n": 1
+        },
+        "262144": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "1048576": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        }
+      }
+    },
+    "dense10": {
+      "params": 9794176,
+      "state_kb": null,
+      "lr": 0.0003,
+      "seeds": 1,
+      "acc": {
+        "256": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "512": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "1024": {
+          "mean": 0.75,
+          "std": 0.0,
+          "n": 1
+        },
+        "4096": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "16384": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        }
+      }
+    },
+    "dense50": {
+      "params": 49840896,
+      "state_kb": null,
+      "lr": 0.0003,
+      "seeds": 1,
+      "acc": {
+        "256": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "512": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "1024": {
+          "mean": 0.53125,
+          "std": 0.0,
+          "n": 1
+        },
+        "4096": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "16384": {
+          "mean": 0.0,
+          "std": 0.0,
+          "n": 1
+        }
+      }
+    }
+  },
+  "markdown": "| arm | params | state | 256 tok | 512 tok | 1,024 tok | 4,096 tok | 16,384 tok | 65,536 tok | 262,144 tok | 1,048,576 tok |\n|---|---|---|---|---|---|---|---|---|---|---|\n| palimpsest10 | 9,822,463 | 448 KB | 1.00 | 0.84 | 0.59 | 0.09 | 0.03 | 0.03 | 0.00 | 0.00 |\n| dense10 | 9,794,176 | O(T) | 1.00 | 1.00 | 0.75 | 0.00 | 0.00 | \u2014 | \u2014 | \u2014 |\n| dense50 | 49,840,896 | O(T) | 1.00 | 1.00 | 0.53 | 0.00 | 0.00 | \u2014 | \u2014 | \u2014 |"
+}

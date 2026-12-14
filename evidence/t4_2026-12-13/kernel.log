@@ -1,0 +1,18 @@
+
+  device: cuda  (tokens/s for the forward pass)
+  arm        T      tok/s     vs scan   peak MB
+  scan       1024       10763      1.00x       13
+  chunked    1024      228904     21.27x       14
+  triton     1024     1726433    160.41x       12
+  sdpa       1024     5268994    489.55x       12
+  scan       4096       13688      1.00x       28
+  chunked    4096      219176     16.01x       29
+  triton     4096     1763376    128.82x       24
+  sdpa       4096     2303126    168.25x       24
+  scan      16384       13520      1.00x       89
+  chunked   16384      271179     20.06x       89
+  triton    16384     1781646    131.78x       73
+
+  state vs KV at 1,048,576 tokens, one head, d=64:
+    state        0.02 KiB
+    KV         256.00 MiB  (16,384x)

@@ -204,10 +204,20 @@ only `T/C` sequential steps remain. It was checked, not assumed:
 The fused Triton kernel (`kernel_triton.py`) builds the within-chunk triangular
 inverse with a terminating Neumann series, so the whole forward stays on the
 device with no host solve and no `T × T` matrix. It is validated in Triton's CPU
-interpreter; **GPU throughput and peak memory are not yet measured** and stay
-blank until `kernel_bench.py --gpu` runs on a T4. Short-context dense attention
-is still faster on CPU — the fused path is a long-context and GPU claim, not a
-short-context one.
+interpreter (`2.4e-7`) and measured on a Tesla T4 (`kernel_bench.py --gpu`):
+
+| T | scan | chunked (PyTorch) | **fused Triton** | SDPA |
+|---|---|---|---|---|
+| 1,024 | 10,763 tok/s | 228,904 (21.3×) | **1,726,433 (160.4×)** | 5,268,994 (489.6×) |
+| 4,096 | 13,688 | 219,176 (16.0×) | **1,763,376 (128.8×)** | 2,303,126 (168.3×) |
+| 16,384 | 13,520 | 271,179 (20.1×) | **1,781,646 (131.8×)** | not run |
+
+Triton peak memory at 16K was **73 MB** vs 89 MB for scan and chunked. The
+fused path is **6.5–7.5× faster than the PyTorch chunked kernel** and holds
+~1.75M tok/s flat from 1K to 16K, while scan does not scale at all. Short-context
+SDPA is still faster at 1K (5.27M tok/s, ~3× the Triton path); the linear arm's
+claim is memory and long `T`, not short-context FLOPs. SDPA at 16K did not
+return a row. Raw log: `evidence/t4_2026-12-13/kernel.log`.
 
 `forward_stream(x, state)` carries the fast-weight state across calls and can
 skip the output head, so a document can be streamed in chunks with `O(chunk)`
@@ -255,17 +265,42 @@ there are no fp16 tensor cores to exploit:
 | fast | 1,608 | 5,095 |
 | legacy (`fast=False`) | 1,635 | 5,011 |
 
-**No T4 throughput or peak-memory number is claimed here.** The fp16/fused
-wins are GPU-specific and must be measured on a T4 with the harness:
+**Measured on a Tesla T4** (`kernel_bench.py --model --gpu --amp`,
+`d=448 h=7 layers=4 dff=1792`, B=16, T=1,024, AMP on; raw log:
+`evidence/t4_2026-12-13/speed.log`):
 
-```bash
-python kernel_bench.py --model --gpu --amp          # fast vs legacy, head mask, ingest
-python kernel_bench.py --gpu                        # kernel table incl. Triton
-```
+| path | tok/s | step ms | peak MB |
+|---|---|---|---|
+| fast | 46,078 | 355.6 | 2,636 |
+| legacy (`fast=False`) | 50,836 | 322.3 | 2,690 |
 
-The harness prints training tok/s, step ms, ingest tok/s by chunk, and peak
-MB, so the short-context wall (#3) and the training-memory wall (#4) can be
-scored with measured numbers instead of estimates.
+The honest verdict: at this shape the fused fast path is **~9% slower per
+training step** and saves **~54 MB**. The algebra is exact, but the extra
+rescaling and the fused-tile layout do not pay off at `T=1024`; the legacy path
+wins. Similarly, the scored-position head is a wash here — full `51,429` tok/s
+vs masked `51,700` tok/s (2,634 vs 2,629 MB), because only 1% of positions are
+scored and the head is not the bottleneck.
+
+The fast path's real T4 win is **constant-memory ingest**, where the last block
+skips its read and the head is not computed at all (B=1):
+
+| path | mode | chunk | T | tok/s | wall ms | peak MB |
+|---|---|---|---|---|---|---|
+| fast | state-only | 64 | 1,048,576 | 11,567 | 90,651 | 70 |
+| **fast** | **state-only** | **128** | **1,048,576** | **22,958** | **45,674** | **72** |
+| legacy | state-only | 64 | 1,048,576 | 12,075 | 86,837 | 68 |
+| legacy | state-only | 128 | 1,048,576 | 23,511 | 44,600 | 70 |
+| fast | full | 64 | 16,384 | 11,014 | 1,488 | 62 |
+| legacy | full | 64 | 16,384 | 11,318 | 1,448 | 60 |
+
+C=128 is a **1.99×** ingest win over C=64 for both paths, and the whole 1M-token
+document is ingested in **72 MB**. That is the O(chunk) claim, measured. The
+`fast`/`legacy` difference at ingest is within noise; the win is the chunk size.
+
+So walls #3 and #4 move only partly: the 1M ingest is fast and constant-memory,
+but the training step is not faster on a T4 at this shape, and peak training
+memory is 2.6 GB either way. The short-context throughput claim stays a *CPU*
+claim plus an *ingest* claim, not a training claim.
 
 ## The write policy is learnable
 
@@ -330,6 +365,40 @@ The non-value gate falls by nearly 5× and the measured filler write drops to
 through 512) and the tiny model's 1,024-token score rises from 0.12 to 0.69.
 The open step is the same recipe on the real 10M checkpoint on a T4; until that
 run exists, the shipped 1M result still uses the supervised fit.
+
+#### The T4 run of the task-loss selector came back null — and why
+
+The first paid T4 run of `--gate-calib-objective task` at the full 10M shape
+(seed 0, 300 stage-2 steps, 40 minutes) **failed**, and the failure is now
+explained:
+
+| stage-2 step | loss | value gate | non-value gate |
+|---|---|---|---|
+| 0 / 300 | 4.67 | 1.000 | 1.00 |
+| 150 / 300 | 4.69 | 1.000 | 1.00 |
+| 299 / 300 | 3.22 | 1.000 | 1.00 |
+
+The gate never moved off exactly 1.0, so the model was evaluated with no write
+selectivity at all. It collapsed just past the training length: **1.00 at 256,
+0.84 at 512, 0.59 at 1,024, 0.09 at 4,096, 0.03 at 16,384 and 0.00 at 262,144
+and 1,048,576**. That is a useful control — it is what the architecture does
+*without* a working write policy — but it is not the selector.
+
+The cause is fp16 saturation, not the objective. `wn` is initialised with
+`bias=10` so the selector starts at ~1 and stage 1 is unchanged. On the T4 the
+model runs under autocast, which makes the selector's `Linear` output fp16;
+`sigmoid(10)` in fp16 is **exactly 1.0**, so the backward derivative `s(1-s)` is
+**exactly zero** and the task-loss fit receives no gradient. The supervised BCE
+fit was unaffected because it computes `binary_cross_entropy_with_logits` on the
+**logit**, whose gradient at saturation is `sigmoid(x) - y ≈ 1`, not `s(1-s)`.
+
+The fix is to compute the selector in fp32 outside autocast
+(`torch.autocast(..., enabled=False)`), returning a mask in the activation
+dtype. The forward value is still 1.0 in fp16, so deployment is unchanged; only
+the backward path becomes live. A CPU bf16-autocast reproduction shows the
+before/after directly: gradient `0.0` before, `0.0102` after. Regression tests
+`TestSelectorUnderAutocast` cover it. The T4 re-run is the next paid step; the
+1M result still uses the supervised selector until it lands.
 
 ## Long-document QA: what the decisive experiment measures
 
@@ -807,6 +876,16 @@ not a learned decay horizon.
   256 / 512 / 1K / 4K / 16K. Stage 2 reaches 1.0000 selector accuracy and
   `0.0000` measured filler write on every seed. **No arm skipped a training
   step** (`--debug-nan` raised nothing). ~17–19 min per Palimpsest seed.
+* speed and memory (`kernel_bench.py --model --gpu --amp` and `--gpu`): fast
+  training step **46,078** vs legacy **50,836 tok/s** (2,636 vs 2,690 MB), so
+  the fuse is 9% slower at B=16/T=1024; 1M state-only ingest **22,958 tok/s** at
+  `C=128` (**1.99×** `C=64`) in 72 MB; fused Triton forward **1.73–1.78M tok/s**,
+  129–160× the scan, 73 MB at 16K.
+* the task-loss selector at 10M **returned a null**: the gate stayed at 1.0 for
+  300 steps and accuracy collapsed past the training length (1.00 / 0.84 / 0.59
+  / 0.09 / 0.00 at 256 / 512 / 1K / 4K / 262K). The cause is fp16 saturation of
+  `sigmoid(10)`, not the objective; fixed in fp32 with a regression test, T4
+  re-run pending.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -818,9 +897,8 @@ not a learned decay horizon.
 * chunked kernel: exact against the scan (`~1e-6`), gradients `~7e-7`, 8-11× CPU speedup
 * speed path: fused QKV, scaled fp16 output projection and state-only ingest are
   parity-checked against the reference in `tests/test_speed_paths.py` and
-  `test_chunked.py`; state-only ingest at `C=128` is 1.29× on CPU, training is
-  parity on CPU. **GPU throughput is not measured yet**; `kernel_bench.py
-  --model --gpu --amp` is the T4 command.
+  `test_chunked.py`; state-only ingest at `C=128` is 1.29× on CPU and training is
+  parity on CPU
 * long-document QA pipeline: 119K Palimpsest with 8 KB state scores 1.00 at
   8,192 tokens, 0.75 at 32,768, 0.09 at 131,072; before stage 2 the failure is
   retention-gate decay (`g≈0.97`), not state size; dense degrades past its
@@ -840,6 +918,8 @@ not a learned decay horizon.
 
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
+* the unsupervised selector re-run at 10M (the fp16 gate bug is fixed; the null
+  run above is the no-selectivity control)
 * runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it

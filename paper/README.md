@@ -6,7 +6,7 @@ Nishant Paudel · Independent Researcher
 [github.com/nishantXnova](https://github.com/nishantXnova) ·
 [palimpsest.nishantpaudel.me](https://palimpsest.nishantpaudel.me)
 
-- [`palimpsest.pdf`](palimpsest.pdf) — compiled paper (12 pages)
+- [`palimpsest.pdf`](palimpsest.pdf) - compiled paper (13 pages)
 - [`palimpsest.tex`](palimpsest.tex) — LaTeX source
 
 Build the PDF with a TeX distribution:

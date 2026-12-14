@@ -1,0 +1,526 @@
+preset=t4 device=cuda fp16=True equal_flops=True seeds=[0]
+vocab=160 N=32 F_train=256 M=4 batch=16 chunk=128 lens=[256, 512, 1024, 4096, 16384, 65536, 262144, 1048576]
+lr=0.001 dense_lr=0.0003 lr_warmup_frac=0
+gpu=Tesla T4  15.6GB
+arms:
+  palimpsest10     {'kind': 'linear', 'd': 448, 'h': 7, 'layers': 4, 'dff': 1792}  ~9,785,216 params
+  dense10          {'kind': 'softmax', 'd': 448, 'h': 7, 'layers': 4, 'dff': 1792}  ~9,785,216 params
+  dense50          {'kind': 'softmax', 'd': 768, 'h': 12, 'layers': 7, 'dff': 3072}  ~49,814,016 params
+
+[palimpsest10] kind=linear params=9,822,463 steps=20363 lr=0.001 state=448KB
+  step      0/20363  loss 5.326  batch_acc 0.00  1s
+  step    100/20363  loss 0.001  batch_acc 1.00  4s
+  step    200/20363  loss 0.000  batch_acc 1.00  7s
+  step    300/20363  loss 0.000  batch_acc 1.00  10s
+  step    400/20363  loss 0.000  batch_acc 1.00  13s
+  step    500/20363  loss 0.000  batch_acc 1.00  17s
+  step    600/20363  loss 0.000  batch_acc 1.00  20s
+  step    700/20363  loss 0.000  batch_acc 1.00  23s
+  step    800/20363  loss 0.119  batch_acc 0.98  26s
+  step    900/20363  loss 0.000  batch_acc 1.00  29s
+  step   1000/20363  loss 0.000  batch_acc 1.00  33s
+  step   1100/20363  loss 0.000  batch_acc 1.00  36s
+  step   1200/20363  loss 0.000  batch_acc 1.00  39s
+  step   1300/20363  loss 0.000  batch_acc 1.00  42s
+  step   1400/20363  loss 0.000  batch_acc 1.00  45s
+  step   1500/20363  loss 0.006  batch_acc 1.00  48s
+  step   1600/20363  loss 0.000  batch_acc 1.00  51s
+  step   1700/20363  loss 0.001  batch_acc 1.00  55s
+  step   1800/20363  loss 0.000  batch_acc 1.00  62s
+  step   1900/20363  loss 0.001  batch_acc 1.00  66s
+  step   2000/20363  loss 0.000  batch_acc 1.00  71s
+  step   2100/20363  loss 0.009  batch_acc 1.00  76s
+  step   2200/20363  loss 0.000  batch_acc 1.00  81s
+  step   2300/20363  loss 0.000  batch_acc 1.00  86s
+  step   2400/20363  loss 0.000  batch_acc 1.00  91s
+  step   2500/20363  loss 0.000  batch_acc 1.00  96s
+  step   2600/20363  loss 0.000  batch_acc 1.00  101s
+  step   2700/20363  loss 0.001  batch_acc 1.00  106s
+  step   2800/20363  loss 0.000  batch_acc 1.00  111s
+  step   2900/20363  loss 0.000  batch_acc 1.00  116s
+  step   3000/20363  loss 0.000  batch_acc 1.00  121s
+  step   3100/20363  loss 0.000  batch_acc 1.00  127s
+  step   3200/20363  loss 0.001  batch_acc 1.00  132s
+  step   3300/20363  loss 0.000  batch_acc 1.00  138s
+  step   3400/20363  loss 0.002  batch_acc 1.00  143s
+  step   3500/20363  loss 0.000  batch_acc 1.00  149s
+  step   3600/20363  loss 0.000  batch_acc 1.00  155s
+  step   3700/20363  loss 0.003  batch_acc 1.00  162s
+  step   3800/20363  loss 0.000  batch_acc 1.00  169s
+  step   3900/20363  loss 0.000  batch_acc 1.00  176s
+  step   4000/20363  loss 0.000  batch_acc 1.00  183s
+  step   4100/20363  loss 0.000  batch_acc 1.00  189s
+  step   4200/20363  loss 0.000  batch_acc 1.00  194s
+  step   4300/20363  loss 0.000  batch_acc 1.00  199s
+  step   4400/20363  loss 0.000  batch_acc 1.00  203s
+  step   4500/20363  loss 0.000  batch_acc 1.00  208s
+  step   4600/20363  loss 0.001  batch_acc 1.00  213s
+  step   4700/20363  loss 0.000  batch_acc 1.00  217s
+  step   4800/20363  loss 0.000  batch_acc 1.00  222s
+  step   4900/20363  loss 0.000  batch_acc 1.00  227s
+  step   5000/20363  loss 0.030  batch_acc 0.98  231s
+  step   5100/20363  loss 0.000  batch_acc 1.00  236s
+  step   5200/20363  loss 0.000  batch_acc 1.00  241s
+  step   5300/20363  loss 0.141  batch_acc 0.97  245s
+  step   5400/20363  loss 0.006  batch_acc 1.00  251s
+  step   5500/20363  loss 0.000  batch_acc 1.00  255s
+  step   5600/20363  loss 0.000  batch_acc 1.00  260s
+  step   5700/20363  loss 0.002  batch_acc 1.00  265s
+  step   5800/20363  loss 0.000  batch_acc 1.00  269s
+  step   5900/20363  loss 0.000  batch_acc 1.00  274s
+  step   6000/20363  loss 0.010  batch_acc 1.00  279s
+  step   6100/20363  loss 0.000  batch_acc 1.00  284s
+  step   6200/20363  loss 0.001  batch_acc 1.00  289s
+  step   6300/20363  loss 0.000  batch_acc 1.00  294s
+  step   6400/20363  loss 0.000  batch_acc 1.00  298s
+  step   6500/20363  loss 0.000  batch_acc 1.00  304s
+  step   6600/20363  loss 0.000  batch_acc 1.00  308s
+  step   6700/20363  loss 0.000  batch_acc 1.00  313s
+  step   6800/20363  loss 0.000  batch_acc 1.00  318s
+  step   6900/20363  loss 0.127  batch_acc 0.98  323s
+  step   7000/20363  loss 0.002  batch_acc 1.00  328s
+  step   7100/20363  loss 0.000  batch_acc 1.00  332s
+  step   7200/20363  loss 0.001  batch_acc 1.00  337s
+  step   7300/20363  loss 0.001  batch_acc 1.00  342s
+  step   7400/20363  loss 0.001  batch_acc 1.00  347s
+  step   7500/20363  loss 0.001  batch_acc 1.00  352s
+  step   7600/20363  loss 0.000  batch_acc 1.00  357s
+  step   7700/20363  loss 0.387  batch_acc 0.97  362s
+  step   7800/20363  loss 0.008  batch_acc 1.00  367s
+  step   7900/20363  loss 0.002  batch_acc 1.00  372s
+  step   8000/20363  loss 0.001  batch_acc 1.00  377s
+  step   8100/20363  loss 0.000  batch_acc 1.00  382s
+  step   8200/20363  loss 0.013  batch_acc 1.00  387s
+  step   8300/20363  loss 0.000  batch_acc 1.00  392s
+  step   8400/20363  loss 0.017  batch_acc 0.98  397s
+  step   8500/20363  loss 0.000  batch_acc 1.00  402s
+  step   8600/20363  loss 0.014  batch_acc 0.98  407s
+  step   8700/20363  loss 0.001  batch_acc 1.00  412s
+  step   8800/20363  loss 0.000  batch_acc 1.00  417s
+  step   8900/20363  loss 0.047  batch_acc 0.98  422s
+  step   9000/20363  loss 0.000  batch_acc 1.00  427s
+  step   9100/20363  loss 0.002  batch_acc 1.00  432s
+  step   9200/20363  loss 0.000  batch_acc 1.00  437s
+  step   9300/20363  loss 0.001  batch_acc 1.00  442s
+  step   9400/20363  loss 0.001  batch_acc 1.00  447s
+  step   9500/20363  loss 0.007  batch_acc 1.00  452s
+  step   9600/20363  loss 0.000  batch_acc 1.00  458s
+  step   9700/20363  loss 0.002  batch_acc 1.00  463s
+  step   9800/20363  loss 0.001  batch_acc 1.00  468s
+  step   9900/20363  loss 0.006  batch_acc 1.00  473s
+  step  10000/20363  loss 0.125  batch_acc 0.98  478s
+  step  10100/20363  loss 0.000  batch_acc 1.00  483s
+  step  10200/20363  loss 0.014  batch_acc 1.00  488s
+  step  10300/20363  loss 0.001  batch_acc 1.00  494s
+  step  10400/20363  loss 0.000  batch_acc 1.00  499s
+  step  10500/20363  loss 0.000  batch_acc 1.00  504s
+  step  10600/20363  loss 0.001  batch_acc 1.00  510s
+  step  10700/20363  loss 0.004  batch_acc 1.00  515s
+  step  10800/20363  loss 0.009  batch_acc 1.00  520s
+  step  10900/20363  loss 0.000  batch_acc 1.00  525s
+  step  11000/20363  loss 0.010  batch_acc 1.00  530s
+  step  11100/20363  loss 0.000  batch_acc 1.00  536s
+  step  11200/20363  loss 0.000  batch_acc 1.00  541s
+  step  11300/20363  loss 0.004  batch_acc 1.00  547s
+  step  11400/20363  loss 0.009  batch_acc 1.00  552s
+  step  11500/20363  loss 0.004  batch_acc 1.00  557s
+  step  11600/20363  loss 0.000  batch_acc 1.00  562s
+  step  11700/20363  loss 0.082  batch_acc 0.98  567s
+  step  11800/20363  loss 0.000  batch_acc 1.00  573s
+  step  11900/20363  loss 0.003  batch_acc 1.00  578s
+  step  12000/20363  loss 0.002  batch_acc 1.00  584s
+  step  12100/20363  loss 0.060  batch_acc 0.98  589s
+  step  12200/20363  loss 0.005  batch_acc 1.00  594s
+  step  12300/20363  loss 0.001  batch_acc 1.00  600s
+  step  12400/20363  loss 0.018  batch_acc 0.98  605s
+  step  12500/20363  loss 0.068  batch_acc 0.97  610s
+  step  12600/20363  loss 0.122  batch_acc 0.98  616s
+  step  12700/20363  loss 0.000  batch_acc 1.00  621s
+  step  12800/20363  loss 0.015  batch_acc 1.00  627s
+  step  12900/20363  loss 0.005  batch_acc 1.00  632s
+  step  13000/20363  loss 0.117  batch_acc 0.97  638s
+  step  13100/20363  loss 0.001  batch_acc 1.00  642s
+  step  13200/20363  loss 0.019  batch_acc 0.98  648s
+  step  13300/20363  loss 0.004  batch_acc 1.00  653s
+  step  13400/20363  loss 0.000  batch_acc 1.00  658s
+  step  13500/20363  loss 0.021  batch_acc 0.98  664s
+  step  13600/20363  loss 0.038  batch_acc 0.98  669s
+  step  13700/20363  loss 0.015  batch_acc 1.00  675s
+  step  13800/20363  loss 0.001  batch_acc 1.00  680s
+  step  13900/20363  loss 0.000  batch_acc 1.00  686s
+  step  14000/20363  loss 0.000  batch_acc 1.00  691s
+  step  14100/20363  loss 0.002  batch_acc 1.00  696s
+  step  14200/20363  loss 0.001  batch_acc 1.00  702s
+  step  14300/20363  loss 0.000  batch_acc 1.00  707s
+  step  14400/20363  loss 0.001  batch_acc 1.00  713s
+  step  14500/20363  loss 0.000  batch_acc 1.00  718s
+  step  14600/20363  loss 0.000  batch_acc 1.00  723s
+  step  14700/20363  loss 0.005  batch_acc 1.00  729s
+  step  14800/20363  loss 0.004  batch_acc 1.00  734s
+  step  14900/20363  loss 0.000  batch_acc 1.00  739s
+  step  15000/20363  loss 0.000  batch_acc 1.00  744s
+  step  15100/20363  loss 0.000  batch_acc 1.00  749s
+  step  15200/20363  loss 0.000  batch_acc 1.00  755s
+  step  15300/20363  loss 0.000  batch_acc 1.00  760s
+  step  15400/20363  loss 0.000  batch_acc 1.00  765s
+  step  15500/20363  loss 0.062  batch_acc 0.98  771s
+  step  15600/20363  loss 0.000  batch_acc 1.00  776s
+  step  15700/20363  loss 0.000  batch_acc 1.00  782s
+  step  15800/20363  loss 0.000  batch_acc 1.00  787s
+  step  15900/20363  loss 0.000  batch_acc 1.00  792s
+  step  16000/20363  loss 0.002  batch_acc 1.00  797s
+  step  16100/20363  loss 0.000  batch_acc 1.00  803s
+  step  16200/20363  loss 0.000  batch_acc 1.00  808s
+  step  16300/20363  loss 0.000  batch_acc 1.00  813s
+  step  16400/20363  loss 0.000  batch_acc 1.00  818s
+  step  16500/20363  loss 0.000  batch_acc 1.00  824s
+  step  16600/20363  loss 0.000  batch_acc 1.00  829s
+  step  16700/20363  loss 0.000  batch_acc 1.00  834s
+  step  16800/20363  loss 0.002  batch_acc 1.00  839s
+  step  16900/20363  loss 0.000  batch_acc 1.00  845s
+  step  17000/20363  loss 0.005  batch_acc 1.00  850s
+  step  17100/20363  loss 0.000  batch_acc 1.00  855s
+  step  17200/20363  loss 0.000  batch_acc 1.00  860s
+  step  17300/20363  loss 0.000  batch_acc 1.00  865s
+  step  17400/20363  loss 0.000  batch_acc 1.00  871s
+  step  17500/20363  loss 0.000  batch_acc 1.00  876s
+  step  17600/20363  loss 0.000  batch_acc 1.00  881s
+  step  17700/20363  loss 0.000  batch_acc 1.00  887s
+  step  17800/20363  loss 0.000  batch_acc 1.00  892s
+  step  17900/20363  loss 0.000  batch_acc 1.00  897s
+  step  18000/20363  loss 0.000  batch_acc 1.00  902s
+  step  18100/20363  loss 0.000  batch_acc 1.00  908s
+  step  18200/20363  loss 0.000  batch_acc 1.00  913s
+  step  18300/20363  loss 0.001  batch_acc 1.00  918s
+  step  18400/20363  loss 0.000  batch_acc 1.00  923s
+  step  18500/20363  loss 0.000  batch_acc 1.00  928s
+  step  18600/20363  loss 0.000  batch_acc 1.00  934s
+  step  18700/20363  loss 0.000  batch_acc 1.00  939s
+  step  18800/20363  loss 0.000  batch_acc 1.00  944s
+  step  18900/20363  loss 0.000  batch_acc 1.00  950s
+  step  19000/20363  loss 0.000  batch_acc 1.00  955s
+  step  19100/20363  loss 0.001  batch_acc 1.00  960s
+  step  19200/20363  loss 0.002  batch_acc 1.00  965s
+  step  19300/20363  loss 0.000  batch_acc 1.00  971s
+  step  19400/20363  loss 0.001  batch_acc 1.00  976s
+  step  19500/20363  loss 0.000  batch_acc 1.00  981s
+  step  19600/20363  loss 0.000  batch_acc 1.00  987s
+  step  19700/20363  loss 0.001  batch_acc 1.00  992s
+  step  19800/20363  loss 0.000  batch_acc 1.00  997s
+  step  19900/20363  loss 0.000  batch_acc 1.00  1003s
+  step  20000/20363  loss 0.000  batch_acc 1.00  1008s
+  step  20100/20363  loss 0.000  batch_acc 1.00  1013s
+  step  20200/20363  loss 0.000  batch_acc 1.00  1018s
+  step  20300/20363  loss 0.000  batch_acc 1.00  1024s
+  step  20362/20363  loss 0.000  batch_acc 1.00  1027s
+  selector(task)    0/300  loss 4.6729  v 1.000 nv 1.00e+00 acc 0.0165
+  selector(task)   75/300  loss 1.8046  v 1.000 nv 1.00e+00 acc 0.0277
+  selector(task)  150/300  loss 4.6924  v 1.000 nv 1.00e+00 acc 0.0165
+  selector(task)  225/300  loss 3.0564  v 1.000 nv 1.00e+00 acc 0.0179
+  selector(task)  299/300  loss 3.2202  v 1.000 nv 1.00e+00 acc 0.0195
+  52,912 tok/s  peak 4833 MB  1125s
+  retention L0: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.0444  horizon ~1,000,000,000 tok
+  retention L1: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.3112  horizon ~1,000,000,000 tok
+  retention L2: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.2515  horizon ~1,000,000,000 tok
+  retention L3: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.1939  horizon ~1,000,000,000 tok
+  train-length acc (321 tok): 1.0
+  L=    256  acc 1.00  peak 237MB  52,354 tok/s
+  L=    512  acc 0.84  peak 237MB  76,348 tok/s
+  L=   1024  acc 0.59  peak 237MB  87,299 tok/s
+  L=   4096  acc 0.09  peak 237MB  105,554 tok/s
+  L=  16384  acc 0.03  peak 237MB  136,482 tok/s
+  L=  65536  acc 0.03  peak 237MB  139,777 tok/s
+  L= 262144  acc 0.00  peak 237MB  137,114 tok/s
+  L=1048576  acc 0.00  peak 237MB  136,125 tok/s
+
+[dense10] kind=softmax params=9,794,176 steps=20363 lr=0.0003
+  step      0/20363  loss 5.212  batch_acc 0.00  0s
+  step    100/20363  loss 0.116  batch_acc 0.97  2s
+  step    200/20363  loss 0.003  batch_acc 1.00  4s
+  step    300/20363  loss 0.001  batch_acc 1.00  5s
+  step    400/20363  loss 0.013  batch_acc 1.00  8s
+  step    500/20363  loss 0.001  batch_acc 1.00  10s
+  step    600/20363  loss 0.000  batch_acc 1.00  11s
+  step    700/20363  loss 0.000  batch_acc 1.00  13s
+  step    800/20363  loss 0.006  batch_acc 1.00  15s
+  step    900/20363  loss 0.002  batch_acc 1.00  17s
+  step   1000/20363  loss 0.016  batch_acc 1.00  19s
+  step   1100/20363  loss 0.001  batch_acc 1.00  21s
+  step   1200/20363  loss 0.001  batch_acc 1.00  23s
+  step   1300/20363  loss 0.000  batch_acc 1.00  25s
+  step   1400/20363  loss 0.000  batch_acc 1.00  27s
+  step   1500/20363  loss 0.002  batch_acc 1.00  29s
+  step   1600/20363  loss 0.030  batch_acc 0.98  31s
+  step   1700/20363  loss 0.000  batch_acc 1.00  33s
+  step   1800/20363  loss 0.000  batch_acc 1.00  35s
+  step   1900/20363  loss 0.000  batch_acc 1.00  37s
+  step   2000/20363  loss 0.000  batch_acc 1.00  39s
+  step   2100/20363  loss 0.021  batch_acc 1.00  42s
+  step   2200/20363  loss 0.000  batch_acc 1.00  44s
+  step   2300/20363  loss 0.000  batch_acc 1.00  47s
+  step   2400/20363  loss 0.000  batch_acc 1.00  49s
+  step   2500/20363  loss 0.000  batch_acc 1.00  52s
+  step   2600/20363  loss 0.003  batch_acc 1.00  54s
+  step   2700/20363  loss 0.001  batch_acc 1.00  57s
+  step   2800/20363  loss 0.000  batch_acc 1.00  60s
+  step   2900/20363  loss 0.000  batch_acc 1.00  63s
+  step   3000/20363  loss 0.001  batch_acc 1.00  66s
+  step   3100/20363  loss 0.000  batch_acc 1.00  69s
+  step   3200/20363  loss 0.012  batch_acc 1.00  72s
+  step   3300/20363  loss 0.000  batch_acc 1.00  75s
+  step   3400/20363  loss 0.001  batch_acc 1.00  79s
+  step   3500/20363  loss 0.000  batch_acc 1.00  82s
+  step   3600/20363  loss 0.000  batch_acc 1.00  85s
+  step   3700/20363  loss 0.012  batch_acc 1.00  89s
+  step   3800/20363  loss 0.001  batch_acc 1.00  93s
+  step   3900/20363  loss 0.000  batch_acc 1.00  96s
+  step   4000/20363  loss 0.000  batch_acc 1.00  100s
+  step   4100/20363  loss 0.000  batch_acc 1.00  103s
+  step   4200/20363  loss 0.000  batch_acc 1.00  106s
+  step   4300/20363  loss 0.000  batch_acc 1.00  108s
+  step   4400/20363  loss 0.000  batch_acc 1.00  111s
+  step   4500/20363  loss 0.000  batch_acc 1.00  113s
+  step   4600/20363  loss 0.000  batch_acc 1.00  116s
+  step   4700/20363  loss 0.000  batch_acc 1.00  118s
+  step   4800/20363  loss 0.001  batch_acc 1.00  121s
+  step   4900/20363  loss 0.003  batch_acc 1.00  124s
+  step   5000/20363  loss 0.000  batch_acc 1.00  126s
+  step   5100/20363  loss 0.000  batch_acc 1.00  129s
+  step   5200/20363  loss 0.000  batch_acc 1.00  131s
+  step   5300/20363  loss 0.000  batch_acc 1.00  134s
+  step   5400/20363  loss 0.002  batch_acc 1.00  137s
+  step   5500/20363  loss 0.000  batch_acc 1.00  139s
+  step   5600/20363  loss 0.000  batch_acc 1.00  142s
+  step   5700/20363  loss 0.000  batch_acc 1.00  144s
+  step   5800/20363  loss 0.005  batch_acc 1.00  147s
+  step   5900/20363  loss 0.000  batch_acc 1.00  150s
+  step   6000/20363  loss 0.005  batch_acc 1.00  152s
+  step   6100/20363  loss 0.001  batch_acc 1.00  155s
+  step   6200/20363  loss 0.000  batch_acc 1.00  157s
+  step   6300/20363  loss 0.000  batch_acc 1.00  160s
+  step   6400/20363  loss 0.000  batch_acc 1.00  163s
+  step   6500/20363  loss 0.000  batch_acc 1.00  166s
+  step   6600/20363  loss 0.000  batch_acc 1.00  168s
+  step   6700/20363  loss 0.000  batch_acc 1.00  171s
+  step   6800/20363  loss 0.000  batch_acc 1.00  174s
+  step   6900/20363  loss 0.050  batch_acc 0.98  176s
+  step   7000/20363  loss 0.001  batch_acc 1.00  179s
+  step   7100/20363  loss 0.000  batch_acc 1.00  182s
+  step   7200/20363  loss 0.006  batch_acc 1.00  184s
+  step   7300/20363  loss 0.000  batch_acc 1.00  187s
+  step   7400/20363  loss 0.000  batch_acc 1.00  190s
+  step   7500/20363  loss 0.000  batch_acc 1.00  192s
+  step   7600/20363  loss 0.000  batch_acc 1.00  195s
+  step   7700/20363  loss 0.000  batch_acc 1.00  198s
+  step   7800/20363  loss 0.000  batch_acc 1.00  200s
+  step   7900/20363  loss 0.000  batch_acc 1.00  203s
+  step   8000/20363  loss 0.000  batch_acc 1.00  206s
+  step   8100/20363  loss 0.000  batch_acc 1.00  208s
+  step   8200/20363  loss 0.001  batch_acc 1.00  211s
+  step   8300/20363  loss 0.000  batch_acc 1.00  214s
+  step   8400/20363  loss 0.000  batch_acc 1.00  217s
+  step   8500/20363  loss 0.003  batch_acc 1.00  219s
+  step   8600/20363  loss 0.000  batch_acc 1.00  222s
+  step   8700/20363  loss 0.001  batch_acc 1.00  225s
+  step   8800/20363  loss 0.000  batch_acc 1.00  227s
+  step   8900/20363  loss 0.003  batch_acc 1.00  230s
+  step   9000/20363  loss 0.000  batch_acc 1.00  233s
+  step   9100/20363  loss 0.001  batch_acc 1.00  236s
+  step   9200/20363  loss 0.000  batch_acc 1.00  238s
+  step   9300/20363  loss 0.000  batch_acc 1.00  241s
+  step   9400/20363  loss 0.002  batch_acc 1.00  244s
+  step   9500/20363  loss 0.002  batch_acc 1.00  247s
+  step   9600/20363  loss 0.000  batch_acc 1.00  250s
+  step   9700/20363  loss 0.000  batch_acc 1.00  252s
+  step   9800/20363  loss 0.000  batch_acc 1.00  255s
+  step   9900/20363  loss 0.000  batch_acc 1.00  258s
+  step  10000/20363  loss 0.002  batch_acc 1.00  261s
+  step  10100/20363  loss 0.003  batch_acc 1.00  264s
+  step  10200/20363  loss 0.000  batch_acc 1.00  267s
+  step  10300/20363  loss 0.000  batch_acc 1.00  270s
+  step  10400/20363  loss 0.002  batch_acc 1.00  272s
+  step  10500/20363  loss 0.000  batch_acc 1.00  275s
+  step  10600/20363  loss 0.000  batch_acc 1.00  278s
+  step  10700/20363  loss 0.001  batch_acc 1.00  281s
+  step  10800/20363  loss 0.000  batch_acc 1.00  284s
+  step  10900/20363  loss 0.000  batch_acc 1.00  287s
+  step  11000/20363  loss 0.000  batch_acc 1.00  289s
+  step  11100/20363  loss 0.000  batch_acc 1.00  292s
+  step  11200/20363  loss 0.000  batch_acc 1.00  295s
+  step  11300/20363  loss 0.000  batch_acc 1.00  298s
+  step  11400/20363  loss 0.000  batch_acc 1.00  301s
+  step  11500/20363  loss 0.000  batch_acc 1.00  304s
+  step  11600/20363  loss 0.001  batch_acc 1.00  307s
+  step  11700/20363  loss 0.000  batch_acc 1.00  309s
+  step  11800/20363  loss 0.000  batch_acc 1.00  312s
+  step  11900/20363  loss 0.000  batch_acc 1.00  315s
+  step  12000/20363  loss 0.000  batch_acc 1.00  318s
+  step  12100/20363  loss 0.000  batch_acc 1.00  321s
+  step  12200/20363  loss 0.000  batch_acc 1.00  324s
+  step  12300/20363  loss 0.000  batch_acc 1.00  326s
+  step  12400/20363  loss 0.000  batch_acc 1.00  329s
+  step  12500/20363  loss 0.000  batch_acc 1.00  332s
+  step  12600/20363  loss 0.000  batch_acc 1.00  335s
+  step  12700/20363  loss 0.000  batch_acc 1.00  338s
+  step  12800/20363  loss 0.000  batch_acc 1.00  340s
+  step  12900/20363  loss 0.000  batch_acc 1.00  343s
+  step  13000/20363  loss 0.000  batch_acc 1.00  346s
+  step  13100/20363  loss 0.000  batch_acc 1.00  349s
+  step  13200/20363  loss 0.000  batch_acc 1.00  352s
+  step  13300/20363  loss 0.000  batch_acc 1.00  355s
+  step  13400/20363  loss 0.000  batch_acc 1.00  358s
+  step  13500/20363  loss 0.001  batch_acc 1.00  360s
+  step  13600/20363  loss 0.000  batch_acc 1.00  363s
+  step  13700/20363  loss 0.000  batch_acc 1.00  366s
+  step  13800/20363  loss 0.000  batch_acc 1.00  369s
+  step  13900/20363  loss 0.000  batch_acc 1.00  372s
+  step  14000/20363  loss 0.000  batch_acc 1.00  375s
+  step  14100/20363  loss 0.000  batch_acc 1.00  377s
+  step  14200/20363  loss 0.000  batch_acc 1.00  380s
+  step  14300/20363  loss 0.000  batch_acc 1.00  383s
+  step  14400/20363  loss 0.000  batch_acc 1.00  386s
+  step  14500/20363  loss 0.000  batch_acc 1.00  389s
+  step  14600/20363  loss 0.000  batch_acc 1.00  392s
+  step  14700/20363  loss 0.000  batch_acc 1.00  395s
+  step  14800/20363  loss 0.000  batch_acc 1.00  397s
+  step  14900/20363  loss 0.000  batch_acc 1.00  400s
+  step  15000/20363  loss 0.000  batch_acc 1.00  403s
+  step  15100/20363  loss 0.000  batch_acc 1.00  406s
+  step  15200/20363  loss 0.000  batch_acc 1.00  409s
+  step  15300/20363  loss 0.000  batch_acc 1.00  412s
+  step  15400/20363  loss 0.000  batch_acc 1.00  414s
+  step  15500/20363  loss 0.000  batch_acc 1.00  417s
+  step  15600/20363  loss 0.000  batch_acc 1.00  420s
+  step  15700/20363  loss 0.000  batch_acc 1.00  423s
+  step  15800/20363  loss 0.000  batch_acc 1.00  426s
+  step  15900/20363  loss 0.000  batch_acc 1.00  428s
+  step  16000/20363  loss 0.000  batch_acc 1.00  431s
+  step  16100/20363  loss 0.000  batch_acc 1.00  434s
+  step  16200/20363  loss 0.000  batch_acc 1.00  437s
+  step  16300/20363  loss 0.000  batch_acc 1.00  440s
+  step  16400/20363  loss 0.000  batch_acc 1.00  443s
+  step  16500/20363  loss 0.000  batch_acc 1.00  445s
+  step  16600/20363  loss 0.000  batch_acc 1.00  448s
+  step  16700/20363  loss 0.000  batch_acc 1.00  451s
+  step  16800/20363  loss 0.000  batch_acc 1.00  454s
+  step  16900/20363  loss 0.000  batch_acc 1.00  457s
+  step  17000/20363  loss 0.000  batch_acc 1.00  460s
+  step  17100/20363  loss 0.000  batch_acc 1.00  463s
+  step  17200/20363  loss 0.000  batch_acc 1.00  466s
+  step  17300/20363  loss 0.000  batch_acc 1.00  469s
+  step  17400/20363  loss 0.000  batch_acc 1.00  471s
+  step  17500/20363  loss 0.000  batch_acc 1.00  474s
+  step  17600/20363  loss 0.000  batch_acc 1.00  477s
+  step  17700/20363  loss 0.000  batch_acc 1.00  480s
+  step  17800/20363  loss 0.000  batch_acc 1.00  483s
+  step  17900/20363  loss 0.000  batch_acc 1.00  486s
+  step  18000/20363  loss 0.000  batch_acc 1.00  489s
+  step  18100/20363  loss 0.000  batch_acc 1.00  491s
+  step  18200/20363  loss 0.000  batch_acc 1.00  494s
+  step  18300/20363  loss 0.000  batch_acc 1.00  497s
+  step  18400/20363  loss 0.000  batch_acc 1.00  500s
+  step  18500/20363  loss 0.000  batch_acc 1.00  503s
+  step  18600/20363  loss 0.000  batch_acc 1.00  506s
+  step  18700/20363  loss 0.000  batch_acc 1.00  508s
+  step  18800/20363  loss 0.000  batch_acc 1.00  511s
+  step  18900/20363  loss 0.000  batch_acc 1.00  514s
+  step  19000/20363  loss 0.000  batch_acc 1.00  517s
+  step  19100/20363  loss 0.000  batch_acc 1.00  520s
+  step  19200/20363  loss 0.000  batch_acc 1.00  523s
+  step  19300/20363  loss 0.000  batch_acc 1.00  526s
+  step  19400/20363  loss 0.000  batch_acc 1.00  529s
+  step  19500/20363  loss 0.000  batch_acc 1.00  531s
+  step  19600/20363  loss 0.000  batch_acc 1.00  534s
+  step  19700/20363  loss 0.000  batch_acc 1.00  537s
+  step  19800/20363  loss 0.000  batch_acc 1.00  540s
+  step  19900/20363  loss 0.000  batch_acc 1.00  543s
+  step  20000/20363  loss 0.000  batch_acc 1.00  546s
+  step  20100/20363  loss 0.000  batch_acc 1.00  548s
+  step  20200/20363  loss 0.000  batch_acc 1.00  551s
+  step  20300/20363  loss 0.000  batch_acc 1.00  554s
+  step  20362/20363  loss 0.000  batch_acc 1.00  556s
+  107,511 tok/s  peak 603 MB  556s
+  train-length acc (321 tok): 1.0
+  L=    256  acc 1.00  peak 227MB  349,522 tok/s
+  L=    512  acc 1.00  peak 255MB  391,667 tok/s
+  L=   1024  acc 0.75  peak 306MB  374,217 tok/s
+  L=   4096  acc 0.00  peak 614MB  263,291 tok/s
+  L=  16384  acc 0.00  peak 1848MB  125,748 tok/s
+  L=  65536  skipped_dense
+  L= 262144  skipped_dense
+  L=1048576  skipped_dense
+
+[dense50] kind=softmax params=49,840,896 steps=4000 lr=0.0003
+  step      0/4000  loss 5.216  batch_acc 0.00  0s
+  step    100/4000  loss 2.063  batch_acc 0.35  5s
+  step    200/4000  loss 2.018  batch_acc 0.25  10s
+  step    300/4000  loss 2.250  batch_acc 0.20  16s
+  step    400/4000  loss 2.400  batch_acc 0.17  24s
+  step    500/4000  loss 2.657  batch_acc 0.16  33s
+  step    600/4000  loss 2.372  batch_acc 0.23  44s
+  step    700/4000  loss 0.922  batch_acc 0.69  56s
+  step    800/4000  loss 0.044  batch_acc 0.98  70s
+  step    900/4000  loss 0.111  batch_acc 0.97  79s
+  step   1000/4000  loss 0.260  batch_acc 0.92  89s
+  step   1100/4000  loss 0.020  batch_acc 1.00  98s
+  step   1200/4000  loss 0.073  batch_acc 0.97  108s
+  step   1300/4000  loss 0.468  batch_acc 0.92  118s
+  step   1400/4000  loss 0.102  batch_acc 0.97  128s
+  step   1500/4000  loss 0.031  batch_acc 0.98  138s
+  step   1600/4000  loss 0.097  batch_acc 0.95  148s
+  step   1700/4000  loss 0.153  batch_acc 0.97  158s
+  step   1800/4000  loss 0.278  batch_acc 0.92  168s
+  step   1900/4000  loss 0.536  batch_acc 0.84  179s
+  step   2000/4000  loss 0.236  batch_acc 0.95  190s
+  step   2100/4000  loss 0.119  batch_acc 0.98  200s
+  step   2200/4000  loss 0.095  batch_acc 0.95  211s
+  step   2300/4000  loss 0.059  batch_acc 0.98  222s
+  step   2400/4000  loss 0.024  batch_acc 1.00  232s
+  step   2500/4000  loss 0.015  batch_acc 1.00  243s
+  step   2600/4000  loss 0.028  batch_acc 1.00  253s
+  step   2700/4000  loss 0.049  batch_acc 0.97  264s
+  step   2800/4000  loss 0.032  batch_acc 0.98  275s
+  step   2900/4000  loss 0.001  batch_acc 1.00  285s
+  step   3000/4000  loss 0.000  batch_acc 1.00  296s
+  step   3100/4000  loss 0.000  batch_acc 1.00  307s
+  step   3200/4000  loss 0.036  batch_acc 0.98  318s
+  step   3300/4000  loss 0.002  batch_acc 1.00  329s
+  step   3400/4000  loss 0.000  batch_acc 1.00  339s
+  step   3500/4000  loss 0.000  batch_acc 1.00  350s
+  step   3600/4000  loss 0.001  batch_acc 1.00  361s
+  step   3700/4000  loss 0.000  batch_acc 1.00  371s
+  step   3800/4000  loss 0.000  batch_acc 1.00  382s
+  step   3900/4000  loss 0.000  batch_acc 1.00  393s
+  step   3999/4000  loss 0.000  batch_acc 1.00  403s
+  29,343 tok/s  peak 2097 MB  403s
+  train-length acc (321 tok): 1.0
+  L=    256  acc 1.00  peak 975MB  97,272 tok/s
+  L=    512  acc 1.00  peak 1019MB  96,294 tok/s
+  L=   1024  acc 0.53  peak 1105MB  91,815 tok/s
+  L=   4096  acc 0.00  peak 1636MB  74,164 tok/s
+  L=  16384  acc 0.00  peak 3752MB  38,948 tok/s
+  L=  65536  skipped_dense
+  L= 262144  skipped_dense
+  L=1048576  skipped_dense
+
+=== exact-match accuracy vs streamed document length ===
+arm                   params    state      256      512     1024     4096    16384    65536   262144  1048576
+-------------------------------------------------------------------------------------------------------------
+palimpsest10       9,822,463    448KB     1.00     0.84     0.59     0.09     0.03     0.03     0.00     0.00
+dense10            9,794,176     O(T)     1.00     1.00     0.75     0.00     0.00        -        -        -
+dense50           49,840,896     O(T)     1.00     1.00     0.53     0.00     0.00        -        -        -
+
+=== peak GPU memory (MB) ===
+arm                   params    state      256      512     1024     4096    16384    65536   262144  1048576
+-------------------------------------------------------------------------------------------------------------
+palimpsest10       9,822,463    448KB      237      237      237      237      237      237      237      237
+dense10            9,794,176     O(T)      227      255      306      614     1848        -        -        -
+dense50           49,840,896     O(T)      975     1019     1105     1636     3752        -        -        -
+
+| arm | params | state | 256 tok | 512 tok | 1,024 tok | 4,096 tok | 16,384 tok | 65,536 tok | 262,144 tok | 1,048,576 tok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| palimpsest10 | 9,822,463 | 448 KB | 1.00 | 0.84 | 0.59 | 0.09 | 0.03 | 0.03 | 0.00 | 0.00 |
+| dense10 | 9,794,176 | O(T) | 1.00 | 1.00 | 0.75 | 0.00 | 0.00 | — | — | — |
+| dense50 | 49,840,896 | O(T) | 1.00 | 1.00 | 0.53 | 0.00 | 0.00 | — | — | — |
+
+wrote runs/t4_task_selector_seed0.json

@@ -212,13 +212,23 @@ class LM(nn.Module):
         self.head = nn.Linear(d, vocab, bias=False)
 
     def _selector(self, h):
-        """Token-role mask from the embedding; hard at deployment."""
+        """Token-role mask from the embedding; hard at deployment.
+
+        The sigmoid is computed in fp32 outside autocast on purpose.  The
+        selector starts at `bias=10`, where fp16 rounds `sigmoid(10)` to
+        exactly 1.0; its derivative `s(1-s)` then underflows to zero and the
+        learnable selector receives **no gradient at all** under AMP.  That
+        silently froze the task-loss stage-2 fit on a T4 (300 steps, gate
+        pinned at 1.0).  Computing the gate in fp32 keeps the derivative
+        (`4.5e-5`) alive while the returned mask still matches `h`'s dtype.
+        """
         if self.wn is None:
             return None
-        sel = torch.sigmoid(self.wn(h))
+        with torch.autocast(device_type=h.device.type, enabled=False):
+            sel = torch.sigmoid(self.wn(h.float()))
         if self.hard_selector:
             sel = (sel > 0.5).to(sel.dtype)
-        return sel
+        return sel.to(h.dtype)
 
     def forward(self, x, head_mask=None):
         """Full-sequence forward.

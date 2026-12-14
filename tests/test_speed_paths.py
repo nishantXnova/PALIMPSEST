@@ -98,6 +98,42 @@ class TestScaledProjection(unittest.TestCase):
         self.assertLess(rel_w.item(), 5e-3)
 
 
+class TestSelectorUnderAutocast(unittest.TestCase):
+    """The token-role selector starts at bias=10, i.e. inside the fp16 flat
+    spot of the sigmoid.  Under AMP the derivative `s(1-s)` underflows to zero
+    and the selector silently stops learning; this was measured on a T4 as a
+    gate pinned at 1.0 for 300 steps.  These tests keep that from coming back.
+    """
+
+    def _model(self):
+        torch.manual_seed(0)
+        return LM(vocab=64, d=32, h=4, n_layer=1, dff=64, kind="linear",
+                  max_T=16, chunk=4, use_pos=False)
+
+    def test_selector_gradient_survives_autocast(self) -> None:
+        model = self._model()
+        h = torch.randn(2, 5, 32)
+        # CPU bf16 reproduces the same flat spot as CUDA fp16: sigmoid(10)
+        # rounds to exactly 1.0, so the derivative is exactly 0.
+        with torch.autocast("cpu", dtype=torch.bfloat16):
+            sel = model._selector(h)
+        self.assertEqual(sel.dtype, h.dtype)
+        # The forward value is still ~1, so stage-1 writes are unchanged.
+        self.assertGreater(sel.min().item(), 0.999)
+        sel.float().sum().backward()
+        grad = model.wn.weight.grad
+        self.assertIsNotNone(grad)
+        self.assertGreater(grad.abs().sum().item(), 0.0,
+                           "selector received no gradient under autocast")
+
+    def test_hard_selector_is_exactly_one_at_init(self) -> None:
+        model = self._model()
+        model.hard_selector = True
+        sel = model._selector(torch.randn(2, 5, 32))
+        self.assertTrue(bool((sel == 1).all()))
+        self.assertEqual(sel.dtype, torch.float32)
+
+
 class TestStateOnlyIngest(unittest.TestCase):
     def _model(self):
         return LM(
