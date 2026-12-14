@@ -104,21 +104,16 @@ the fp16 fix did not apply.
 The CPU smoke (119K params) went `nv 1.00 → 0.22`, `v 0.956`, accuracy 1.00
 through 512 tokens.
 
-**Next variant — long-filler calibration.** Raise the filler so the loss sees
-distant recall, and give the gate more steps:
-
-```bash
-!python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
-  --no-forget --gate-calib-steps 600 --gate-calib-objective task \
-  --gate-calib-filler 8192 --arms palimpsest10 --seeds 0 \
-  --out runs/t4_task_selector_longfill_seed0.json \
-  2>&1 | tee t4_task_selector_longfill_seed0.log
-```
-
-This is a proposal, not a measured result: at 8K filler each step is about 4×
-the baseline's cost, so budget ~90 min. If long filler does not help, the
-remaining option is a from-scratch model trained with the task-loss gate — a
-full training run, not a stage-2 retrofit.
+**Next variant — joint training, not a longer stage-2.** Two CPU probes show
+the frozen model is not the limit and the task-loss fit is a slow learner. With
+a BCE-fitted mask the same 119K model is 1.00 through 4K with filler write
+0.0001. The task-loss fit reaches 0.423 agreement in 200 steps and 0.548 in
+600 on a 4K stream; 1K accuracy rises only 0.13 → 0.25, while 2K/4K stay at
+0.03. Extrapolating, a stage-2 retrofit needs thousands of steps to approach
+the BCE mask. Do not spend a paid T4 block on 600–900 stage-2 steps expecting
+a win. The next paid run should train the model and the gate together (or
+train stage 1 at long filler with the gate active), which needs a config and a
+CPU smoke first. That is a code change, not a flag on this run.
 
 ## 3. What to paste back
 
@@ -139,3 +134,8 @@ paste the same three logs so the tables stay reproducible.
 The 100M equal-FLOPs run is the next wall (#1/#7) but there is no `100m` preset
 yet. Do not improvise one on paid T4 time; it needs a config and a smoke test
 first.
+
+The joint-selector run is the logical next step for wall #5, but
+`longdoc_qa.py` only fits the selector in a frozen stage 2 today. It needs a
+joint-training path and a CPU smoke first; do not burn T4 time on another
+stage-2 retrofit.

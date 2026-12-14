@@ -642,6 +642,12 @@ across 4K–1M, and the frozen model was co-adapted to a perfect mask.
 still uses the supervised selector, and the open experiment is long-filler
 calibration or training from scratch with the task-loss gate.
 
+A 119K CPU probe narrows this down. On the same frozen model, a BCE-fitted mask
+is 1.00 at every length through 4K, while the task-loss mask reaches 0.423
+agreement at 200 steps and 0.548 at 600; the ceiling is 1.00, and the bottleneck
+is optimizing the gate, not state capacity. Joint training is the next
+experiment.
+
 ## Long-document QA: the decisive 10M-vs-50M protocol
 
 `longdoc_qa.py` builds a synthetic document that is exactly checkable:

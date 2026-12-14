@@ -301,6 +301,10 @@ negative.
 - It proves the fused delta forward is numerically correct, ~16× the scan on
   CPU, and 129–160× the scan on a T4.
 - It proves 1M-token ingest is constant-memory and 1.99× faster at `C=128`.
+- It proves the task-loss failure is optimization, not state capacity: with a
+  BCE-fitted mask the same frozen 119K model is 1.00 at every length through
+  4K, while the task-loss mask reaches 0.423 agreement at 200 steps and 0.548
+  at 600. The ceiling is 1.00; the gate fit is the bottleneck.
 - It proves the write mask is learnable from the task loss in a controlled
   associative-recall task, matching an oracle mask.
 - It does not prove a trained LM uses the register well; the admission gate is

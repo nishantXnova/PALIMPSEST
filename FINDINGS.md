@@ -416,9 +416,37 @@ measured reasons, and neither is an arithmetic bug:
 
 "Unsupervised at 10M" is therefore a **measured negative**, not a pending run.
 The 1M headline still uses the supervised token-role mask, and wall #5 stays
-High. The next experiment is not another identical re-run: it is either a
-long-filler calibration curriculum (so the loss sees distant recall) or a
-from-scratch model trained with the task-loss gate (so the state co-adapts).
+High. The next experiment is not another stage-2 retrofit: it is joint
+training, fitting the model and the gate together (or stage 1 at long filler
+with the gate active), so the state co-adapts to an imperfect mask.
+
+#### CPU probe: the ceiling is 1.00; the task loss is the bottleneck
+
+A 119K-param CPU run isolates the failure. Stage 1 trains at 32-token filler.
+Stage 2 then fits only the selector on 4,096-token filler, with the same frozen
+weights and the same evaluation:
+
+| stage-2 objective | mask = oracle | 256 | 512 | 1K | 2K | 4K |
+|---|---|---|---|---|---|---|
+| BCE (role labels), 200 steps | 0.998 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| task loss, 200 steps | 0.423 | 0.875 | 0.31 | 0.13 | 0.09 | 0.03 |
+| task loss, 600 steps | 0.548 | 0.875 | 0.44 | 0.25 | 0.03 | 0.03 |
+
+The BCE fit reaches 0.998 agreement in 50 steps and 1.00 accuracy at every
+length, with a measured filler write of 0.0001. So the frozen model can carry a
+fact across 4K; the collapse is not a state-capacity or horizon limit. On the
+same stream the task-loss fit reaches 0.423 after 200 steps and 0.548 after
+600, with 1K accuracy rising only 0.13 → 0.25 and 2K/4K staying at 0.03. The
+open problem is **optimization of the task-loss gate**, not the architecture.
+The 10M run's 0.659 at 2K filler is the same pattern at larger scale.
+
+Doubling the fit helped, but at roughly +0.06 agreement per 100 steps; reaching
+the BCE mask this way would take thousands of steps. That makes a stage-2
+retrofit a poor use of paid T4 time. The better next experiment is **joint
+training** — fit the model and the gate together so the state co-adapts to an
+imperfect mask — which is a code change and a CPU smoke, not a flag on the
+current run. This is a 119K model, so it is a mechanism check, not a scale
+result; the number to watch is mask agreement, not just "the gate moved".
 
 ## Long-document QA: what the decisive experiment measures
 
@@ -942,8 +970,9 @@ not a learned decay horizon.
   in-distribution rather than extrapolated from 256 tokens
 * an unsupervised write policy at 10M. Both task-loss attempts are nulls: the
   fp16 bug is fixed, but short-filler calibration reaches 0.659 mask agreement
-  and collapses past 4K. Long-filler calibration or from-scratch training is
-  the open experiment.
+  and collapses past 4K. A 119K probe shows a BCE mask is 1.00 through 4K while
+  the task-loss mask reaches 0.548 after 600 steps, so the failure is gate
+  optimization, not capacity. Joint training is the open experiment.
 * runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it
