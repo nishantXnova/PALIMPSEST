@@ -137,5 +137,5 @@ Download it with:
   files.download('${ZIP}')
 
 Then paste runs/speed.log, runs/kernel.log and runs/selector.log back.
-No T4 number is claimed until these logs exist.
+Measured logs live under evidence/t4_2026-12-13/ and evidence/t4_2026-12-14/.
 EOF

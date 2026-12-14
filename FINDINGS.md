@@ -363,44 +363,62 @@ path end-to-end:
 The non-value gate falls by nearly 5× and the measured filler write drops to
 `0.05`, with no token-role label. Short-range accuracy is unchanged (1.00
 through 512) and the tiny model's 1,024-token score rises from 0.12 to 0.69.
-The open step is the same recipe on the real 10M checkpoint on a T4; until that
-run exists, the shipped 1M result still uses the supervised fit.
+That is a mechanism check on a 119K model. The same recipe was then run at the
+full 10M shape on a T4; it moved the gate, but it still failed long range.
 
-#### The T4 run of the task-loss selector came back null — and why
+#### The T4 selector re-run: gradient fixed, objective still fails
 
 The first paid T4 run of `--gate-calib-objective task` at the full 10M shape
-(seed 0, 300 stage-2 steps, 40 minutes) **failed**, and the failure is now
-explained:
+was a **null caused by an fp16 bug**: `sigmoid(10)` rounds to exactly 1.0 in
+fp16, derivative 0, and the gate stayed at 1.0 for all 300 stage-2 steps. That
+run is the all-write control. The fix computes the selector in fp32 outside
+autocast and casts only at the write multiply, so the fp16 state math is
+unchanged. It is covered by `TestSelectorUnderAutocast` (gradient `0.0` before,
+`0.0102` after, including through a full forward).
 
-| stage-2 step | loss | value gate | non-value gate |
-|---|---|---|---|
-| 0 / 300 | 4.67 | 1.000 | 1.00 |
-| 150 / 300 | 4.69 | 1.000 | 1.00 |
-| 299 / 300 | 3.22 | 1.000 | 1.00 |
+The re-run (seed 0, 300 steps, filler 2,048, 24 minutes, raw log
+`evidence/t4_2026-12-14/`) proves the gradient is live — and shows the
+objective is still not enough:
 
-The gate never moved off exactly 1.0, so the model was evaluated with no write
-selectivity at all. It collapsed just past the training length: **1.00 at 256,
-0.84 at 512, 0.59 at 1,024, 0.09 at 4,096, 0.03 at 16,384 and 0.00 at 262,144
-and 1,048,576**. That is a useful control — it is what the architecture does
-*without* a working write policy — but it is not the selector.
+| stage-2 step | loss | value gate | non-value gate | mask = oracle |
+|---|---|---|---|---|
+| 0 / 300 | 4.67 | 1.000 | 1.00 | 0.017 |
+| 75 / 300 | 0.82 | 0.917 | 0.460 | 0.549 |
+| 150 / 300 | 1.63 | 0.915 | 0.388 | 0.617 |
+| 225 / 300 | 1.17 | 0.909 | 0.367 | 0.638 |
+| 299 / 300 | 1.36 | 0.910 | 0.346 | 0.659 |
 
-The cause is fp16 saturation, not the objective. `wn` is initialised with
-`bias=10` so the selector starts at ~1 and stage 1 is unchanged. On the T4 the
-model runs under autocast, which makes the selector's `Linear` output fp16;
-`sigmoid(10)` in fp16 is **exactly 1.0**, so the backward derivative `s(1-s)` is
-**exactly zero** and the task-loss fit receives no gradient. The supervised BCE
-fit was unaffected because it computes `binary_cross_entropy_with_logits` on the
-**logit**, whose gradient at saturation is `sigmoid(x) - y ≈ 1`, not `s(1-s)`.
+The last column is the hard mask's agreement with the value/non-value oracle,
+not task accuracy. The task-loss fit reaches **0.659**; the supervised stage 2
+on the shipped run reaches **1.0000** by step 75. It has learned to suppress
+filler (1.00 → 0.35) but only partially, and the value gate averages 0.910, so
+value writes are attenuated too.
 
-The fix is to compute the selector in fp32 outside autocast
-(`torch.autocast(..., enabled=False)`) and cast the mask to the write-gate dtype
-where it is applied, so the fp16 state math and memory are unchanged. The
-forward value is still 1.0 in fp16, so deployment is unchanged; only the
-backward path becomes live. A CPU bf16-autocast reproduction shows the
-before/after directly: gradient `0.0` before, `0.0102` after, including through
-a full model forward. Regression tests `TestSelectorUnderAutocast` cover it.
-The T4 re-run is the next paid step; the 1M result still uses the supervised
-selector until it lands.
+| arm | 256 | 512 | 1K | 4K | 16K | 64K | 256K | 1M |
+|---|---|---|---|---|---|---|---|---|
+| supervised selector (3 seeds) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| task-loss re-run (1 seed) | 1.00 | 0.97 | 0.84 | 0.44 | 0.09 | 0.00 | 0.00 | 0.03 |
+| all-write null (1 seed) | 1.00 | 0.84 | 0.59 | 0.09 | 0.03 | 0.03 | 0.00 | 0.00 |
+
+The re-run beats writing every token through 4K (0.97 / 0.84 / 0.44 against
+0.84 / 0.59 / 0.09) and then collapses with it. So the fp16 bug was real and is
+fixed, but **fixing it did not make the selector unsupervised**. There are two
+measured reasons, and neither is an arithmetic bug:
+
+1. **The mask is not accurate enough.** 300 task-loss steps reach 0.659 oracle
+   agreement; the supervised BCE fit reaches 1.0000. The frozen model was
+   trained with a perfect mask, and a two-thirds mask does not repair it.
+2. **The calibration horizon is too short.** Filler is `8 × F_train = 2,048`,
+   so the objective only rewards retaining a fact across ~2K tokens. It never
+   sees the 4K–1M regime, so it cannot learn the write policy those lengths
+   need. Token-role supervision is distance-independent; a short-filler task
+   loss is not.
+
+"Unsupervised at 10M" is therefore a **measured negative**, not a pending run.
+The 1M headline still uses the supervised token-role mask, and wall #5 stays
+High. The next experiment is not another identical re-run: it is either a
+long-filler calibration curriculum (so the loss sees distant recall) or a
+from-scratch model trained with the task-loss gate (so the state co-adapts).
 
 ## Long-document QA: what the decisive experiment measures
 
@@ -875,19 +893,21 @@ not a learned decay horizon.
   Palimpsest arm is **1.00 ± 0.00 at 256 → 1,048,576 tokens** with a 448 KB state
   and a flat 356–359 MB eval peak. Dense, on one seed, scores 1.00 / 1.00 / 0.88 /
   0.00 / 0.00 (dense10) and 1.00 / 1.00 / 0.91 / 0.06 / 0.03 (dense50) at
-  256 / 512 / 1K / 4K / 16K. Stage 2 reaches 1.0000 selector accuracy and
-  `0.0000` measured filler write on every seed. **No arm skipped a training
-  step** (`--debug-nan` raised nothing). ~17–19 min per Palimpsest seed.
+  256 / 512 / 1K / 4K / 16K. The supervised stage 2 reaches 1.0000 selector
+  accuracy and `0.0000` measured filler write on every seed. **No arm skipped a
+  training step** (`--debug-nan` raised nothing). ~17–19 min per Palimpsest seed.
 * speed and memory (`kernel_bench.py --model --gpu --amp` and `--gpu`): fast
   training step **46,078** vs legacy **50,836 tok/s** (2,636 vs 2,690 MB), so
   the fuse is 9% slower at B=16/T=1024; 1M state-only ingest **22,958 tok/s** at
   `C=128` (**1.99×** `C=64`) in 72 MB; fused Triton forward **1.73–1.78M tok/s**,
   129–160× the scan, 73 MB at 16K.
-* the task-loss selector at 10M **returned a null**: the gate stayed at 1.0 for
-  300 steps and accuracy collapsed past the training length (1.00 / 0.84 / 0.59
-  / 0.09 / 0.00 at 256 / 512 / 1K / 4K / 262K). The cause is fp16 saturation of
-  `sigmoid(10)`, not the objective; fixed in fp32 with a regression test, T4
-  re-run pending.
+* the task-loss selector at 10M **fails, measured twice**. The first run was an
+  fp16 saturation null: the gate stayed at 1.0 for 300 steps (an all-write
+  control). After the fp32 fix, the re-run moves the gate (non-value 1.00 →
+  0.35) but reaches only **0.659** mask agreement and collapses past the
+  calibration horizon: 1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 /
+  1K / 4K / 16K / 64K, against the supervised selector's 1.00 to 1M. The cause
+  is mask accuracy plus a 2,048-token calibration horizon, not arithmetic.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -920,8 +940,10 @@ not a learned decay horizon.
 
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
-* the unsupervised selector re-run at 10M (the fp16 gate bug is fixed; the null
-  run above is the no-selectivity control)
+* an unsupervised write policy at 10M. Both task-loss attempts are nulls: the
+  fp16 bug is fixed, but short-filler calibration reaches 0.659 mask agreement
+  and collapses past 4K. Long-filler calibration or from-scratch training is
+  the open experiment.
 * runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it

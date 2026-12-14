@@ -55,16 +55,21 @@ the wins. These phases are already measured — skip them on a re-run.
 
 ## 2. Selector without the supervisor (20–40 min for one seed) — wall #5
 
-First one seed. Only if it holds at 1M do the other two.
+**Status: measured, and it fails.** The seed-0 run is in
+`evidence/t4_2026-12-14/`. The fp16 fix is confirmed — the gate moves — but the
+task-loss mask reaches only **0.659** oracle agreement and recall collapses
+past 4K (1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 / 1K / 4K /
+16K / 64K). Do not repeat this exact command expecting a win; it is the
+baseline for the next variant.
 
-> **Why this is a re-run.** The first attempt was a null: the gate never left
-> 1.0 for 300 steps. Cause: under autocast the selector ran in fp16, where
-> `sigmoid(10)` is exactly 1.0 and its derivative is exactly 0, so the
-> task-loss gate got no gradient. `LM._selector` now computes the gate in fp32
-> outside autocast, with `TestSelectorUnderAutocast` guarding it. The
-> supervised BCE path was never affected (it backprops the logit).
+> **Why it failed.** Two measured causes. (1) Mask accuracy: 300 steps reach
+> 0.659 agreement with the token-role oracle, against 1.0000 for the supervised
+> fit. (2) Calibration horizon: filler is `8 × F_train = 2,048`, so the loss
+> never rewards retaining a fact across 4K–1M. The old fp16 bug (gate frozen
+> at 1.0) is fixed by computing the selector in fp32 outside autocast;
+> `TestSelectorUnderAutocast` guards it.
 
-Cheapest re-run — no dense arms, no finished benchmarks:
+Reproduce the measured baseline — no dense arms, no finished benchmarks:
 
 ```bash
 !RUN_SPEED=0 RUN_KERNEL=0 ARMS=palimpsest10 bash -c "$(curl -fsSL https://raw.githubusercontent.com/nishantXnova/PALIMPSEST/main/scripts/t4_session.sh)"
@@ -86,27 +91,34 @@ Key differences from the shipped run:
 * `--gate-calib-objective task` fits **only** the selector `wn` on the recall
   cross-entropy. No value/non-value label, no BCE.
 * `--gate-calib-filler` is auto-set to `8 × F_train = 2048` for the task
-  objective, because the selector needs filler long enough for stray writes to
-  actually hurt. Override it only if you know why.
+  objective. That is the measured confound: the loss only sees 2K of filler,
+  so it cannot learn the 4K–1M write policy. Override it for the next variant.
 * Retention stays pinned to 1 (`--no-forget`), so the read cannot regress.
 
 Success condition: `1.00` at 262,144 and 1,048,576 tokens, and the
 `selector(task)` line shows the non-value gate falling while the value gate
-stays high. Watch step 0→25 specifically: with the fix the gate must move in
-the first few logged steps. If it is still `nv 1.00e+00` at step 75, stop the
-run and paste the log — something else is wrong.
+stays high. Watch step 0→25: with the fix the gate must move in the first few
+logged steps. If it is still `nv 1.00e+00` at step 75, stop and paste the log —
+the fp16 fix did not apply.
 
 The CPU smoke (119K params) went `nv 1.00 → 0.22`, `v 0.956`, accuracy 1.00
 through 512 tokens.
 
-If seed 0 holds, add seeds 1 and 2:
+**Next variant — long-filler calibration.** Raise the filler so the loss sees
+distant recall, and give the gate more steps:
 
 ```bash
 !python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
-  --no-forget --gate-calib-steps 300 --gate-calib-objective task \
-  --seeds 1,2 --out runs/t4_task_selector_seeds12.json \
-  2>&1 | tee t4_task_selector_seeds12.log
+  --no-forget --gate-calib-steps 600 --gate-calib-objective task \
+  --gate-calib-filler 8192 --arms palimpsest10 --seeds 0 \
+  --out runs/t4_task_selector_longfill_seed0.json \
+  2>&1 | tee t4_task_selector_longfill_seed0.log
 ```
+
+This is a proposal, not a measured result: at 8K filler each step is about 4×
+the baseline's cost, so budget ~90 min. If long filler does not help, the
+remaining option is a from-scratch model trained with the task-loss gate — a
+full training run, not a stage-2 retrofit.
 
 ## 3. What to paste back
 
@@ -114,13 +126,13 @@ Paste the three logs (or the tail of each). The numbers to extract:
 
 | file | numbers |
 |---|---|
-| `t4_speed.log` | fast/legacy tok/s, step ms, peak MB; masked/full; ingest by chunk |
-| `t4_kernel.log` | scan / chunked / Triton / SDPA tok/s |
-| `t4_task_selector_seed0.log` | selector value/non-value gate, filler write, accuracy at every length, peak MB, wall clock |
+| `runs/speed.log` | fast/legacy tok/s, step ms, peak MB; masked/full; ingest by chunk |
+| `runs/kernel.log` | scan / chunked / Triton / SDPA tok/s |
+| `runs/selector.log` | selector value/non-value gate, filler write, accuracy at every length, peak MB, wall clock |
 
-With those, `FINDINGS.md`, `README.md`, `docs/COMEBACK.md`, the site FAQ and the
-paper can be updated with measured T4 numbers. Until then the repo claims only
-the CPU numbers and leaves the T4 columns blank on purpose.
+The 2026-12-13 speed and kernel logs are in `evidence/t4_2026-12-13/`, and the
+2026-12-14 selector re-run is in `evidence/t4_2026-12-14/`. A new run should
+paste the same three logs so the tables stay reproducible.
 
 ## What not to run yet
 

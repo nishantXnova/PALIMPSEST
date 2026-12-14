@@ -418,12 +418,38 @@ stop at the harness limit.}
 \end{table}
 
 Three seeds each trained every scheduled step; no arm skipped a step and no
-loss became non-finite. Stage two reached 1.0000 selector accuracy by step 75
-on every seed, with non-value selector output between \(6\times10^{-6}\) and
-\(10^{-5}\). Retention was pinned to one under \texttt{--no-forget}, and the
-measured filler write was 0.0000 at every layer. This is why the result should
-be read as a statement about a selective write, not about an emergent
-unsupervised one.
+loss became non-finite. The supervised stage two reached 1.0000 selector
+accuracy by step 75 on every seed, with non-value selector output between
+\(6\times10^{-6}\) and \(10^{-5}\). Retention was pinned to one under
+\texttt{--no-forget}, and the measured filler write was 0.0000 at every layer.
+This is why the result should be read as a statement about a selective write,
+not about an emergent unsupervised one.
+
+The re-run without the label is a measured negative. With the fp16 gradient
+fix, the task-loss selector moves the non-value gate from 1.00 to 0.35, but its
+hard mask agrees with the oracle on only 0.659 of tokens after 300 steps, and
+recall collapses past the 2,048-token calibration filler:
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcccccccc}
+\toprule
+& 256 & 512 & 1K & 4K & 16K & 64K & 256K & 1M \\
+\midrule
+supervised (3 seeds) & 1.00 & 1.00 & 1.00 & 1.00 & 1.00 & 1.00 & 1.00 & 1.00 \\
+task loss (1 seed) & 1.00 & 0.97 & 0.84 & 0.44 & 0.09 & 0.00 & 0.00 & 0.03 \\
+\bottomrule
+\end{tabular}
+\caption{The task-loss selector re-run on a T4. It improves on writing every
+token through 4K, then collapses. The two measured causes are mask accuracy
+(0.659 oracle agreement against 1.0000) and a 2,048-token calibration horizon.}
+\label{tab:selector_null}
+\end{table}
+
+The 1M headline therefore remains a supervised result. A long-filler
+calibration curriculum, or a from-scratch model trained with the task-loss
+gate, is the open experiment; it is not a bug fix.
 
 \subsection{What the state buys}
 
@@ -646,13 +672,16 @@ We list the boundaries explicitly; they are part of the result.
   50,836 tokens/s, i.e. it does not close the gap. The win is inference state,
   parameters at equal FLOPs, long-context capability, and constant-memory
   ingest, not throughput or training memory.
-\item \textbf{The unsupervised selector is not yet shown at 10M.} The 1M result
-  still uses the supervised token-role mask. The first full-scale task-loss fit
-  returned a null: under autocast the selector's linear layer ran in fp16,
-  where \(\sigma(10)\) is exactly one and the derivative \(\sigma(1-\sigma)\) is
-  exactly zero, so the gate received no gradient for 300 steps. The gate is now
-  computed in fp32 outside autocast, with a regression test; the T4 re-run is
-  pending, and no unsupervised 10M number is claimed.
+\item \textbf{The unsupervised selector fails at 10M.} The 1M result uses the
+  supervised token-role mask. The first full-scale task-loss fit was an fp16
+  null: under autocast \(\sigma(10)\) rounded to exactly one, so the gate
+  received no gradient for 300 steps. After the fp32 fix the re-run moves the
+  gate, but the learned mask agrees with the oracle on 0.659 of tokens
+  (supervised: 1.0000) and recall collapses past 4K (0.44 at 4K, 0.09 at 16K,
+  0.00 at 64K, against 1.00 to 1M supervised). Calibration filler is 2,048
+  tokens, so the loss never rewards retaining a fact across 4K--1M.
+  Unsupervised write selection at this scale is a measured negative, not an
+  open claim.
 \item \textbf{The delta rule is an overwrite fix, not a capacity win.} On
   distinct keys, Hebbian has more raw capacity at high \(N\).
 \item \textbf{The capacity law is linear in the state dimension.} A

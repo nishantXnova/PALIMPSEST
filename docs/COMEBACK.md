@@ -20,7 +20,7 @@ ecosystem — all engineering, none of them information-theoretic.
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
 | 3 | **Short-context throughput** | Measured on a T4 at `d=448`, B=16, T=1,024: fast **46,078** vs legacy **50,836 tok/s** — the fuse is **~9% slower**. The Triton forward is 1.73–1.78M tok/s (129–160× scan) and 1M state-only ingest is 1.99× at `C=128` | High | The fast path did **not** close this. At the lengths where most tokens live, the model-level step is slower; the wins are ingest and the kernel, not training throughput. |
 | 4 | **Training memory** | Measured T4 peaks: **2,636 MB** fast / **2,690 MB** legacy at B=16, T=1,024; **4,832 MB** at the long-doc shape (dense 10M: 603 MB). Head mask: 2,629 vs 2,634 MB | High | The fast path saves ~54 MB and the scored head saves ~5 MB — both noise. Fitting a T4 was never the issue; the linear arm still costs several times dense's activations. |
-| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). The first full T4 task-loss run was a **null caused by an fp16 saturation bug**: `sigmoid(10)` rounds to 1.0 in fp16, derivative 0, gate frozen for 300 steps. Fixed in fp32 with a regression test; T4 re-run pending | High → Medium | The 1M run still used the supervisor. The bug is fixed, but "unsupervised at 10M" is not measured yet. |
+| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). At 10M the task-loss fit **fails twice**: the first run was an fp16-saturation null (gate frozen at 1.0 for 300 steps); after the fp32 fix the re-run moves the gate but reaches only **0.659** oracle agreement and collapses past 4K (0.44 at 4K, 0.09 at 16K, 0.00 at 64K) | High | The 1M run still uses the supervisor. The bug is fixed; "unsupervised at 10M" is a measured negative, not pending. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
 | 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0 | Medium | The long-range win is carried by the mask and the pin, not by learned forgetting. |
@@ -274,14 +274,26 @@ This is a controlled recall task, not the 1M-token long-document run. It shows
 the selector is learnable; it does not yet show the long-document checkpoint
 trained without one. That is the next run, not a claim.
 
-The first full-scale T4 attempt at that run produced a **null with a clean
-cause**. The gate stayed at 1.0 for 300 stage-2 steps and the model collapsed
-past its training length (1.00 at 256 → 0.59 at 1,024 → 0.00 at 262,144).
-Under autocast the selector's `Linear` runs in fp16, and `sigmoid(10)` in fp16
-is exactly 1.0 — so `s(1-s) = 0` and the task-loss gate had **no gradient**. The
-supervised BCE path was immune because it backprops the logit. The gate now
-computes in fp32 outside autocast; a CPU bf16-autocast check moves from `0.0`
-to `0.0102` gradient, with a regression test. The T4 re-run is queued.
+The full-scale T4 result is a **null with two measured causes**. The first
+attempt was an fp16 bug: under autocast the selector ran in fp16, where
+`sigmoid(10)` is exactly 1.0, so `s(1-s) = 0` and the gate got no gradient for
+300 stage-2 steps. That run is an all-write control: 1.00 at 256 → 0.59 at
+1,024 → 0.00 at 262,144. The gate now computes in fp32 outside autocast, and
+`TestSelectorUnderAutocast` moves the gradient from `0.0` to `0.0102`.
+
+The re-run proves the gradient is live — the non-value gate falls 1.00 → 0.35 —
+but it still fails long range:
+
+| | 256 | 512 | 1K | 4K | 16K | 64K | 1M |
+|---|---|---|---|---|---|---|---|
+| supervised (3 seeds) | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| task loss (1 seed) | 1.00 | 0.97 | 0.84 | 0.44 | 0.09 | 0.00 | 0.03 |
+
+At step 299 the learned mask agrees with the oracle on **0.659** of tokens,
+against 1.0000 for the supervised fit, and calibration filler is only 2,048
+tokens, so the objective never rewards retaining a fact across 4K–1M. Fixing
+the bug was necessary but not sufficient: "unsupervised at 10M" is a measured
+negative.
 
 ### What this does and does not prove
 
@@ -295,11 +307,12 @@ to `0.0102` gradient, with a regression test. The T4 re-run is queued.
   a heuristic, and learning it is the next experiment.
 - It does not prove the training step is faster on a T4; measured, it is ~9%
   slower at B=16/T=1024, and peak training memory is unchanged.
-- It does not yet prove the 1M long-document run can drop the supervisor; that
-  run is the follow-up, and its first attempt was an fp16-gradient null.
+- It does not yet prove the 1M long-document run can drop the supervisor: at
+  10M the task-loss gate reaches 0.659 oracle agreement and collapses past 4K
+  (0.44 / 0.09 / 0.00 at 4K / 16K / 64K). That is a measured negative.
 - It does not make the state exact at long range. Nothing can at this state
   size; the register is a bounded exception, not a cure.
 
-Next artifacts to build: the task-loss selector re-run on a T4 (bug fixed), the
-100M equal-FLOPs run, and a real-text long-context benchmark.
+Next artifacts to build: a long-filler (or from-scratch) unsupervised selector
+run, the 100M equal-FLOPs run, and a real-text long-context benchmark.
 

@@ -622,20 +622,22 @@ The long-document pipeline also has the end-to-end option now:
 `--gate-calib-objective task` freezes the trained model and fits only the
 selector on the task CE, with no value/non-value label. A CPU smoke run
 (119K params, filler 256) drops the non-value gate from 1.00 to 0.22 while
-keeping 1.00 accuracy through 512 tokens (0.69 at 1,024, up from 0.12). The
-full T4 retrain is the open step.
+keeping 1.00 accuracy through 512 tokens (0.69 at 1,024, up from 0.12).
 
-The first T4 attempt at it **failed, and the failure was informative**. At the
-full 10M shape the gate stayed at exactly 1.0 for all 300 stage-2 steps and the
-model collapsed past its training length (1.00 at 256, 0.59 at 1,024, 0.00 at
-262,144). The cause was fp16: `sigmoid(10)` rounds to exactly `1.0` in fp16, so
-`s(1-s) = 0` and the task-loss gate got **zero gradient** under autocast. The
-supervised BCE path never hit this because it backprops the logit directly.
-The selector now computes its sigmoid in fp32 outside autocast; a CPU
-bf16-autocast test moves from gradient `0.0` to `0.0102`, and
-`TestSelectorUnderAutocast` guards it. The T4 re-run is queued — until then the
-1M result still uses the supervised selector. The collapsed run is also a clean
-control: without a working write policy, the 10M model forgets at 1K.
+At 10M on a T4 it **fails, for two measured reasons**. The first run was an
+fp16 null: `sigmoid(10)` rounds to exactly `1.0` in fp16, so `s(1-s) = 0` and
+the gate got zero gradient for 300 steps (that run is an all-write control:
+1.00 at 256, 0.59 at 1,024, 0.00 at 262,144). The selector now computes its
+sigmoid in fp32 outside autocast, and `TestSelectorUnderAutocast` moves the
+gradient from `0.0` to `0.0102`. The re-run proves the fix — the non-value gate
+falls 1.00 → 0.35 — but it reaches only **0.659** agreement with the token-role
+oracle, against 1.0000 for the supervised fit, and still collapses past 4K
+(1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 / 1K / 4K / 16K / 64K).
+Calibration filler is 2,048 tokens, so the loss never rewards retaining a fact
+across 4K–1M, and the frozen model was co-adapted to a perfect mask.
+"Unsupervised at 10M" is a **measured negative**, not pending: the 1M result
+still uses the supervised selector, and the open experiment is long-filler
+calibration or training from scratch with the task-loss gate.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 
