@@ -410,7 +410,7 @@ if torch is not None:
 
         # -- streaming -------------------------------------------------------
         def forward_stream(self, x, state=None, sel=None, state_only=False,
-                           chunk=None):
+                           chunk=None, valid=None):
             """Run a chunk (or any prefix) with a carried (S, prev) state.
 
             `state` is (S, prev) from a previous call, or None to start empty.
@@ -421,6 +421,12 @@ if torch is not None:
             is read separately), because the Hebbian write depends only on
             k, v, g and w.  Memory is O(chunk) either way, independent of how
             many times this is called.
+
+            `valid` (B, T) bool marks the valid tokens of a right-padded call.
+            The write gate must already be zero at pad positions; this argument
+            additionally keeps `prev` (the carried previous key) at the last
+            valid token, so a query fed in a later call does not pair with a
+            pad token's key.  A call with no valid tokens leaves `prev` as-is.
 
             `chunk` overrides the sub-chunk size for this call.  In a
             state-only ingest this block has no C x C intra-chunk term, so a
@@ -441,18 +447,45 @@ if torch is not None:
                 S = S.float()
                 prev = prev.float()
 
+            def _advance_prev(k, prev):
+                # Carry the last token's key by default; with `valid`, keep
+                # the last *valid* token's key (or the old prev if this call
+                # is all pads for the row).
+                if valid is None:
+                    return k[:, :, -1].float()
+                has = valid.any(dim=1)
+                rev = valid.flip(1).long()
+                last_pos = ((T - 1) - rev.argmax(dim=1)).clamp(0, T - 1)
+                idx = last_pos[:, None, None].expand(B, H, 1)
+                idx = idx.unsqueeze(-1).expand(B, H, 1, dh)
+                k_last = k.gather(2, idx).squeeze(2).float()
+                return torch.where(has[:, None, None], k_last, prev)
+
+            def _freeze_pads(g, w):
+                # Pads must not write *or* decay the state; freezing the
+                # retention gate at 1 makes a padded stream bit-identical to
+                # the unpadded row even when the gate is not pinned.
+                if valid is None:
+                    return g, w
+                vm = valid[:, None, :]
+                g = torch.where(vm, g, torch.ones_like(g))
+                w = w * vm.to(w.dtype)
+                return g, w
+
             if state_only:
                 k, v, g, w = self._project_state(x, sel)
+                g, w = _freeze_pads(g, w)
                 k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
                 for start in range(0, T, C):
                     sl = slice(start, min(start + C, T))
                     S = self._chunk_state(
                         v[:, :, sl], k_prev[:, :, sl],
                         g[:, :, sl], w[:, :, sl], S)
-                prev = k[:, :, -1].float()
+                prev = _advance_prev(k, prev)
                 return None, (S, prev)
 
             q, k, v, g, w = self._project(x, sel)
+            g, w = _freeze_pads(g, w)
             k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
             outs = []
             for start in range(0, T, C):
@@ -463,7 +496,7 @@ if torch is not None:
                 outs.append(yc)
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
-            prev = k[:, :, -1].float()
+            prev = _advance_prev(k, prev)
             return (
                 self._out_proj(y, x),
                 (S, prev),

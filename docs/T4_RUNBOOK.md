@@ -12,8 +12,11 @@ Colab, runtime type **T4**, one cell:
 ```
 
 It clones the repo, checks the GPU is a T4 (and refuses otherwise), runs the
-speed/memory tables, then the one-seed task-loss selector retrain, and zips
-`runs/` for download. Overrides live at the top of `scripts/t4_session.sh`.
+one-cell default **joint-selector** run (no role labels), and zips `runs/` for
+download. The measured-phases toggles default off: `RUN_SPEED=1 RUN_KERNEL=1`
+re-runs speed/memory, `RUN_SELECTOR=1` re-runs the failed frozen stage-2
+baseline, and `RUN_100M=1` runs the ~96.6M equal-FLOPs preset. Overrides live
+at the top of `scripts/t4_session.sh`.
 The manual version follows, step by step.
 
 Everything below is copy-paste in Colab with a **Tesla T4** runtime. All commands
@@ -153,9 +156,17 @@ paste the same three logs so the tables stay reproducible.
 
 ## What not to run yet
 
-The 100M equal-FLOPs run is the next wall (#1/#7) but there is no `100m` preset
-yet. Do not improvise one on paid T4 time; it needs a config and a smoke test
-first.
+The `100m` equal-FLOPs preset (~96.6M params per arm, `--preset 100m`,
+wall #1/#7) is ready and CPU-smoked (`evidence/preset_smokes_2026-12-15/`), but
+it has **not** been trained on a T4 yet. Run it with `RUN_100M=1` or:
+
+```bash
+!python longdoc_qa.py --preset 100m --fp16 --equal-flops --k-curriculum \
+  --seeds 0 --out runs/t4_100m_equal_flops.json 2>&1 | tee t4_100m.log
+```
+
+A 1M stream eval of the 100M linear arm takes minutes; run the 16K slice first
+if the session is short.
 
 The joint-selector path is implemented and CPU-smoked (`--joint-selector`): at
 119K it reaches 0.88 recall at 4K with no role labels, versus 0.03 for the

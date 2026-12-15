@@ -170,18 +170,19 @@ class Block(nn.Module):
         return x + self.mlp(self.ln2(x))
 
     def forward_stream(self, x, state=None, sel=None, state_only=False,
-                       chunk=None):
+                       chunk=None, valid=None):
         if state_only:
             # Only the recurrent state is needed; skip the read and the MLP.
             _, state = self.attn.forward_stream(
-                self.ln1(x), state, sel, state_only=True, chunk=chunk)
+                self.ln1(x), state, sel, state_only=True, chunk=chunk,
+                valid=valid)
             return x, state
         if sel is None:
             a, state = self.attn.forward_stream(
-                self.ln1(x), state, chunk=chunk)
+                self.ln1(x), state, chunk=chunk, valid=valid)
         else:
             a, state = self.attn.forward_stream(
-                self.ln1(x), state, sel, chunk=chunk)
+                self.ln1(x), state, sel, chunk=chunk, valid=valid)
         x = x + a
         return x + self.mlp(self.ln2(x)), state
 
@@ -232,17 +233,26 @@ class LM(nn.Module):
             sel = (sel > self.selector_threshold).to(sel.dtype)
         return sel
 
-    def forward(self, x, head_mask=None):
+    def forward(self, x, head_mask=None, pad_mask=None):
         """Full-sequence forward.
 
         `head_mask` (B, T) bool restricts the LM head and loss to the tokens
         that are actually scored.  The long-document task supervises only the
         query positions, so this skips a head over the whole document.  With
         `head_mask=None` every position is scored, as before.
+
+        `pad_mask` (B, T) bool marks the **valid** tokens (True) of a padded
+        batch.  On the linear arm the write gate is zeroed at pad positions,
+        so the state is exactly the state of each unpadded row; on the dense
+        arm trailing pads are already invisible to earlier queries because
+        attention is causal.  Padded batches therefore match per-sequence
+        execution exactly.
         """
         B, T = x.shape
         h = self.E(x)
         sel = self._selector(h)
+        if sel is not None and pad_mask is not None:
+            sel = sel * pad_mask.unsqueeze(-1).to(sel.dtype)
         if self.use_pos:
             h = h + self.pos(torch.arange(T, device=x.device))[None]
         for b in self.blocks:
@@ -252,8 +262,26 @@ class LM(nn.Module):
             h = h[head_mask]
         return self.head(h)
 
+    def forward_padded(self, x, lengths):
+        """Score the last valid token of each padded row.
+
+        `x` is (B, T) right-padded token ids and `lengths` is (B,) with values
+        in 1..T.  Returns (B, vocab): the logits at `lengths[b] - 1`, computed
+        exactly as an unpadded run of length `lengths[b]` would.
+        """
+        B, T = x.shape
+        lengths = lengths.to(device=x.device, dtype=torch.long)
+        ar = torch.arange(T, device=x.device)
+        pad_mask = ar[None, :] < lengths[:, None]
+        last = (lengths - 1).clamp(0, T - 1)
+        head_mask = torch.zeros_like(pad_mask)
+        head_mask.scatter_(1, last[:, None], True)
+        out = self.forward(x, head_mask=head_mask, pad_mask=pad_mask)
+        return out.reshape(B, -1)
+
     def forward_stream(self, x, states=None, last_only=False, pos_offset=0,
-                       return_logits=True, state_only=True, chunk=None):
+                       return_logits=True, state_only=True, chunk=None,
+                       lengths=None):
         """Constant-memory forward for the linear arm.
 
         Feeds `x` through all layers in chunks, carrying one (S, prev) state
@@ -268,6 +296,11 @@ class LM(nn.Module):
         The last block skips its read and intra-chunk term, and a larger chunk
         cuts launch overhead; the other blocks still pay an `O(C)` intra term,
         so the best C is measured, not assumed (128 on CPU).
+
+        `lengths` (B,) supports a right-padded batch: tokens at positions
+        `>= lengths[b]` write nothing (linear arm), so each row carries the
+        state of its unpadded sequence.  A query fed after the padded block
+        reads exactly the row's state.
         """
         B, T = x.shape
         if states is None:
@@ -279,6 +312,15 @@ class LM(nn.Module):
             end = min(start + step, T)
             h = self.E(x[:, start:end])
             sel = self._selector(h)
+            valid = None
+            if lengths is not None:
+                # Valid positions of each padded row: pads write nothing and
+                # do not advance the carried previous key, so the state stays
+                # exactly the unpadded row's state.
+                pos = (torch.arange(start, end, device=x.device) + pos_offset)
+                valid = pos[None, :] < lengths.to(x.device)[:, None]
+                if sel is not None:
+                    sel = sel * valid.unsqueeze(-1).to(sel.dtype)
             if self.use_pos:
                 h = h + self.pos(
                     torch.arange(start, end, device=x.device) + pos_offset)[None]
@@ -288,7 +330,7 @@ class LM(nn.Module):
                 skip_read = (
                     (not return_logits) and state_only and (i == n_blocks - 1))
                 h, states[i] = b.forward_stream(
-                    h, states[i], sel, skip_read, chunk=chunk)
+                    h, states[i], sel, skip_read, chunk=chunk, valid=valid)
             if return_logits and (not last_only or end == T):
                 outs.append(h)
         if not return_logits:

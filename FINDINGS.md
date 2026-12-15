@@ -476,6 +476,25 @@ so the 8K limit is the write-gate tail/capacity, not the deploy threshold.
 Evidence: `evidence/cpu_joint_selector_2026-12-15/`. This is 119K, 1 seed, CPU;
 the T4/10M joint run has not been executed yet.
 
+### Padded batches and the ~100M preset (CPU-tested; no new GPU claims)
+
+Padded batches are now exact for trailing pads. `LM.forward_padded(x, lengths)`
+scores the last valid token of each row; on the linear arm the selector is
+zeroed at pads, so the write gate writes nothing and the state equals the
+unpadded row's state. On the dense arm causal attention already ignores
+trailing pads. `forward_stream(..., lengths=...)` additionally freezes the
+retention gate at 1 and holds `prev` at the last valid token on pads, so a
+query fed in a later call pairs with the right key. `tests/test_padded_batch.py`
+checks both arms against unpadded rows (~1e-6 on CPU). Mid-sequence pads are
+not part of the contract.
+
+The `100m` preset has matched linear/dense arms (`d=896, h=14, layers=10,
+dff=3584`, K=64, FV=32): `est_params` gives 96,662,272 per arm; the built
+linear arm is 96,970,790 params (2,240 KB state) and the dense arm is
+96,707,072. A one-step CPU smoke of each arm runs end-to-end in
+`evidence/preset_smokes_2026-12-15/`; these are build/run checks, not accuracy
+results, and neither arm has been trained on a T4 yet.
+
 ## Long-document QA: what the decisive experiment measures
 
 A document is `key value` pairs, then filler, then a query key; the target is

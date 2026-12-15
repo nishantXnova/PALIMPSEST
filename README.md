@@ -409,6 +409,20 @@ stream (long-document QA, streaming comprehension, in-context recall). It
 loses on **static parametric recall** (trivia with no document): you cannot
 write what you were never given. That boundary is the falsifiable core.
 
+### Changes shipped against the transformer comparison (2026-12-15)
+
+The five standard objections — short-context speed/memory/fp16, fixed-state
+capacity, supervised write policy, scale, and padded batching — each have a
+concrete status. None is spun:
+
+| objection | what is in the repo now | honest status |
+|---|---|---|
+| short-context speed / training memory / fp16 | measured T4 table (`evidence/t4_2026-12-13/`); exact fp16-safe read projection and write-gate dtype | **open**: the fast step is 9% slower and 54 MB lighter; wins are 1M ingest (1.99×) and the fused kernel (129–160×); the chunk algebra stays fp32 because the unnormalised read overflows fp16 |
+| fixed-state capacity | capacity law measured (`capacity_frontier.py`), delta-rule overwrite fix | **real limit** for arbitrary exact retention; fixed state cannot be lossless for unbounded T |
+| unsupervised write policy | `--joint-selector`: model + gate co-adapt on the task loss from a non-saturated init, with a label-free mean-write penalty; threshold sweep is a measured negative | **CPU win, T4 pending**: 119K, 1 seed, gate separation 0.919, 4K recall **0.88** vs 0.03 for frozen stage-2; supervised BCE still 1.00; 10M T4 run not executed; 1M headline still uses the supervised selector |
+| scale | `--preset 100m`: ~96.6M-param matched linear/dense arms, 1M lens, CPU-smoked (`evidence/preset_smokes_2026-12-15/`) | **not trained on a T4 yet**; the 50 GPU-hour ask and one-cell runner (`RUN_100M=1`) are ready |
+| padded batches | `LM.forward_padded(x, lengths)` and `forward_stream(..., lengths=...)` mask the write, freeze retention and hold `prev` at the last valid token on pads; parity tests for both arms | **closed and tested** (`tests/test_padded_batch.py`) for right-padded batches |
+
 ## S1 on the T4: real text
 
 `t4_experiment.py`, byte-level TinyStories (20M chars), fp16 on a T4, **2,000

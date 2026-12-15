@@ -112,6 +112,26 @@ PRESETS = {
                         "layers": 7, "dff": 3072},
         },
     },
+    "100m": {
+        # ~96.6M params per arm at the t4 task (K=64, FV=32).  Both arms have
+        # the same width/depth and the same parameter count to within ~0.2%;
+        # --equal-flops holds params x batch x steps constant between them.
+        # Batch is halved from t4 to keep a 100M step inside a 15 GB T4.
+        "K": 64, "FV": 32,
+        "N": 32, "F_train": 256, "M": 4,
+        "steps": 3000, "batch": 8, "lr": 1e-3,
+        "dense_lr": 2e-4,
+        "chunk": 128,
+        "lens": [256, 512, 1024, 4096, 16384, 65536, 262144, 1048576],
+        "dense_max_len": 16384, "stream_chunk": 8192,
+        "eval_batch": 4, "eval_batches": 4,
+        "arms": {
+            "palimpsest100": {"kind": "linear", "d": 896, "h": 14,
+                              "layers": 10, "dff": 3584},
+            "dense100": {"kind": "softmax", "d": 896, "h": 14,
+                         "layers": 10, "dff": 3584},
+        },
+    },
 }
 
 
