@@ -1,0 +1,500 @@
+{
+  "config": {
+    "preset": "smoke",
+    "arms": "palimpsest10",
+    "steps": 600,
+    "batch": 16,
+    "lr": 0.001,
+    "dense_lr": 0.0,
+    "lr_warmup_frac": 0.0,
+    "window": 0,
+    "chunk": 64,
+    "stream_chunk": 512,
+    "ingest_chunk": 128,
+    "dense_max_len": 1024,
+    "eval_batch": 8,
+    "eval_batches": 4,
+    "lens": [
+      64,
+      256,
+      1024,
+      4096,
+      8192,
+      16384,
+      32768,
+      65536
+    ],
+    "n_facts": 0,
+    "k": 0,
+    "fv": 0,
+    "f_train": 64,
+    "m_queries": 0,
+    "random_f": false,
+    "f_curriculum": false,
+    "ramp_random": false,
+    "ramp_frac": 0.2,
+    "n_curriculum": true,
+    "n_ramp_frac": 0.5,
+    "k_curriculum": false,
+    "k_floor": 8,
+    "k_ramp_frac": 0.6666666666666666,
+    "f_staircase": false,
+    "layers": 0,
+    "auto_curriculum": true,
+    "max_len": 1200000,
+    "gate_bias": 10.0,
+    "write_bias": 0.0,
+    "filler_write_penalty": 0.0,
+    "filler_write_target": 0.02,
+    "filler_write_warmup": 0.3,
+    "retention_penalty": 0.0,
+    "retention_warmup": 0.3,
+    "hard_write_mask": false,
+    "gate_calib_steps": 0,
+    "gate_calib_filler": 128,
+    "gate_calib_lr": 0.1,
+    "gate_calib_objective": "bce",
+    "joint_selector": true,
+    "joint_selector_lr": 0.05,
+    "joint_selector_warmup": 0.1,
+    "joint_selector_bias": 3.0,
+    "selector_write_penalty": 0.1,
+    "selector_write_warmup": 0.25,
+    "deploy_hard_selector": false,
+    "straight_through_selector": true,
+    "selector_shared": true,
+    "selector_threshold_sweep": false,
+    "selector_threshold_batches": 4,
+    "selector_threshold_filler": 0,
+    "no_forget": false,
+    "equal_flops": true,
+    "fp16": false,
+    "seeds": "0,1,2",
+    "log_every": 100,
+    "debug_nan": false,
+    "out": "evidence/cpu_joint_shared_2026-12-15/joint_shared_ste_3seed_fixed.json",
+    "md": "",
+    "save": "",
+    "K": 64,
+    "FV": 16,
+    "N": 8,
+    "F_train": 64,
+    "M": 2
+  },
+  "results": [
+    {
+      "arm": "palimpsest10",
+      "kind": "linear",
+      "seed": 0,
+      "d": 64,
+      "h": 4,
+      "layers": 2,
+      "dff": 256,
+      "params": 119121,
+      "state_kb": 8.0,
+      "steps": 1277,
+      "T_train": 83,
+      "tokens": 952896,
+      "lr": 0.001,
+      "ingest_chunk": 128,
+      "train_loss": 0.10275779664516449,
+      "skipped_steps": 0,
+      "train_s": 89.29298806190491,
+      "train_peak_mb": 0.0,
+      "train_tok_s": 10671.565827087987,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 0.0,
+        "tok_s": 30296.864503939116,
+        "sec": 0.08555340766906738
+      },
+      "evals": [
+        {
+          "L": 64,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 26444.970313062808,
+          "sec": 0.07744383811950684
+        },
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 0.96875,
+          "peak_mb": 0.0,
+          "tok_s": 50190.60944659903,
+          "sec": 0.16321778297424316
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 58050.54180861929,
+          "sec": 0.5644736289978027
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 67122.54742946866,
+          "sec": 1.9527268409729004
+        },
+        {
+          "L": 8192,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 58534.776784208436,
+          "sec": 4.478431701660156
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 53085.01306077875,
+          "sec": 9.876384496688843
+        },
+        {
+          "L": 32768,
+          "status": "ok",
+          "acc": 0.96875,
+          "peak_mb": 0.0,
+          "tok_s": 60525.02399925312,
+          "sec": 17.324668884277344
+        },
+        {
+          "L": 65536,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 64981.94762229682,
+          "sec": 32.27284002304077
+        }
+      ],
+      "save_path": "",
+      "retention": [
+        {
+          "gate_mean": 0.976310133934021,
+          "gate_min": 0.9225074052810669,
+          "gate_max": 0.999997615814209,
+          "filler_write_mean": 0.0057721263729035854,
+          "horizon_tokens": 419430.4
+        },
+        {
+          "gate_mean": 0.995728075504303,
+          "gate_min": 0.9904161691665649,
+          "gate_max": 0.9999867081642151,
+          "filler_write_mean": 0.006254993379116058,
+          "horizon_tokens": 75234.15246636771
+        }
+      ],
+      "calibration": {
+        "kind": "joint",
+        "steps": 1277,
+        "selector_lr": 0.05,
+        "warmup_frac": 0.1,
+        "write_penalty": 0.1,
+        "ste": true,
+        "shared": true,
+        "hard": true
+      }
+    },
+    {
+      "arm": "palimpsest10",
+      "kind": "linear",
+      "seed": 1,
+      "d": 64,
+      "h": 4,
+      "layers": 2,
+      "dff": 256,
+      "params": 119121,
+      "state_kb": 8.0,
+      "steps": 1277,
+      "T_train": 83,
+      "tokens": 968336,
+      "lr": 0.001,
+      "ingest_chunk": 128,
+      "train_loss": 0.08201956748962402,
+      "skipped_steps": 0,
+      "train_s": 84.09889650344849,
+      "train_peak_mb": 0.0,
+      "train_tok_s": 11514.253340533347,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 0.0,
+        "tok_s": 38674.36943228023,
+        "sec": 0.06702113151550293
+      },
+      "evals": [
+        {
+          "L": 64,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 30996.38285695728,
+          "sec": 0.06607222557067871
+        },
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 63974.488894681475,
+          "sec": 0.1280510425567627
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 71241.60775452974,
+          "sec": 0.45995593070983887
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 82528.63159863662,
+          "sec": 1.588200330734253
+        },
+        {
+          "L": 8192,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 65940.13309606731,
+          "sec": 3.975484848022461
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 0.9375,
+          "peak_mb": 0.0,
+          "tok_s": 68108.73506666734,
+          "sec": 7.697808504104614
+        },
+        {
+          "L": 32768,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 79664.98945870169,
+          "sec": 13.16231894493103
+        },
+        {
+          "L": 65536,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 77016.51256675372,
+          "sec": 27.22990083694458
+        }
+      ],
+      "save_path": "",
+      "retention": [
+        {
+          "gate_mean": 0.9817876219749451,
+          "gate_min": 0.927191972732544,
+          "gate_max": 0.999994695186615,
+          "filler_write_mean": 0.01555508654564619,
+          "horizon_tokens": 188508.04494382022
+        },
+        {
+          "gate_mean": 0.9936577081680298,
+          "gate_min": 0.97612464427948,
+          "gate_max": 0.9999784827232361,
+          "filler_write_mean": 0.01535104401409626,
+          "horizon_tokens": 46474.282548476454
+        }
+      ],
+      "calibration": {
+        "kind": "joint",
+        "steps": 1277,
+        "selector_lr": 0.05,
+        "warmup_frac": 0.1,
+        "write_penalty": 0.1,
+        "ste": true,
+        "shared": true,
+        "hard": true
+      }
+    },
+    {
+      "arm": "palimpsest10",
+      "kind": "linear",
+      "seed": 2,
+      "d": 64,
+      "h": 4,
+      "layers": 2,
+      "dff": 256,
+      "params": 119121,
+      "state_kb": 8.0,
+      "steps": 1277,
+      "T_train": 83,
+      "tokens": 955072,
+      "lr": 0.001,
+      "ingest_chunk": 128,
+      "train_loss": 0.05670202523469925,
+      "skipped_steps": 0,
+      "train_s": 76.13100266456604,
+      "train_peak_mb": 0.0,
+      "train_tok_s": 12545.112589782337,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 0.0,
+        "tok_s": 35073.07447470893,
+        "sec": 0.07390284538269043
+      },
+      "evals": [
+        {
+          "L": 64,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 28782.97868233938,
+          "sec": 0.07115316390991211
+        },
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 55392.666006764535,
+          "sec": 0.1478896141052246
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 68876.82584464208,
+          "sec": 0.47574782371520996
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 70721.39613661364,
+          "sec": 1.8533570766448975
+        },
+        {
+          "L": 8192,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 76582.15724786907,
+          "sec": 3.4230427742004395
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 84032.17078030172,
+          "sec": 6.239134311676025
+        },
+        {
+          "L": 32768,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 85716.00908658045,
+          "sec": 12.233140707015991
+        },
+        {
+          "L": 65536,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 0.0,
+          "tok_s": 74914.25021331727,
+          "sec": 27.994033098220825
+        }
+      ],
+      "save_path": "",
+      "retention": [
+        {
+          "gate_mean": 0.9999927282333374,
+          "gate_min": 0.99998939037323,
+          "gate_max": 0.9999942779541016,
+          "filler_write_mean": 0.00693956995382905,
+          "horizon_tokens": 174762.66666666666
+        },
+        {
+          "gate_mean": 0.9998661279678345,
+          "gate_min": 0.9996334314346313,
+          "gate_max": 0.9999642372131348,
+          "filler_write_mean": 0.007398958783596754,
+          "horizon_tokens": 27962.02666666667
+        }
+      ],
+      "calibration": {
+        "kind": "joint",
+        "steps": 1277,
+        "selector_lr": 0.05,
+        "warmup_frac": 0.1,
+        "write_penalty": 0.1,
+        "ste": true,
+        "shared": true,
+        "hard": true
+      }
+    }
+  ],
+  "summary": {
+    "palimpsest10": {
+      "params": 119121,
+      "state_kb": 8.0,
+      "lr": 0.001,
+      "seeds": 3,
+      "acc": {
+        "64": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 3
+        },
+        "256": {
+          "mean": 0.9895833333333334,
+          "std": 0.01473139127471974,
+          "n": 3
+        },
+        "1024": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 3
+        },
+        "4096": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 3
+        },
+        "8192": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 3
+        },
+        "16384": {
+          "mean": 0.9791666666666666,
+          "std": 0.02946278254943948,
+          "n": 3
+        },
+        "32768": {
+          "mean": 0.9895833333333334,
+          "std": 0.01473139127471974,
+          "n": 3
+        },
+        "65536": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 3
+        }
+      }
+    }
+  },
+  "markdown": "| arm | params | state | 64 tok | 256 tok | 1,024 tok | 4,096 tok | 8,192 tok | 16,384 tok | 32,768 tok | 65,536 tok |\n|---|---|---|---|---|---|---|---|---|---|---|\n| palimpsest10 | 119,121 | 8 KB | 1.00 \u00b1 0.00 | 0.99 \u00b1 0.01 | 1.00 \u00b1 0.00 | 1.00 \u00b1 0.00 | 1.00 \u00b1 0.00 | 0.98 \u00b1 0.03 | 0.99 \u00b1 0.01 | 1.00 \u00b1 0.00 |\n\n_mean \u00b1 std over 3 seeds._"
+}

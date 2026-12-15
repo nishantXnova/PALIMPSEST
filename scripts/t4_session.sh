@@ -108,12 +108,15 @@ if [ "$RUN_KERNEL" = "1" ]; then
 fi
 
 # --- 6. Joint selector (no role labels) ------------------------------------
+# Shared gate + straight-through hard mask: the CPU-winning recipe
+# (119K smoke, 3 seeds, 64K recall 1.00 mean). T4/10M is unmeasured.
 if [ "$RUN_JOINT" = "1" ]; then
   OUT_TAG="${JOINT_SEEDS//,/_}"
   ARGS=(--preset t4 --fp16 --equal-flops --k-curriculum --no-forget
         --joint-selector --joint-selector-lr 3e-2
         --joint-selector-warmup 0.25 --joint-selector-bias 3
-        --selector-write-penalty 0.1 --deploy-hard-selector
+        --selector-write-penalty 0.1 --selector-shared
+        --straight-through-selector --deploy-hard-selector
         --seeds "$JOINT_SEEDS"
         --out "runs/t4_joint_selector_seed${OUT_TAG}.json")
   if [ -n "$ARMS" ]; then
@@ -176,6 +179,7 @@ Download it with:
 Then paste runs/speed.log, runs/kernel.log, runs/joint.log,
 runs/selector.log and runs/m100.log back.
 Measured logs live under evidence/t4_2026-12-13/ and evidence/t4_2026-12-14/;
-CPU joint-selector and preset smokes live under
-evidence/cpu_joint_selector_2026-12-15/ and evidence/preset_smokes_2026-12-15/.
+CPU joint-selector, shared+STE selector and preset smokes live under
+evidence/cpu_joint_selector_2026-12-15/, evidence/cpu_joint_shared_2026-12-15/
+and evidence/preset_smokes_2026-12-15/.
 EOF

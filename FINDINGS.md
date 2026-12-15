@@ -447,34 +447,60 @@ training** — fit the model and the gate together so the state co-adapts to an
 imperfect mask. This is a 119K model, so it is a mechanism check, not a scale
 result; the number to watch is mask agreement, not just "the gate moved".
 
-#### CPU joint training: the label-free gate works; 8K is the model, not the gate
+#### CPU joint training: shared selector + straight-through hard gate reaches 64K (3 seeds)
 
 Joint training is now a first-class path in `longdoc_qa.py` (`--joint-selector`):
-the selector `wn` trains alongside the model on the recall loss from a
-non-saturated init (bias 4, where `sigmoid'` is usable, not the stage-2 bias
+the selector `wn` trains alongside the model on the recall cross-entropy from a
+non-saturated init (bias 3–4, where `sigmoid'` is usable, not the stage-2 bias
 10), with an optional frozen warmup. The only selectivity pressure is a
 **label-free** penalty on the selector's mean write rate (`--selector-write-
-penalty`); no value/non-value role label is used. Deploy uses a hard mask.
+penalty 0.1`); no value/non-value role label is used. The oracle is used only
+to *measure* the learned gate's agreement in the log.
 
-On the same 119K CPU model (1 seed, 1,277 equal-FLOPs steps, `F_train=64`,
-`--selector-write-penalty 0.1`), the joint gate separates value from non-value
-tokens to 0.919 accuracy (`v 0.73`, `nv 0.05`) and recall is:
+The first 119K CPU joint run (`evidence/cpu_joint_selector_2026-12-15/`, 1 seed,
+per-head soft selector, `--no-forget`) reached 0.88 at 4K, 0.50 at 8K, 0.19 at
+16K, and the held-out threshold sweep was a measured negative (at 8K every
+threshold in 0.05–0.95 scored the same held-out 0.477). Two mechanics fixes,
+each ablated on the same 119K CPU smoke model (3 seeds, 1,277 equal-FLOPs
+steps, `N=8` facts, `K=64`, `F_train=64`, batch 16, no role labels, **no
+`--no-forget`**), close the gap:
 
-| fit | mask = oracle | 256 | 1K | 4K | 8K | 16K |
+- `--selector-shared`: one token-role logit is shared by all heads instead of a
+  separate logit per head (119,121 vs 119,316 params). The role is a scalar
+  token property; per-head gates let the joint loss write a fact on only a
+  subset of heads.
+- `--straight-through-selector`: the forward pass uses the deployed hard 0/1
+  mask (threshold 0.5) during training, with an identity gradient to the raw
+  selector logits. Train and deploy gates match exactly, and no soft non-value
+  tail or boundary mismatch remains.
+
+Exact-match recall, mean ± std over 3 seeds (32 eval samples per length):
+
+| fit (no role labels, learned retention) | 256 | 1K | 4K | 8K | 16K | 32K | 64K |
 |---|---|---|---|---|---|---|
-| joint, label-free, hard @ 0.5 | 0.919 | 1.00 | 1.00 | **0.88** | 0.50 | 0.19 |
-| joint + held-out threshold sweep | 0.919 | 1.00 | 1.00 | 0.88 | 0.50 | 0.19 |
-| frozen task-loss stage 2, 600 steps | 0.548 | 0.875 | 0.25 | 0.03 | — | — |
-| frozen BCE stage 2, 200 steps | 0.998 | 1.00 | 1.00 | 1.00 | — | — |
+| per-head soft | 0.96 ± 0.03 | 0.60 ± 0.29 | 0.39 ± 0.42 | 0.26 ± 0.37 | 0.15 ± 0.18 | 0.06 ± 0.05 | 0.02 ± 0.01 |
+| per-head + STE | 0.97 ± 0.04 | 0.76 ± 0.34 | 0.57 ± 0.40 | 0.42 ± 0.34 | 0.19 ± 0.22 | 0.08 ± 0.12 | 0.05 ± 0.05 |
+| shared, soft | 0.99 ± 0.01 | 1.00 ± 0.00 | 0.53 ± 0.33 | 0.36 ± 0.45 | 0.35 ± 0.46 | 0.34 ± 0.46 | 0.35 ± 0.46 |
+| **shared + STE (CPU recipe)** | **0.99 ± 0.01** | **1.00 ± 0.00** | **1.00 ± 0.00** | **1.00 ± 0.00** | **0.98 ± 0.03** | **0.99 ± 0.01** | **1.00 ± 0.00** |
 
-Joint training recovers most of the gap to the supervised mask at 4K (0.88 vs
-0.03) **without role labels**, and the 10M T4 follow-up is now a flag on the
-recipe rather than a code change. Two honest limits: the supervised BCE mask is
-still better (1.00 at 4K), and the held-out threshold sweep is a **measured
-negative** — at 8K every threshold in 0.05–0.95 scores the same held-out 0.477,
-so the 8K limit is the write-gate tail/capacity, not the deploy threshold.
-Evidence: `evidence/cpu_joint_selector_2026-12-15/`. This is 119K, 1 seed, CPU;
-the T4/10M joint run has not been executed yet.
+The shared+STE gate separates value from non-value tokens on the training
+batch to 0.993–1.000 accuracy by the end of training (`sel v 0.976–1.000`,
+`nv 0.029–0.068`), and each seed trains in 76–89 s on CPU in the recorded run. The learning
+signal is the recall cross-entropy plus the label-free mean-write penalty only.
+The winning run does **not** pass `--no-forget`: retention is learned (per-layer
+gate means 0.976–1.000, filler write 0.006–0.015). A companion run with
+`--no-forget` returns identical accuracy, so pinning retention is unnecessary at
+this scale. The frozen task-loss stage-2 fit remains 0.25 at 1K / 0.03 at 4K
+(earlier 1-seed probe), and the supervised BCE mask is 1.00 through 4K; STE
+trains directly at the fixed 0.5 threshold and uses no sweep.
+
+This is a mechanism and recipe result at **119K parameters, 8 facts, CPU** (not
+a scale result and not the 10M/1M headline). The 10M T4 joint run is now the
+one-cell default in `scripts/t4_session.sh` and has **not** been executed yet;
+the shipped 1M headline still uses the supervised token-role selector, which
+remains the recipe behind that T4 result. Evidence:
+`evidence/cpu_joint_shared_2026-12-15/` (canonical run, ablations, README) and
+`evidence/cpu_joint_selector_2026-12-15/` (first per-head run and sweep).
 
 ### Padded batches and the ~100M preset (CPU-tested; no new GPU claims)
 
@@ -1037,11 +1063,14 @@ not a learned decay horizon.
 
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
-* an unsupervised write policy at 10M. Both task-loss attempts are nulls: the
-  fp16 bug is fixed, but short-filler calibration reaches 0.659 mask agreement
-  and collapses past 4K. A 119K probe shows a BCE mask is 1.00 through 4K while
-  the task-loss mask reaches 0.548 after 600 steps, so the failure is gate
-  optimization, not capacity. Joint training is the open experiment.
+* an unsupervised write policy at 10M. The frozen stage-2 task-loss attempts
+  are nulls: the fp16 bug is fixed, but short-filler calibration reaches 0.659
+  mask agreement and collapses past 4K. A 119K probe shows a BCE mask is 1.00
+  through 4K while the task-loss mask reaches 0.548 after 600 steps, so that
+  failure is gate optimization, not capacity. On the 119K CPU smoke, joint
+  training with a shared gate + straight-through hard mask reaches 1.00 ± 0.00
+  at 64K (3 seeds, no role labels, no `--no-forget`); the 10M T4 joint run is
+  the remaining step.
 * runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it

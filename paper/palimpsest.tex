@@ -449,7 +449,19 @@ token through 4K, then collapses. The two measured causes are mask accuracy
 
 The 1M headline therefore remains a supervised result. A long-filler
 calibration curriculum, or a from-scratch model trained with the task-loss
-gate, is the open experiment; it is not a bug fix.
+gate, is the open experiment; it is not a bug fix. A CPU follow-up (119K
+parameters, the synthetic smoke task with 8 facts, 3 seeds, 1,277 equal-FLOPs
+steps) tests joint training instead: the model and a token-role gate train
+together on the recall loss with only a label-free mean-write penalty. A shared
+gate across heads plus a straight-through hard 0/1 forward mask reaches
+\(1.00 \pm 0.00\) at 64K tokens (1.00 at 4K--8K, \(0.98 \pm 0.03\) at 16K,
+\(0.99 \pm 0.01\) at 32K) with no role labels and no \texttt{--no-forget}; the
+learned gate separates value from non-value tokens to 0.993--1.000
+training-batch accuracy, and learned retention is sufficient at this scale.
+Each ablation alone is much weaker (shared soft \(0.35 \pm 0.46\) at 64K;
+per-head + STE \(0.05 \pm 0.05\)). This is a 119K CPU recipe, not a 10M result:
+the 10M joint run has not been executed, and the 1M headline remains
+supervised.
 
 \subsection{What the state buys}
 
@@ -672,23 +684,26 @@ We list the boundaries explicitly; they are part of the result.
   50,836 tokens/s, i.e. it does not close the gap. The win is inference state,
   parameters at equal FLOPs, long-context capability, and constant-memory
   ingest, not throughput or training memory.
-\item \textbf{The unsupervised selector fails at 10M.} The 1M result uses the
-  supervised token-role mask. The first full-scale task-loss fit was an fp16
-  null: under autocast \(\sigma(10)\) rounded to exactly one, so the gate
+\item \textbf{The frozen task-loss selector fails at 10M.} The 1M result uses
+  the supervised token-role mask. The first full-scale task-loss fit was an
+  fp16 null: under autocast \(\sigma(10)\) rounded to exactly one, so the gate
   received no gradient for 300 steps. After the fp32 fix the re-run moves the
   gate, but the learned mask agrees with the oracle on 0.659 of tokens
   (supervised: 1.0000) and recall collapses past 4K (0.44 at 4K, 0.09 at 16K,
   0.00 at 64K, against 1.00 to 1M supervised). Calibration filler is 2,048
-  tokens, so the loss never rewards retaining a fact across 4K--1M.
-  Unsupervised write selection at this scale is a measured negative, not an
-  open claim.
+  tokens, so the loss never rewards retaining a fact across 4K--1M. A 119K CPU
+  joint recipe (shared gate + straight-through hard mask) reaches 1.00 at 64K
+  over 3 seeds with no role labels and no retention pin, but the 10M joint run
+  is not executed; unsupervised write selection at 10M remains unproven.
 \item \textbf{The delta rule is an overwrite fix, not a capacity win.} On
   distinct keys, Hebbian has more raw capacity at high \(N\).
 \item \textbf{The capacity law is linear in the state dimension.} A
   \(d\)-dimensional state holds about \(d\) associations; this is a real limit,
   not a slogan.
-\item \textbf{No padding masks.} The recurrent state is per contiguous stream;
-  padded batches are rejected rather than silently wrong.
+\item \textbf{Padding is supported only at the right edge.} Trailing pads are
+  exact on both arms (the write is masked on pads, retention is frozen, and the
+  previous token is held at the last valid token across stream calls; covered by
+  parity tests). Mid-sequence padding is not part of the contract.
 \item \textbf{The legacy delta path is forward-only.} The package streams
   Hebbian, delta, and gated-delta; the original \texttt{legacy-delta} research
   path is a per-token scan and is not streamed.

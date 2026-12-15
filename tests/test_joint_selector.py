@@ -62,6 +62,87 @@ class TestJointSelectorGradient(unittest.TestCase):
         self.assertGreater(model.wn.weight.grad.abs().sum().item(), 0.0)
 
 
+class TestSharedStraightThroughSelector(unittest.TestCase):
+    """The CPU-winning joint recipe: one shared gate + hard STE forward.
+
+    Both pieces matter.  A per-head selector can satisfy the joint objective by
+    writing a fact on only some heads, which looks fine at short training
+    filler and starves the read at long range.  A soft train gate / hard deploy
+    gate also differs on the boundary tokens, so a gate can write "enough" in
+    training and still round to zero at deployment.  These tests pin the two
+    mechanics behind the 119K CPU 3-seed recipe.
+    """
+
+    def _model(self, bias, shared=False, ste=False):
+        torch.manual_seed(0)
+        model = LM(vocab=72, d=32, h=4, n_layer=1, dff=64, kind="linear",
+                   max_T=128, chunk=16, use_pos=False,
+                   selector_shared=shared)
+        with torch.no_grad():
+            model.wn.weight.zero_()
+            model.wn.bias.fill_(bias)
+        model.selector_ste = ste
+        return model
+
+    def test_shared_selector_has_one_logit_for_all_heads(self) -> None:
+        model = self._model(3.0, shared=True)
+        self.assertEqual(model.wn.out_features, 1)
+        h = torch.randn(2, 5, 32)
+        sel = model._selector(h)
+        self.assertEqual(tuple(sel.shape), (2, 5, 1))
+        model.selector_ste = True
+        h = h.clone().requires_grad_(True)
+        model._selector(h).sum().backward()
+        self.assertGreater(model.wn.bias.grad.abs().sum().item(), 0.0)
+
+    def test_default_selector_is_per_head(self) -> None:
+        model = self._model(3.0)
+        self.assertEqual(model.wn.out_features, 4)
+        self.assertEqual(tuple(model._selector(torch.randn(2, 5, 32)).shape),
+                         (2, 5, 4))
+
+    def test_ste_forward_is_hard_and_gradient_is_identity(self) -> None:
+        h = torch.randn(2, 5, 32)
+        # Closed gate: forward is exactly 0, but the straight-through gradient
+        # still reaches the logits (a comparison alone would kill it).
+        model = self._model(-3.0, shared=True, ste=True)
+        sel = model._selector(h)
+        self.assertEqual(float(sel.detach().abs().max()), 0.0)
+        (sel * torch.randn_like(sel)).sum().backward()
+        self.assertGreater(model.wn.bias.grad.abs().sum().item(), 0.0)
+
+        # Open gate: forward is exactly 1.
+        model = self._model(3.0, shared=True, ste=True)
+        sel = model._selector(h)
+        self.assertEqual(float(sel.detach().min()), 1.0)
+
+    def test_ste_deploy_hard_mask_matches_training_forward(self) -> None:
+        torch.manual_seed(1)
+        h = torch.randn(2, 5, 32)
+        model = self._model(0.0, shared=True, ste=True)
+        with torch.no_grad():
+            model.wn.weight.normal_()
+            model.wn.bias.fill_(0.1)
+        train_sel = model._selector(h).detach().clone()
+        model.hard_selector = True
+        deploy_sel = model._selector(h).detach().clone()
+        self.assertEqual(train_sel.tolist(), deploy_sel.tolist())
+        # And the gate is genuinely mixed on random rows, so this is not
+        # comparing all-zero or all-one tensors.
+        self.assertGreater(float(train_sel.mean()), 0.0)
+        self.assertLess(float(train_sel.mean()), 1.0)
+
+    def test_ste_full_forward_reaches_the_shared_selector(self) -> None:
+        gen = torch.Generator().manual_seed(0)
+        x, y, mask = make_train_batch(4, 8, 16, 2, 32, 8, gen, "cpu")
+        model = self._model(3.0, shared=True, ste=True)
+        logits = model(x, head_mask=mask)
+        loss = F.cross_entropy(logits, y[mask])
+        loss.backward()
+        self.assertIsNotNone(model.wn.bias.grad)
+        self.assertGreater(model.wn.bias.grad.abs().sum().item(), 0.0)
+
+
 class TestSelectorThreshold(unittest.TestCase):
     def _model(self):
         torch.manual_seed(0)

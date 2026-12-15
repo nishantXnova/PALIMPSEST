@@ -191,7 +191,7 @@ class Block(nn.Module):
 class LM(nn.Module):
     def __init__(self, vocab, d, h, n_layer, dff, kind, delta=False,
                  max_T=4096, chunk=64, scan=False, use_pos=True, rope=False,
-                 rule="hebbian", fast=True, window=0):
+                 rule="hebbian", fast=True, window=0, selector_shared=False):
         super().__init__()
         if window > 0 and (kind != "linear" or scan or rule != "hebbian"):
             raise ValueError(
@@ -199,6 +199,7 @@ class LM(nn.Module):
         self.vocab, self.chunk, self.use_pos = vocab, chunk, use_pos
         self.fast = fast
         self.window = window
+        self.selector_shared = selector_shared
         self.E = nn.Embedding(vocab, d)
         self.pos = nn.Embedding(max_T, d) if use_pos else None
         # One token-role selector, computed from the embedding and shared by
@@ -207,9 +208,15 @@ class LM(nn.Module):
         # (bias 10, zero weights), so stage-1 training is unchanged.
         self.wn = None
         self.hard_selector = False
+        self.selector_ste = False
         self.selector_threshold = 0.5
         if kind == "linear":
-            self.wn = nn.Linear(d, h)
+            # `selector_shared` emits one token-role logit broadcast to every
+            # head instead of a separate logit per head.  Token role is a
+            # scalar property of the token, and the per-head version let the
+            # joint objective write a fact on only a subset of heads (enough
+            # at short training length, then too little signal at 8K+).
+            self.wn = nn.Linear(d, 1 if selector_shared else h)
             nn.init.zeros_(self.wn.weight)
             nn.init.constant_(self.wn.bias, 10.0)
         self.blocks = nn.ModuleList(
@@ -234,7 +241,18 @@ class LM(nn.Module):
         if self.wn is None:
             return None
         with torch.autocast(device_type=h.device.type, enabled=False):
-            sel = torch.sigmoid(self.wn(h.float()))
+            logits = self.wn(h.float())
+            sel = torch.sigmoid(logits)
+        if self.selector_ste:
+            # Straight-through hard gate: forward is the deployed 0/1 mask,
+            # backward is the identity from the gate to the raw logit.  This
+            # removes the soft-train / hard-deploy mismatch that let value
+            # gates drift below 0.5 during joint training (they still wrote
+            # enough for the short training filler, then vanished at deploy).
+            hard = (sel > self.selector_threshold).to(sel.dtype)
+            # Parenthesise: `hard + logits - logits.detach()` is left-associative
+            # and rounds the forward value to 1.0000002 instead of exactly hard.
+            sel = hard + (logits - logits.detach())
         if self.hard_selector:
             sel = (sel > self.selector_threshold).to(sel.dtype)
         return sel

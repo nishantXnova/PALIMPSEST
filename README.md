@@ -419,7 +419,7 @@ concrete status. None is spun:
 |---|---|---|
 | short-context speed / training memory / fp16 | measured T4 table (`evidence/t4_2026-12-13/`); exact fp16-safe read projection and write-gate dtype | **open**: the fast step is 9% slower and 54 MB lighter; wins are 1M ingest (1.99×) and the fused kernel (129–160×); the chunk algebra stays fp32 because the unnormalised read overflows fp16 |
 | fixed-state capacity | capacity law measured (`capacity_frontier.py`), delta-rule overwrite fix, opt-in exact local-window hybrid (`--window W`) | **real limit** for arbitrary exact retention; fixed state cannot be lossless for unbounded T. `--window W` adds causal softmax over the last W tokens to the state read (zero new parameters, exact full/stream/ingest and padded-row parity in `tests/test_window_hybrid.py`) so local tokens are exact and only the unbounded tail is lossy; default off, not yet trained at scale |
-| unsupervised write policy / free-form QA | `--joint-selector`: model + gate co-adapt on the task loss from a non-saturated init, with a label-free mean-write penalty; threshold sweep is a measured negative | **CPU win, T4 pending**: 119K, 1 seed, gate separation 0.919, 4K recall **0.88** vs 0.03 for frozen stage-2; supervised BCE still 1.00; 10M T4 run not executed; 1M headline still uses the supervised selector. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
+| unsupervised write policy / free-form QA | `--joint-selector` + `--selector-shared` + `--straight-through-selector`: shared token-role gate trained with a hard forward mask (STE) on the recall loss plus a label-free mean-write penalty; no role labels, no `--no-forget` needed in the CPU run | **CPU win, T4 pending**: 119K smoke, 3 seeds, gate separation 0.993–1.000, **1.00 ± 0.00 at 64K** (0.98 ± 0.03 at 16K, 0.99 ± 0.01 at 32K) vs 0.02 ± 0.01 at 64K for the per-head soft joint gate; frozen stage-2 task-loss 0.25 at 1K / 0.03 at 4K; 10M T4 joint run not executed; 1M headline still uses the supervised selector. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
 | scale | `--preset 100m`: ~96.6M-param matched linear/dense arms, 1M lens, CPU-smoked (`evidence/preset_smokes_2026-12-15/`) | **not trained on a T4 yet**; the 50 GPU-hour ask and one-cell runner (`RUN_100M=1`) are ready |
 | padded batches | `LM.forward_padded(x, lengths)` and `forward_stream(..., lengths=...)` mask the write, freeze retention and hold `prev` at the last valid token on pads; parity tests for both arms | **closed and tested** (`tests/test_padded_batch.py`) for right-padded batches |
 
@@ -652,21 +652,29 @@ oracle, against 1.0000 for the supervised fit, and still collapses past 4K
 (1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 / 1K / 4K / 16K / 64K).
 Calibration filler is 2,048 tokens, so the loss never rewards retaining a fact
 across 4K–1M, and the frozen model was co-adapted to a perfect mask.
-"Unsupervised at 10M" is a **measured negative**, not pending: the 1M result
-still uses the supervised selector, and the open experiment is long-filler
-calibration or training from scratch with the task-loss gate.
+"Unsupervised at 10M" is a **measured negative** for the frozen stage-2 fit,
+not pending: the 1M result still uses the supervised selector, and a stage-2
+retrofit is not the path. The CPU joint recipe below is the next candidate,
+still unmeasured at 10M.
 
 A 119K CPU probe narrows this down. On the same frozen model, a BCE-fitted mask
 is 1.00 at every length through 4K, while the task-loss mask reaches 0.423
 agreement at 200 steps and 0.548 at 600; the ceiling is 1.00, and the bottleneck
 is optimizing the gate, not state capacity. **Joint training is now implemented
-and CPU-smoked** (`--joint-selector`): the model and selector co-adapt with a
-label-free mean-write penalty, the gate separates to 0.919 accuracy, and 4K
-recall is **0.88** versus 0.03 for the frozen stage-2 task-loss fit on the same
-119K model (1 seed, CPU; the supervised BCE mask is still 1.00). The threshold
-sweep was a measured negative. The 10M T4 joint run has not been executed yet;
-the 1M headline still uses the supervised selector. Evidence:
-`evidence/cpu_joint_selector_2026-12-15/`.
+and CPU-smoked** (`--joint-selector`). The first per-head soft run (1 seed)
+reached 0.88 at 4K. Adding a **shared token-role gate** (`--selector-shared`)
+and a **straight-through hard training mask** (`--straight-through-selector`),
+with the same label-free mean-write penalty and **no `--no-forget`**, lifts the
+119K CPU smoke (8 facts, `F_train=64`, 3 seeds, 32 samples/length) to
+**1.00 ± 0.00 at 64K** (1.00 at 4K–8K, 0.98 ± 0.03 at 16K, 0.99 ± 0.01 at
+32K; 0.99 ± 0.01 at 256). The learned gate separates value from non-value
+tokens to 0.993–1.000 training-batch accuracy, and learned retention is
+enough — `--no-forget` is not needed at this scale. The frozen stage-2
+task-loss fit remains 0.25 at 1K / 0.03 at 4K, and the held-out threshold sweep
+was a measured negative. This is a 119K CPU recipe, not a scale result: the 10M
+T4 joint run has not been executed yet, and the 1M headline still uses the
+supervised selector. Evidence: `evidence/cpu_joint_selector_2026-12-15/` and
+`evidence/cpu_joint_shared_2026-12-15/`.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 

@@ -114,12 +114,18 @@ a BCE-fitted mask the same 119K model is 1.00 through 4K with filler write
 600 on a 4K stream; 1K accuracy rises only 0.13 → 0.25, while 2K/4K stay at
 0.03. Do not spend a paid T4 block on 600–900 stage-2 steps expecting a win.
 
-Joint training is now implemented (`--joint-selector`). In a 119K CPU smoke
-(`evidence/cpu_joint_selector_2026-12-15/`, 1 seed, `F_train=64`) the model and
-the selector co-adapt with only a label-free mean-write penalty, the gate
-separates to 0.919 accuracy, and 4K recall is **0.88** versus 0.03 for the
-frozen task-loss stage-2 fit. The supervised BCE mask is still better (1.00).
-The threshold sweep was a measured negative and is not needed.
+Joint training is now implemented (`--joint-selector`). On the 119K CPU smoke
+(`evidence/cpu_joint_shared_2026-12-15/`, 3 seeds, `N=8`, `F_train=64`, 1,277
+equal-FLOPs steps), a per-head soft selector reached only 0.88 at 4K in the
+first 1-seed run. Adding `--selector-shared` (one token-role gate shared by all
+heads) and `--straight-through-selector` (hard 0/1 forward mask with identity
+gradient) reaches **1.00 ± 0.00 at 64K** (mean ± std, 32 eval samples/length;
+0.98 ± 0.03 at 16K and 0.99 ± 0.01 at 32K) with no role labels and **no
+`--no-forget`** — learned retention is enough there. The gate separates value
+from non-value tokens to 0.993–1.000 training-batch accuracy. The frozen
+task-loss stage-2 fit is still 0.25 at 1K / 0.03 at 4K; the threshold sweep is
+a measured negative and not needed. This is 119K CPU, not 10M T4 — do not quote
+it as a 10M result.
 
 The first paid T4 joint run, same seed and preset as the failed baseline so the
 comparison is clean (~40 min; no stage 2, no dense arms):
@@ -128,7 +134,8 @@ comparison is clean (~40 min; no stage 2, no dense arms):
 !python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
   --no-forget --joint-selector --joint-selector-lr 3e-2 \
   --joint-selector-warmup 0.25 --joint-selector-bias 3 \
-  --selector-write-penalty 0.1 --deploy-hard-selector \
+  --selector-write-penalty 0.1 --selector-shared \
+  --straight-through-selector --deploy-hard-selector \
   --arms palimpsest10 --seeds 0 \
   --out runs/t4_joint_selector_seed0.json \
   2>&1 | tee t4_joint_selector_seed0.log
@@ -175,7 +182,9 @@ separate output path, e.g. add `--window 64` to an existing command and report
 it as a distinct arm; its carried state grows by `2*W*d` fp32 values per layer
 (already included in the harness `state_kb`).
 
-The joint-selector path is implemented and CPU-smoked (`--joint-selector`): at
-119K it reaches 0.88 recall at 4K with no role labels, versus 0.03 for the
-frozen task-loss stage-2 fit. The 10M T4 run in section 2 is the next paid
-step; do not burn T4 time on another stage-2 retrofit.
+The joint-selector path is implemented and CPU-smoked (`--joint-selector` +
+`--selector-shared` + `--straight-through-selector`): on the 119K CPU smoke it
+reaches 1.00 ± 0.00 at 64K over 3 seeds with no role labels and no
+`--no-forget`, versus 0.88 at 4K for the first per-head soft joint run and 0.03
+at 4K for the frozen task-loss stage-2 fit. The 10M T4 run in section 2 is the
+next paid step; do not burn T4 time on another stage-2 retrofit.

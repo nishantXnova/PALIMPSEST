@@ -595,11 +595,14 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     model = LM(vocab, cfg["d"], cfg["h"], cfg["layers"], cfg["dff"], kind,
                max_T=args.max_len, chunk=args.chunk, use_pos=False,
                rope=(kind == "softmax"),
-               window=(args.window or presets.get("window", 0))).to(device)
+               window=(args.window or presets.get("window", 0)),
+               selector_shared=args.selector_shared).to(device)
     if kind == "linear":
         for b in model.blocks:
             b.attn.wg.bias.data.fill_(args.gate_bias)
             b.attn.ww.bias.data.fill_(args.write_bias)
+        model.selector_ste = bool(getattr(args, "straight_through_selector",
+                                          False))
         # The token-role selector starts at ~1, so stage 1 is unchanged.  It
         # is trained in stage 2 unless `--joint-selector` fits it alongside the
         # model; a joint run can freeze it for the first
@@ -884,11 +887,15 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         # stage would only undo that co-adaptation.  Deploy the learned gate
         # either soft or as a hard 0/1 mask (a soft tail accumulates over 1M
         # tokens when the retention gate is pinned).
-        model.hard_selector = bool(args.deploy_hard_selector)
+        model.hard_selector = bool(args.deploy_hard_selector
+                                   or args.straight_through_selector)
         calibration = {"kind": "joint", "steps": steps,
                        "selector_lr": args.joint_selector_lr,
                        "warmup_frac": args.joint_selector_warmup,
                        "write_penalty": args.selector_write_penalty,
+                       "ste": bool(getattr(args, "straight_through_selector",
+                                           False)),
+                       "shared": bool(args.selector_shared),
                        "hard": model.hard_selector}
     elif kind == "linear" and args.gate_calib_steps > 0:
         if args.gate_calib_objective == "task":
@@ -1238,6 +1245,16 @@ def main():
                     help="deploy the jointly trained selector as a hard 0/1 "
                          "mask; recommended when --no-forget is set, because a "
                          "soft non-value tail accumulates over 1M tokens")
+    ap.add_argument("--straight-through-selector", action="store_true",
+                    help="joint selector only: use the deployed hard 0/1 mask "
+                         "in the forward pass during training with a "
+                         "straight-through gradient to the selector logits, so "
+                         "train and deploy gates match exactly")
+    ap.add_argument("--selector-shared", action="store_true",
+                    help="emit one token-role logit shared across all heads "
+                         "instead of one logit per head (the token role is a "
+                         "scalar; the per-head selector let the joint loss "
+                         "write a fact on only a subset of heads)")
     ap.add_argument("--selector-threshold-sweep", action="store_true",
                     help="choose the hard selector threshold by held-out "
                          "long-filler exact-match recall instead of 0.5.  "
@@ -1267,6 +1284,9 @@ def main():
                     help="prefix for saved model checkpoints")
     args = ap.parse_args()
 
+    if args.straight_through_selector and not args.joint_selector:
+        ap.error("--straight-through-selector is a joint-selector option; "
+                 "add --joint-selector")
     preset = PRESETS[args.preset]
     args.K = args.k or preset["K"]
     args.FV = args.fv or preset["FV"]
