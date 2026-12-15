@@ -645,8 +645,14 @@ calibration or training from scratch with the task-loss gate.
 A 119K CPU probe narrows this down. On the same frozen model, a BCE-fitted mask
 is 1.00 at every length through 4K, while the task-loss mask reaches 0.423
 agreement at 200 steps and 0.548 at 600; the ceiling is 1.00, and the bottleneck
-is optimizing the gate, not state capacity. Joint training is the next
-experiment.
+is optimizing the gate, not state capacity. **Joint training is now implemented
+and CPU-smoked** (`--joint-selector`): the model and selector co-adapt with a
+label-free mean-write penalty, the gate separates to 0.919 accuracy, and 4K
+recall is **0.88** versus 0.03 for the frozen stage-2 task-loss fit on the same
+119K model (1 seed, CPU; the supervised BCE mask is still 1.00). The threshold
+sweep was a measured negative. The 10M T4 joint run has not been executed yet;
+the 1M headline still uses the supervised selector. Evidence:
+`evidence/cpu_joint_selector_2026-12-15/`.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 

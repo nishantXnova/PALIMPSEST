@@ -109,11 +109,33 @@ the frozen model is not the limit and the task-loss fit is a slow learner. With
 a BCE-fitted mask the same 119K model is 1.00 through 4K with filler write
 0.0001. The task-loss fit reaches 0.423 agreement in 200 steps and 0.548 in
 600 on a 4K stream; 1K accuracy rises only 0.13 → 0.25, while 2K/4K stay at
-0.03. Extrapolating, a stage-2 retrofit needs thousands of steps to approach
-the BCE mask. Do not spend a paid T4 block on 600–900 stage-2 steps expecting
-a win. The next paid run should train the model and the gate together (or
-train stage 1 at long filler with the gate active), which needs a config and a
-CPU smoke first. That is a code change, not a flag on this run.
+0.03. Do not spend a paid T4 block on 600–900 stage-2 steps expecting a win.
+
+Joint training is now implemented (`--joint-selector`). In a 119K CPU smoke
+(`evidence/cpu_joint_selector_2026-12-15/`, 1 seed, `F_train=64`) the model and
+the selector co-adapt with only a label-free mean-write penalty, the gate
+separates to 0.919 accuracy, and 4K recall is **0.88** versus 0.03 for the
+frozen task-loss stage-2 fit. The supervised BCE mask is still better (1.00).
+The threshold sweep was a measured negative and is not needed.
+
+The first paid T4 joint run, same seed and preset as the failed baseline so the
+comparison is clean (~40 min; no stage 2, no dense arms):
+
+```bash
+!python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
+  --no-forget --joint-selector --joint-selector-lr 3e-2 \
+  --joint-selector-warmup 0.25 --joint-selector-bias 3 \
+  --selector-write-penalty 0.1 --deploy-hard-selector \
+  --arms palimpsest10 --seeds 0 \
+  --out runs/t4_joint_selector_seed0.json \
+  2>&1 | tee t4_joint_selector_seed0.log
+```
+
+Watch the `sel v / nv / acc` columns in the step log: the gate should separate
+within the first ~1–2K steps after `joint selector unfrozen`. Success condition
+is learning a gate that holds recall past 4K; only run the full length sweep
+after the gate separates. If `sel nv` stays flat or the task does not train,
+stop and paste the log — do not extend the run.
 
 ## 3. What to paste back
 
@@ -135,7 +157,7 @@ The 100M equal-FLOPs run is the next wall (#1/#7) but there is no `100m` preset
 yet. Do not improvise one on paid T4 time; it needs a config and a smoke test
 first.
 
-The joint-selector run is the logical next step for wall #5, but
-`longdoc_qa.py` only fits the selector in a frozen stage 2 today. It needs a
-joint-training path and a CPU smoke first; do not burn T4 time on another
-stage-2 retrofit.
+The joint-selector path is implemented and CPU-smoked (`--joint-selector`): at
+119K it reaches 0.88 recall at 4K with no role labels, versus 0.03 for the
+frozen task-loss stage-2 fit. The 10M T4 run in section 2 is the next paid
+step; do not burn T4 time on another stage-2 retrofit.

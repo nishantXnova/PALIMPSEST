@@ -201,6 +201,7 @@ class LM(nn.Module):
         # (bias 10, zero weights), so stage-1 training is unchanged.
         self.wn = None
         self.hard_selector = False
+        self.selector_threshold = 0.5
         if kind == "linear":
             self.wn = nn.Linear(d, h)
             nn.init.zeros_(self.wn.weight)
@@ -228,7 +229,7 @@ class LM(nn.Module):
         with torch.autocast(device_type=h.device.type, enabled=False):
             sel = torch.sigmoid(self.wn(h.float()))
         if self.hard_selector:
-            sel = (sel > 0.5).to(sel.dtype)
+            sel = (sel > self.selector_threshold).to(sel.dtype)
         return sel
 
     def forward(self, x, head_mask=None):

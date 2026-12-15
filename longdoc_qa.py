@@ -432,6 +432,53 @@ def calibrate_selector_task_loss(model, cfg, args, steps, filler, lr, device):
         p.requires_grad_(True)
 
 
+def calibrate_selector_threshold(model, cfg, args, device):
+    """Pick the hard selector threshold by held-out long-document recall.
+
+    A hard 0/1 deploy mask needs a threshold, and 0.5 is arbitrary: a soft
+    tail of ~5% non-value writes is harmless at 1K and fatal at 100K.  The
+    selector exists to preserve the task, so score each threshold by the
+    task's own exact-match recall on held-out long-filler batches.  That uses
+    the query answers, never a value/non-value role label.
+    """
+    filler = args.selector_threshold_filler or max(8192, 32 * args.F_train)
+    model.hard_selector = True
+    was_training = model.training
+    model.eval()
+    gen = torch.Generator(device=device).manual_seed(9001)
+    K = cfg["K"]
+    batches = []
+    for _ in range(max(1, args.selector_threshold_batches)):
+        batches.append(make_train_batch(
+            args.batch, args.N, filler, min(args.M, args.N),
+            K, cfg["FV"], gen, device))
+
+    grid = [i / 20 for i in range(1, 20)]
+    rows, best = [], (-1.0, 0.5)
+    with torch.no_grad():
+        for t in grid:
+            model.selector_threshold = t
+            correct = total = 0
+            for x, y, mask in batches:
+                with autocast_ctx(args.fp16 and device == "cuda"):
+                    logits = model(x, head_mask=mask)
+                correct += (logits.argmax(-1) == y[mask]).sum().item()
+                total += int(mask.sum())
+            acc = correct / max(1, total)
+            rows.append((t, acc))
+            # On a tie prefer the higher (sparser) threshold: it is safer at
+            # lengths beyond the held-out filler.
+            if acc >= best[0] - 1e-9:
+                best = (acc, t)
+    model.selector_threshold = best[1]
+    if was_training:
+        model.train()
+    print(f"  selector threshold {best[1]:.2f} (held-out acc {best[0]:.3f}, "
+          f"filler {filler})")
+    return {"threshold": best[1], "heldout_acc": best[0], "filler": filler,
+            "grid": [{"threshold": t, "acc": acc} for t, acc in rows]}
+
+
 def retention_stats(model, cfg, args, device):
     """Learned gate/write means and the implied retention horizon."""
     if cfg["kind"] != "linear":
@@ -532,10 +579,20 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         for b in model.blocks:
             b.attn.wg.bias.data.fill_(args.gate_bias)
             b.attn.ww.bias.data.fill_(args.write_bias)
-        # The token-role selector stays at its ~1 initialisation during stage
-        # 1; only stage-2 calibration trains it.
-        model.wn.weight.requires_grad_(False)
-        model.wn.bias.requires_grad_(False)
+        # The token-role selector starts at ~1, so stage 1 is unchanged.  It
+        # is trained in stage 2 unless `--joint-selector` fits it alongside the
+        # model; a joint run can freeze it for the first
+        # `--joint-selector-warmup` of steps so the read circuit forms first.
+        if args.joint_selector:
+            # A saturated bias=10 gives sigmoid'(10) ~ 4.5e-5, which starves a
+            # jointly trained gate.  Start lower so it can move, and let the
+            # model co-adapt to the partially open gate.
+            with torch.no_grad():
+                model.wn.weight.zero_()
+                model.wn.bias.fill_(args.joint_selector_bias)
+        sel_from_start = args.joint_selector and args.joint_selector_warmup <= 0
+        model.wn.weight.requires_grad_(sel_from_start)
+        model.wn.bias.requires_grad_(sel_from_start)
 
     # Optional selector: penalise the write gate on filler tokens.  The model
     # can learn "filler vocabulary -> do not write", which is a rule that
@@ -575,8 +632,20 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     print(f"\n[{arm}] kind={kind} params={n:,} steps={steps} lr={arm_lr:g}"
           + (f" state={state_kb:.0f}KB" if state_kb else ""))
 
-    opt = torch.optim.AdamW(model.parameters(), lr=arm_lr,
-                            weight_decay=0.01)
+    if kind == "linear" and args.joint_selector:
+        # A separate group lets the one-layer selector learn faster than the
+        # model, and weight decay must not pull its zero-initialised weights
+        # back toward zero.
+        sel_ids = {id(model.wn.weight), id(model.wn.bias)}
+        opt = torch.optim.AdamW([
+            {"params": [p for p in model.parameters()
+                        if id(p) not in sel_ids], "lr": arm_lr},
+            {"params": [model.wn.weight, model.wn.bias],
+             "lr": args.joint_selector_lr, "weight_decay": 0.0},
+        ], weight_decay=0.01)
+    else:
+        opt = torch.optim.AdamW(model.parameters(), lr=arm_lr,
+                                weight_decay=0.01)
     if args.lr_warmup_frac > 0:
         # Linear warmup then the same cosine shape as CosineAnnealingLR, so
         # the only change is the first few hundred steps.
@@ -593,6 +662,15 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, steps)
     scaler = make_scaler(args.fp16 and device == "cuda")
     gen = torch.Generator(device=device).manual_seed(seed + 1000)
+    # Joint training watches the shared selector on the same batches the model
+    # sees, so `sel v/nv/acc` is a direct read of the gate the task loss is
+    # shaping (and of whether it separated value tokens from the rest).
+    sel_captures, sel_hook = [], None
+    if kind == "linear" and args.joint_selector:
+        sel_hook = model.wn.register_forward_hook(
+            lambda _m, _i, out: sel_captures.append(out))
+    joint_warm = (int(args.joint_selector_warmup * steps)
+                  if kind == "linear" and args.joint_selector else 0)
 
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
@@ -603,6 +681,9 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     last_finite_loss = None
     skipped = 0
     for step in range(steps):
+        if joint_warm and step == joint_warm:
+            model.wn.requires_grad_(True)
+            print(f"  joint selector unfrozen at step {step}")
         # Deep/wide arms get stuck at the uniform value marginal when trained
         # on long filler from step 0 (see FINDINGS.md).  A short ramp from 0 to
         # F_train lets them learn the retrieval circuit; random filler after
@@ -665,6 +746,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             cfg["K"], cfg["FV"], gen, device, kk_cur)
         w_captures.clear()
         g_captures.clear()
+        sel_captures.clear()
         with autocast_ctx(args.fp16 and device == "cuda"):
             # Only the query positions are scored.  Projecting the head at
             # every document position is pure waste, so select first.
@@ -700,6 +782,16 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             pw_g = min(1.0, step / max(
                 1.0, args.retention_warmup * steps))
             loss = loss + args.retention_penalty * pw_g * pen_g
+        if sel_captures and args.selector_write_penalty > 0:
+            # Self-supervised sparsity: penalise the mean write rate of the
+            # token-role gate.  No value/non-value label is used; the task CE
+            # decides *which* writes are worth their price, and the gate learns
+            # to write rarely.  This is the label-free pressure that the
+            # frozen stage-2 task-loss fit lacked.
+            pen_s = torch.sigmoid(sel_captures[0].float()).mean()
+            pw_s = min(1.0, step / max(
+                1.0, args.selector_write_warmup * steps))
+            loss = loss + args.selector_write_penalty * pw_s * pen_s
         opt.zero_grad(set_to_none=True)
         if not torch.isfinite(loss):
             # Safety net.  The chunked kernel now keeps the intra-chunk math in
@@ -733,11 +825,23 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
             with torch.no_grad():
                 pred = logits.argmax(-1)
                 acc = (pred == y[mask]).float().mean().item()
+            sel_log = ""
+            if sel_captures:
+                with torch.no_grad():
+                    s = torch.sigmoid(sel_captures[0].float())
+                    is_value = (x >= cfg["K"]) & (x < 2 * cfg["K"])
+                    sel_acc = ((s > 0.5)
+                               == is_value.unsqueeze(-1)).float().mean()
+                    sel_log = (f"  sel v {float(s[is_value].mean()):.3f}"
+                               f" nv {float(s[~is_value].mean()):.2e}"
+                               f" acc {float(sel_acc):.3f}")
             print(f"  step {step:6d}/{steps}  loss {ce_loss.item():.3f}  "
-                  f"batch_acc {acc:.2f}  {time.time()-t0:.0f}s")
+                  f"batch_acc {acc:.2f}{sel_log}  {time.time()-t0:.0f}s")
 
     for h in write_hooks + gate_hooks + hard_hooks:
         h.remove()
+    if sel_hook is not None:
+        sel_hook.remove()
 
     # Stage 2: with the read frozen, teach the write gate to ignore non-value
     # tokens and (optionally) pin retention to 1.  Cheap, and it is what makes
@@ -748,7 +852,18 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
                 b.attn.wg.weight.zero_()
                 b.attn.wg.bias.fill_(20.0)
     calibration = None
-    if kind == "linear" and args.gate_calib_steps > 0:
+    if kind == "linear" and args.joint_selector:
+        # Joint training already fit the gate with the model; a second frozen
+        # stage would only undo that co-adaptation.  Deploy the learned gate
+        # either soft or as a hard 0/1 mask (a soft tail accumulates over 1M
+        # tokens when the retention gate is pinned).
+        model.hard_selector = bool(args.deploy_hard_selector)
+        calibration = {"kind": "joint", "steps": steps,
+                       "selector_lr": args.joint_selector_lr,
+                       "warmup_frac": args.joint_selector_warmup,
+                       "write_penalty": args.selector_write_penalty,
+                       "hard": model.hard_selector}
+    elif kind == "linear" and args.gate_calib_steps > 0:
         if args.gate_calib_objective == "task":
             calibrate_selector_task_loss(
                 model, cfg, args, args.gate_calib_steps,
@@ -764,6 +879,12 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
                        "filler": args.gate_calib_filler,
                        "objective": args.gate_calib_objective,
                        "no_forget": args.no_forget}
+    if kind == "linear" and args.selector_threshold_sweep \
+            and model.hard_selector:
+        sweep = calibrate_selector_threshold(model, cfg, args, device)
+        if calibration is None:
+            calibration = {"kind": "threshold"}
+        calibration["threshold_sweep"] = sweep
 
     train_peak = peak_mb(device)
     train_s = time.time() - t0
@@ -824,6 +945,7 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         "evals": evals,
         "save_path": save_path,
         "retention": retention,
+        "calibration": calibration,
     }
 
 
@@ -1058,6 +1180,42 @@ def main():
                     default="bce",
                     help="bce: supervised value/non-value fit (original); "
                          "task: learn the selector from the recall CE only")
+    ap.add_argument("--joint-selector", action="store_true",
+                    help="train the token-role selector jointly with the model "
+                         "on the recall loss instead of a frozen stage-2 fit. "
+                         "Use a long --f-train so the gate sees why stray "
+                         "writes hurt; it is the only path that lets the "
+                         "selector and the read circuit co-adapt.")
+    ap.add_argument("--joint-selector-lr", type=float, default=1e-2,
+                    help="learning rate for the jointly trained selector")
+    ap.add_argument("--joint-selector-warmup", type=float, default=0.25,
+                    help="fraction of steps the selector is held at ~1 so the "
+                         "read circuit forms before the gate starts moving")
+    ap.add_argument("--joint-selector-bias", type=float, default=4.0,
+                    help="initial selector bias for joint training.  The "
+                         "stage-2 init of 10 has a derivative of 4.5e-5 and "
+                         "cannot learn in a joint run; 4 (sel ~0.98) keeps the "
+                         "gate near-open with a usable gradient.")
+    ap.add_argument("--selector-write-penalty", type=float, default=0.0,
+                    help="weight of a label-free penalty on the mean write "
+                         "rate of the token-role gate during joint training. "
+                         "The task CE decides which writes are worth it.")
+    ap.add_argument("--selector-write-warmup", type=float, default=0.25,
+                    help="fraction of steps before the write-rate penalty "
+                         "ramps to full strength")
+    ap.add_argument("--deploy-hard-selector", action="store_true",
+                    help="deploy the jointly trained selector as a hard 0/1 "
+                         "mask; recommended when --no-forget is set, because a "
+                         "soft non-value tail accumulates over 1M tokens")
+    ap.add_argument("--selector-threshold-sweep", action="store_true",
+                    help="choose the hard selector threshold by held-out "
+                         "long-filler exact-match recall instead of 0.5.  "
+                         "Label-free: no value/non-value role labels.")
+    ap.add_argument("--selector-threshold-batches", type=int, default=4,
+                    help="held-out batches per threshold in the sweep")
+    ap.add_argument("--selector-threshold-filler", type=int, default=0,
+                    help="filler length for the threshold sweep; 0 = "
+                         "max(8192, 32 x F_train)")
     ap.add_argument("--no-forget", action="store_true",
                     help="pin the retention gate to 1 after training, so "
                          "facts written early never decay")

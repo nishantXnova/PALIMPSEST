@@ -444,9 +444,37 @@ Doubling the fit helped, but at roughly +0.06 agreement per 100 steps; reaching
 the BCE mask this way would take thousands of steps. That makes a stage-2
 retrofit a poor use of paid T4 time. The better next experiment is **joint
 training** — fit the model and the gate together so the state co-adapts to an
-imperfect mask — which is a code change and a CPU smoke, not a flag on the
-current run. This is a 119K model, so it is a mechanism check, not a scale
+imperfect mask. This is a 119K model, so it is a mechanism check, not a scale
 result; the number to watch is mask agreement, not just "the gate moved".
+
+#### CPU joint training: the label-free gate works; 8K is the model, not the gate
+
+Joint training is now a first-class path in `longdoc_qa.py` (`--joint-selector`):
+the selector `wn` trains alongside the model on the recall loss from a
+non-saturated init (bias 4, where `sigmoid'` is usable, not the stage-2 bias
+10), with an optional frozen warmup. The only selectivity pressure is a
+**label-free** penalty on the selector's mean write rate (`--selector-write-
+penalty`); no value/non-value role label is used. Deploy uses a hard mask.
+
+On the same 119K CPU model (1 seed, 1,277 equal-FLOPs steps, `F_train=64`,
+`--selector-write-penalty 0.1`), the joint gate separates value from non-value
+tokens to 0.919 accuracy (`v 0.73`, `nv 0.05`) and recall is:
+
+| fit | mask = oracle | 256 | 1K | 4K | 8K | 16K |
+|---|---|---|---|---|---|---|
+| joint, label-free, hard @ 0.5 | 0.919 | 1.00 | 1.00 | **0.88** | 0.50 | 0.19 |
+| joint + held-out threshold sweep | 0.919 | 1.00 | 1.00 | 0.88 | 0.50 | 0.19 |
+| frozen task-loss stage 2, 600 steps | 0.548 | 0.875 | 0.25 | 0.03 | — | — |
+| frozen BCE stage 2, 200 steps | 0.998 | 1.00 | 1.00 | 1.00 | — | — |
+
+Joint training recovers most of the gap to the supervised mask at 4K (0.88 vs
+0.03) **without role labels**, and the 10M T4 follow-up is now a flag on the
+recipe rather than a code change. Two honest limits: the supervised BCE mask is
+still better (1.00 at 4K), and the held-out threshold sweep is a **measured
+negative** — at 8K every threshold in 0.05–0.95 scores the same held-out 0.477,
+so the 8K limit is the write-gate tail/capacity, not the deploy threshold.
+Evidence: `evidence/cpu_joint_selector_2026-12-15/`. This is 119K, 1 seed, CPU;
+the T4/10M joint run has not been executed yet.
 
 ## Long-document QA: what the decisive experiment measures
 
