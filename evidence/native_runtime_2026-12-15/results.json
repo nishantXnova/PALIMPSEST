@@ -1,0 +1,141 @@
+{
+  "measured_at": "2026-12-15T15:07:28.790674+00:00",
+  "host_cpu": "13th Gen Intel(R) Core(TM) i7-13650HX (14 cores / 20 logical CPUs)",
+  "host_platform": "Windows-10-10.0.26300-SP0",
+  "compiler": "cc.EXE (Rev5, Built by MSYS2 project) 16.1.0",
+  "compile_flags": "-O3 -std=c11 -Wall -Wextra -Wpedantic -Werror",
+  "torch_version": "2.15.0+cpu",
+  "torch_threads_for_python_reference": 1,
+  "reference": "PyTorch fp32 one-shot forward (equal to token-by-token stream, see tests)",
+  "note": "All timings are desktop CPU, single-thread native C runtime; no phone measurement and no model quality claim (weights are the model init for each config).",
+  "runs": [
+    {
+      "name": "default_config_7.3M",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 7309878,
+      "state_bytes": 399360,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "parameters": 7309878,
+        "state_bytes": 399360
+      },
+      "model_file_bytes": 29248000,
+      "prompt_tokens": 64,
+      "stream_logits_max_abs_diff": 3.3974647521972656e-06,
+      "stream_logits_mean_abs_diff": 5.733070906899229e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 76,
+      "handoff_c_state_to_python_max_abs_diff": 1.9297003746032715e-06,
+      "handoff_python_state_to_c_max_abs_diff": 1.7881393432617188e-06,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 1.272506,
+            "tokens_per_second": 235.76,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 1.235313,
+            "tokens_per_second": 242.85,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 1.245382,
+            "tokens_per_second": 240.89,
+            "state_bytes": 399360
+          }
+        ],
+        "median_tokens_per_second": 240.89,
+        "min_tokens_per_second": 235.76,
+        "max_tokens_per_second": 242.85,
+        "note": "single-thread scalar C on a desktop CPU with random weights; logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792
+      },
+      "model_file_bytes": 1860352,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 1.0132789611816406e-06,
+      "stream_logits_mean_abs_diff": 1.7976114463635895e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 1.0132789611816406e-06,
+      "handoff_python_state_to_c_max_abs_diff": 8.344650268554688e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.059032,
+            "tokens_per_second": 5081.97,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.0613,
+            "tokens_per_second": 4894.0,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.060106,
+            "tokens_per_second": 4991.17,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 4991.17,
+        "min_tokens_per_second": 4894.0,
+        "max_tokens_per_second": 5081.97,
+        "note": "single-thread scalar C on a desktop CPU with random weights; logits included; not a phone timing"
+      }
+    }
+  ]
+}

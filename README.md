@@ -104,6 +104,30 @@ for chunk in chunks:                                   # any number of tokens
 how long the stream is. The default config is **390 KiB**; the 448 KB
 long-document arm is `d=448, 7 heads, 4 layers`.
 
+For a CPU/edge path with **no Python, PyTorch, or pickle at inference time**,
+export a portable `PALMDL1` file and run the C11 runtime
+([`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md)):
+
+```python
+model.save_portable("model.plm")          # Hebbian rule only in runtime v1
+state.save("session.palstate")            # portable PALSTS1 (zero pickle)
+```
+
+```bash
+cc -O3 -std=c11 palimpsest_ai/c/palimpsest.c \
+   palimpsest_ai/c/palimpsest_cli.c -lm -o palimpsest_cli
+./palimpsest_cli generate model.plm --tokens 84,104,101 --max-new 16
+python examples/native_runtime.py         # compile, parity vs PyTorch, timing
+```
+
+The native runtime is a scalar, single-thread **v1 foundation** for desktop
+CPU and later Android NDK/Termux builds: batch size 1, Hebbian rule, fp32,
+constant-memory `PALSTS1` state that round-trips with `PalimpsestState`. It is
+verified to match PyTorch within fp32 rounding (~`1e-6` logits, identical greedy
+tokens); measured desktop-CPU throughput is in
+[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md).
+No phone measurement or trained-model quality claim is attached to it.
+
 Train on a text file with the included CLI:
 
 ```bash
@@ -129,13 +153,17 @@ Engineering traits, all tested:
 - **Exact, not approximate.** Chunked forward equals the per-token scan and
   streaming equals the full forward (`tests/test_api.py`, ~1e-7).
 - **Portable.** Plain PyTorch, no custom CUDA extension; CPU, CUDA, and Apple
-  MPS; fp32, bf16, fp16 weights, and AMP.
+  MPS; fp32, bf16, fp16 weights, and AMP. A dependency-free C11 CPU runtime
+  runs exported Hebbian `PALMDL1` models and interoperable `PALSTS1` state
+  (`tests/test_native_runtime.py`).
 - **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
   returns one, so it can replace the long-range slot in a pre-norm block
   ([example](examples/hybrid_layer.py)); `save_pretrained` / `from_pretrained`
   and `generate` follow the `transformers` shape.
 - **Resumable streams.** `PalimpsestState.save/load` persists an always-on
-  session; the state is fp32 and fixed-size.
+  session as portable `PALSTS1` (zero pickle, CRC32); the state is fp32,
+  fixed-size, and readable by both Python and the C runtime. Legacy
+  torch-saved state files still load.
 - **Honest gates.** CI runs the API, parity, a learning gate, and a 20K-token
   constant-state gate.
 
@@ -181,6 +209,8 @@ publication scale.
 |---|---|
 | `palimpsest_ai/` | `PalimpsestConfig`, `PalimpsestForCausalLM`, streaming state, byte tokenizer |
 | `palimpsest_ai/train.py` | `palimpsest-train`: AMP, warmup/cosine, validation, checkpoints |
+| `palimpsest_ai/c/` | dependency-free C11 inference runtime + CLI (`PALMDL1` / `PALSTS1`) |
+| `palimpsest_ai/state_io.py`, `portable.py` | zero-pickle state and single-file model formats |
 | `examples/cost.py` | state vs fp16 KV, parameter and attention-MAC ratios |
 | `examples/quickstart.py` | CPU: train, generate, prove stream == full |
 | `examples/bench.py` | throughput, peak memory, constant-state check |
@@ -188,7 +218,10 @@ publication scale.
 | `examples/eval_lengths.py` | loss at 256 → 8,192 tokens for a checkpoint |
 | `examples/hybrid_layer.py` | drop one fast-weight layer into a normal transformer |
 | `examples/convert_legacy.py` | convert a `t4_experiment.LM` checkpoint |
+| `examples/native_runtime.py` | export, compile, run and parity-check the C runtime |
+| `examples/bench_native_runtime.py` | reproducible desktop-CPU native parity/speed benchmark |
 | `tests/test_api.py` | API, causality, save/load, dtype, kernel and legacy parity |
+| `tests/test_native_runtime.py` | portable formats, C compile/run, logits and state hand-off |
 | `tests/test_quality.py` | learning smoke test + long-stream state check |
 
 **Core model (NumPy reference)**
@@ -245,9 +278,11 @@ publication scale.
 | `docs/QUICKSTART.md` | install, train, stream, GPU notes, troubleshooting |
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
+| `docs/NATIVE_RUNTIME.md` | dependency-free C11 CPU runtime, formats, measured parity/limits |
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |
+| `evidence/native_runtime_2026-12-15/` | desktop-CPU C runtime parity, hand-off and throughput JSON |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the five-figure chart pack into `charts/` |

@@ -189,6 +189,12 @@ long-context capability — not on short-context throughput or training memory.
   checkpoint converts with **0.0 max logit difference** at 8,192 tokens.
 - `tests/test_quality.py` trains a model to 100% on a deterministic cycle and
   streams 20,480 tokens with a constant-size state.
+- The dependency-free C11 runtime (`palimpsest_ai/c/`) matches the PyTorch
+  Hebbian per-token recurrence within fp32 rounding (~`1e-6` logits, identical
+  greedy tokens on test configs), and portable `PALSTS1` state round-trips
+  between Python/PyTorch and C (`tests/test_native_runtime.py`). Model export
+  (`PALMDL1`) and state (`PALSTS1`) are documented in
+  [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 
 ## 10. What is not
 

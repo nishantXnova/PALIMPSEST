@@ -48,7 +48,7 @@ Documentation = "https://github.com/nishantXnova/PALIMPSEST/blob/main/docs/QUICK
 packages = ["palimpsest_ai"]
 
 [tool.setuptools.package-data]
-palimpsest_ai = ["py.typed"]
+palimpsest_ai = ["py.typed", "c/*.h", "c/*.c"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1099,3 +1099,25 @@ task: the fixed-size state scales with the stream, not with the context window,
 and it needs no retrieval index. The remaining work is a dense arm trained at
 long filler lengths so the comparison is not only out of distribution, and runs
 at publication scale.
+
+## Engineering note: native CPU runtime (not a model-quality result)
+
+To make the fixed-state idea runnable outside Python/PyTorch on CPUs and later
+Android, the repository now ships a dependency-free C11 runtime
+(`palimpsest_ai/c/`) with two zero-pickle formats: single-file `PALMDL1` model
+export and interoperable `PALSTS1` streaming state (CRC32 checked, little-endian
+float32). `PalimpsestState.save/load` now defaults to `PALSTS1` with a legacy
+torch-state fallback. Native runtime v1 executes the Hebbian rule, batch size 1,
+fp32, scalar single-thread; delta/gated-delta exports raise `ValueError`.
+
+Measured on a desktop CPU (i7-13650HX, GCC 16.1.0, random **untrained** weights,
+`evidence/native_runtime_2026-12-15/results.json`): the 7.3M default config
+matches PyTorch fp32 streaming logits to `3.40e-6` max abs diff with 100%
+argmax agreement and identical greedy tokens, and its 390 KiB state round-trips
+C to Python and Python to C within `~1.9e-6` continuation logits; native decode
+is a median **240.9 tok/s** (3x300 steps, logits included). The 464K demo model
+is `1.01e-6` max diff and 4,991 tok/s. This is a portability/parity and desktop
+baseline result only: **no phone timing, no quality claim, no trained-model
+speed claim, and no dense-attention comparison**. See
+[`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md) and
+[`tests/test_native_runtime.py`](tests/test_native_runtime.py).

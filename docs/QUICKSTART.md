@@ -76,8 +76,43 @@ assert torch.allclose(full, torch.cat([a, b], 1), atol=1e-5)
 
 `model.generate(...)` uses the streaming path for Hebbian, delta and
 gated-delta, so generation memory also stays flat. Persist an always-on session
-with `state.save("session.pt")` and resume with `PalimpsestState.load(...)`; the
-state carries the position offset and every layer's `(S, prev)`.
+with `state.save("session.palstate")` and resume with `PalimpsestState.load(...)`;
+the state carries the position offset and every layer's `(S, prev)`. The file is
+portable `PALSTS1` (JSON header + raw tensors + CRC32, no pickle); legacy
+torch-saved state files still load through the same call.
+
+## Native CPU runtime (no Python at inference)
+
+For an always-on CPU/edge path, export a single-file `PALMDL1` model and run it
+with the dependency-free C11 runtime. Only `rule="hebbian"` is supported in
+runtime v1; delta / gated-delta exports raise `ValueError`.
+
+```python
+model.save_portable("model.plm")
+state.save("session.palstate")     # same portable state the C runtime reads
+```
+
+```bash
+cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+   palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+   -lm -o palimpsest_cli
+
+./palimpsest_cli info model.plm
+./palimpsest_cli logits model.plm --tokens 84,104,101 --out logits.f32
+./palimpsest_cli generate model.plm --tokens 84,104,101 --max-new 16
+./palimpsest_cli logits model.plm --tokens 32,108 --out b.f32 \
+    --state-in session.palstate --state-out next.palstate
+./palimpsest_cli bench model.plm --tokens 84,104,101 --steps 300
+python examples/native_runtime.py --steps 50
+```
+
+The CLI consumes token ids (for a byte-level model, UTF-8 byte values). The C
+runtime matches PyTorch's Hebbian per-token recurrence within fp32 rounding
+(~`1e-6` logits in the test configs), and `PALSTS1` state moves both ways
+between Python and C. It is a scalar, single-thread, fp32, batch-1 foundation:
+no phone timing, no trained-model quality claim, no delta rules. Formats,
+measured desktop-CPU numbers, and Android cross-compile notes are in
+[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 
 ## Train
 
@@ -194,6 +229,9 @@ the public names and writes `config.json` + `model.pt`.
 - **Beam search.** `generate` implements greedy, temperature, top-k and top-p.
 - **A pretrained hub checkpoint.** The repository ships code and recipes, not
   weights. Train with the CLI or convert an existing research checkpoint.
+- **Native runtime rules other than Hebbian.** The C11 v1 runtime supports
+  `rule="hebbian"`, batch size 1, fp32, greedy argmax, and token ids only (no
+  text tokenizer in the CLI yet). See [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 
 ## Troubleshooting
 
@@ -208,9 +246,10 @@ the public names and writes `config.json` + `model.pt`.
 ## Verify
 
 ```bash
-python tests/test_api.py       # 27 checks: causality, save/load, dtypes, parity
-python tests/test_quality.py   # 4 gates: learning, CLI, 20K stream, detach
-python test_chunked.py         # original chunked kernel oracle (root scripts)
+python tests/test_api.py            # 27 checks: causality, save/load, dtypes, parity
+python tests/test_quality.py        # 4 gates: learning, CLI, 20K stream, detach
+python tests/test_native_runtime.py # portable formats + C parity (skips if no cc)
+python test_chunked.py              # original chunked kernel oracle (root scripts)
 ```
 
 The package kernel is checked three ways: against the per-token scan

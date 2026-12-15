@@ -46,6 +46,14 @@ jobs:
       - name: Quality gates
         run: python tests/test_quality.py
 
+      - name: Native runtime (C11, no Python inference)
+        run: |
+          cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+            palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+            -lm -o $RUNNER_TEMP/palimpsest_cli
+          python tests/test_native_runtime.py
+          python examples/native_runtime.py --steps 50
+
       - name: Package smoke (CPU)
         run: |
           python examples/quickstart.py

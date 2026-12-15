@@ -47,16 +47,17 @@ class PalimpsestState:
         return self
 
     def save(self, path: str) -> str:
-        """Persist a stream so an always-on session can be resumed later."""
-        torch.save(
-            {
-                "per_layer": self.per_layer,
-                "batch_size": self.batch_size,
-                "position_offset": self.position_offset,
-            },
-            path,
-        )
-        return path
+        """Persist a stream as portable, zero-pickle ``PALSTS1`` bytes.
+
+        The fixed-size state can be resumed in Python/PyTorch or read directly
+        by the dependency-free C runtime (``palimpsest_ai/c/``).  The format is
+        self-describing (JSON header + contiguous float payload + CRC32), so an
+        always-on session survives a process or runtime hand-off.  Old
+        torch-saved state files still load through ``load()`` for compatibility.
+        """
+        from .state_io import save_state
+
+        return save_state(self, path)
 
     @classmethod
     def load(
@@ -64,6 +65,12 @@ class PalimpsestState:
         path: str,
         map_location: str | torch.device = "cpu",
     ) -> PalimpsestState:
+        """Load portable ``PALSTS1`` state, or a legacy torch-saved state file."""
+        from .state_io import STATE_MAGIC, loads_state, read_state
+
+        raw = read_state(path)
+        if raw.startswith(STATE_MAGIC):
+            return loads_state(raw, map_location=map_location)
         data = torch.load(path, map_location=map_location, weights_only=True)
         return cls(
             per_layer=data["per_layer"],
@@ -422,6 +429,19 @@ class PalimpsestForCausalLM(nn.Module):
         self.config.save_pretrained(save_directory)
         torch.save(self.state_dict(), os.path.join(save_directory, "model.pt"))
         return save_directory
+
+    def save_portable(self, path: str) -> str:
+        """Export one self-contained ``PALMDL1`` file for the native C runtime.
+
+        Weights are stored as little-endian float32 with a JSON architecture
+        header and CRC32.  No pickle, PyTorch, or Python is needed to load it:
+        compile ``palimpsest_ai/c/palimpsest.c`` and run on CPU/Android.  Only
+        the Hebbian rule is supported by native runtime v1; delta rules raise
+        ``ValueError`` rather than exporting a file the runtime cannot execute.
+        """
+        from .portable import export_portable
+
+        return export_portable(self, path)
 
     @classmethod
     def from_pretrained(

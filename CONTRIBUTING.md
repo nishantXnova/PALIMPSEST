@@ -25,6 +25,7 @@ python gradcheck_palimpsest.py
 python gradcheck_chain.py
 python test_chunked.py       # chunked kernel == scan, ~1e-7
 python delta_rule_check.py
+python tests/test_native_runtime.py  # portable formats + C parity (needs cc/gcc/clang)
 ```
 
 All of these should print a pass and exit 0. `test_chunked.py` also reports the
