@@ -594,7 +594,8 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
     torch.manual_seed(seed)
     model = LM(vocab, cfg["d"], cfg["h"], cfg["layers"], cfg["dff"], kind,
                max_T=args.max_len, chunk=args.chunk, use_pos=False,
-               rope=(kind == "softmax")).to(device)
+               rope=(kind == "softmax"),
+               window=(args.window or presets.get("window", 0))).to(device)
     if kind == "linear":
         for b in model.blocks:
             b.attn.wg.bias.data.fill_(args.gate_bias)
@@ -640,8 +641,14 @@ def train_arm(arm, cfg, args, presets, vocab, device, seed=0):
         hard_hooks = install_hard_write_mask(model, cfg["K"])
 
     n = sum(p.numel() for p in model.parameters())
-    state_kb = (cfg["layers"] * cfg["h"] * (cfg["d"] // cfg["h"]) ** 2
-                * 4 / 1024) if kind == "linear" else None
+    window = args.window or presets.get("window", 0)
+    # fp32 accounting, conservative under AMP: S (H*dh*dh per layer) plus,
+    # when the local-window hybrid is on, its carried K/V tail (2*W*d per
+    # layer).  `prev` and the validity mask are O(d)/O(W) and omitted.
+    win_elems = (2 * window * cfg["d"]) if (kind == "linear" and window) else 0
+    state_kb = (cfg["layers"] * (cfg["h"] * (cfg["d"] // cfg["h"]) ** 2
+                                  + win_elems) * 4 / 1024
+                ) if kind == "linear" else None
     # Per-arm learning rate: a dense arm at d=448 diverges at the linear arm's
     # 1e-3 (it cannot even fit the curriculum's easy 2-fact start) but fits it
     # at 3e-4.  `--dense-lr` / the preset's `dense_lr` applies only to softmax
@@ -1091,6 +1098,10 @@ def main():
                     help="fraction of steps spent linearly warming up the "
                          "learning rate, then cosine decay; 0 keeps the "
                          "shipped recipe (cosine from step 0)")
+    ap.add_argument("--window", type=int, default=0,
+                    help="linear arm only: add exact causal softmax attention "
+                         "over the last W tokens to the state read (0=off); "
+                         "hybrid local-exact + global-state, zero new params")
     ap.add_argument("--chunk", type=int, default=0,
                     help="chunk size for the exact chunked kernel (0 = preset)")
     ap.add_argument("--stream-chunk", type=int, default=0)

@@ -17,3 +17,9 @@ parameter gap is embedding/head and per-block norm/bias terms; `est_params`
 The next paid T4 run is the joint selector (`RUN_JOINT=1`, default in
 `scripts/t4_session.sh`); the 100M preset runs with `RUN_100M=1` and is still
 untrained. See `docs/T4_RUNBOOK.md`.
+
+Also here: `window8_palimpsest_1step.{json,log}`, a one-step CPU build/run smoke
+of the opt-in local-window hybrid (`--window 8`, same 119,316-param smoke arm).
+It is a pipeline check only, not an accuracy result; the exact full-vs-streamed,
+ingest-to-query, padded-row and zero-new-parameter contracts are pinned by
+`tests/test_window_hybrid.py`.

@@ -495,6 +495,28 @@ linear arm is 96,970,790 params (2,240 KB state) and the dense arm is
 `evidence/preset_smokes_2026-12-15/`; these are build/run checks, not accuracy
 results, and neither arm has been trained on a T4 yet.
 
+### Opt-in exact local-window hybrid (`--window W`)
+
+The fixed state cannot be lossless for arbitrary horizons, so the chunked
+Hebbian arm now has an opt-in hybrid read: causal softmax attention over the
+last `W` tokens, added to the state read, reusing the same q/k/v projections
+(zero new parameters). Local tokens are exact; the state carries only the
+unbounded tail, and the carried KV tail is bounded by `W` per layer. `W=0`
+is the default and leaves every existing result untouched; non-Hebbian and
+dense arms reject `window > 0`.
+
+The implementation is blocked so full-sequence work is `O(T (W + 256))` and
+streaming memory is bounded by `B*H*256*(W+256)` regardless of chunk size, not
+`T^2`. Streaming state is `(S, prev, win_k, win_v, win_valid)` and the
+padded-row roll compacts valid tokens so trailing pads do not push real tokens
+out of the window. `tests/test_window_hybrid.py` pins full-vs-streamed parity
+at two chunk sizes, state-only ingest → query parity, padded-row parity with a
+sequence shorter than `W`, zero new parameters, and rejection of non-Hebbian
+arms. A one-step CPU build/run smoke lives in
+`evidence/preset_smokes_2026-12-15/window8_palimpsest_1step.*` (16 KB reported
+state accounting for the window buffers); it is **not** an accuracy result and
+the hybrid has not been trained on a T4.
+
 ## Long-document QA: what the decisive experiment measures
 
 A document is `key value` pairs, then filler, then a query key; the target is

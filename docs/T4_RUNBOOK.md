@@ -168,6 +168,13 @@ it has **not** been trained on a T4 yet. Run it with `RUN_100M=1` or:
 A 1M stream eval of the 100M linear arm takes minutes; run the 16K slice first
 if the session is short.
 
+The local-window hybrid (`--window W`, linear arm only, zero new params,
+default off) is implemented and CPU-tested (`tests/test_window_hybrid.py`) but
+has not been trained on a T4 either. Use it only as an explicit ablation on a
+separate output path, e.g. add `--window 64` to an existing command and report
+it as a distinct arm; its carried state grows by `2*W*d` fp32 values per layer
+(already included in the harness `state_kb`).
+
 The joint-selector path is implemented and CPU-smoked (`--joint-selector`): at
 119K it reaches 0.88 recall at 4K with no role labels, versus 0.03 for the
 frozen task-loss stage-2 fit. The 10M T4 run in section 2 is the next paid

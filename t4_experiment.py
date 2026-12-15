@@ -150,7 +150,7 @@ class LinearAttn(nn.Module):
 
 class Block(nn.Module):
     def __init__(self, d, h, dff, kind, delta=False, chunk=64, scan=False,
-                 rope=False, rule="hebbian", fast=True):
+                 rope=False, rule="hebbian", fast=True, window=0):
         super().__init__()
         self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
         if kind == "softmax":
@@ -159,7 +159,8 @@ class Block(nn.Module):
             self.attn = LinearAttn(d, h, delta, rule)
         else:
             self.attn = ChunkedLinearAttn(
-                d, h, delta, chunk=chunk, rule=rule, fast=fast)
+                d, h, delta, chunk=chunk, rule=rule, fast=fast,
+                window=window)
         self.mlp = nn.Sequential(nn.Linear(d, dff), nn.GELU(), nn.Linear(dff, d))
 
     def forward(self, x, sel=None):
@@ -190,10 +191,14 @@ class Block(nn.Module):
 class LM(nn.Module):
     def __init__(self, vocab, d, h, n_layer, dff, kind, delta=False,
                  max_T=4096, chunk=64, scan=False, use_pos=True, rope=False,
-                 rule="hebbian", fast=True):
+                 rule="hebbian", fast=True, window=0):
         super().__init__()
+        if window > 0 and (kind != "linear" or scan or rule != "hebbian"):
+            raise ValueError(
+                "window > 0 supports the chunked Hebbian linear arm only")
         self.vocab, self.chunk, self.use_pos = vocab, chunk, use_pos
         self.fast = fast
+        self.window = window
         self.E = nn.Embedding(vocab, d)
         self.pos = nn.Embedding(max_T, d) if use_pos else None
         # One token-role selector, computed from the embedding and shared by
@@ -208,7 +213,8 @@ class LM(nn.Module):
             nn.init.zeros_(self.wn.weight)
             nn.init.constant_(self.wn.bias, 10.0)
         self.blocks = nn.ModuleList(
-            [Block(d, h, dff, kind, delta, chunk, scan, rope, rule, fast)
+            [Block(d, h, dff, kind, delta, chunk, scan, rope, rule, fast,
+                   window)
              for _ in range(n_layer)])
         self.lnf = nn.LayerNorm(d)
         self.head = nn.Linear(d, vocab, bias=False)

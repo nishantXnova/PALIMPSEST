@@ -173,11 +173,19 @@ if torch is not None:
         `wg.bias` starts at 1.0 (retain), matching the reference model.
         """
 
-        def __init__(self, d, h, delta=False, chunk=64, rule=None, fast=True):
+        def __init__(self, d, h, delta=False, chunk=64, rule=None, fast=True,
+                     window=0):
             super().__init__()
             self.h, self.dh, self.delta = h, d // h, delta
             self.chunk = chunk
             self.rule = rule or ("legacy-delta" if delta else "hebbian")
+            # `window > 0` adds exact causal softmax attention over the last
+            # `window` tokens to the state read, using the same q/k/v
+            # projections (zero new parameters).  It is the hybrid from
+            # docs/COMEBACK.md: local tokens are exact, the state carries the
+            # unbounded tail.  0 disables it and leaves every existing result
+            # untouched.
+            self.window = int(window)
             # `fast` switches on two algebraically exact speed paths:
             #   * the output projection is rescaled per token so it can run on
             #     fp16 tensor cores under AMP without the fp32 fallback;
@@ -204,6 +212,112 @@ if torch is not None:
                 masks = (causal, ~causal)
                 self._mask_cache[key] = masks
             return masks
+
+        # -- local exact window (hybrid read) --------------------------------
+        def _window_full(self, q, k, v):
+            """Blocked causal softmax attention over the last `window` tokens.
+
+            Blocks keep the work O(T * (W + block)) instead of materialising
+            a T x T mask when W << T.
+            """
+            T = q.shape[2]
+            W = self.window
+            bs = min(T, 256)
+            outs = []
+            for start in range(0, T, bs):
+                end = min(start + bs, T)
+                k0 = max(0, start + 1 - W)
+                qpos = torch.arange(start, end, device=q.device)[:, None]
+                kpos = torch.arange(k0, end, device=q.device)[None, :]
+                allow = (kpos <= qpos) & (kpos > qpos - W)
+                outs.append(F.scaled_dot_product_attention(
+                    q[:, :, start:end], k[:, :, k0:end],
+                    v[:, :, k0:end], attn_mask=allow))
+            return outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
+
+        def _window_stream(self, q, k, v, win_k, win_v, win_valid, valid):
+            """Run the bounded-window reader over a possibly long chunk.
+
+            Sub-blocks cap the mask at B*H*sub*(W+sub) regardless of how long
+            the caller's chunk is; q=None rolls the KV tail without reading.
+            """
+            T = k.shape[2]
+            sub = min(T, 256)
+            ys = []
+            for start in range(0, T, sub):
+                end = min(start + sub, T)
+                sl = slice(start, end)
+                vsub = valid[:, sl] if valid is not None else None
+                qsub = q[:, :, sl] if q is not None else None
+                y, win_k, win_v, win_valid = self._window_step(
+                    qsub, k[:, :, sl], v[:, :, sl],
+                    win_k, win_v, win_valid, vsub)
+                if y is not None:
+                    ys.append(y)
+            y = None
+            if q is not None:
+                y = ys[0] if len(ys) == 1 else torch.cat(ys, dim=2)
+            return y, win_k, win_v, win_valid
+
+        def _window_step(self, q, k, v, win_k, win_v, win_valid, valid):
+            """Streaming window read + roll of the bounded KV buffer.
+
+            q,k,v: (B,H,c,dh), q may be None for a write-only ingest (the
+            buffer still rolls, so a later query sees the tail).  win_k/v:
+            (B,H,W,dh) or None; win_valid: (B,W) bool or None.  Query i sees
+            the last W tokens ending at itself (matching `_window_full`);
+            invalid keys are masked, and the query's own diagonal is always
+            kept so pad queries stay finite.
+            """
+            B, H, c, dh = k.shape
+            W = self.window
+            dt = q.dtype if q is not None else k.dtype
+            if win_k is None:
+                win_k = torch.zeros(B, H, W, dh, device=k.device, dtype=dt)
+                win_v = torch.zeros(B, H, W, dh, device=k.device, dtype=dt)
+                win_valid = torch.zeros(B, W, dtype=torch.bool,
+                                        device=k.device)
+            if valid is None:
+                kv = torch.ones(B, c, dtype=torch.bool, device=k.device)
+            else:
+                kv = valid
+            km, vm = k.to(dt), v.to(dt)
+            if valid is not None:
+                vm_ = valid[:, None, :, None]
+                km = torch.where(vm_, km, torch.zeros_like(km))
+                vm = torch.where(vm_, vm, torch.zeros_like(vm))
+            kext = torch.cat([win_k.to(dt), km], dim=2)
+            vext = torch.cat([win_v.to(dt), vm], dim=2)
+            kvalid = torch.cat([win_valid, kv], dim=1)        # B, W+c
+            y = None
+            if q is not None:
+                pos = torch.arange(c, device=q.device)
+                idx = torch.arange(W + c, device=q.device)
+                allow = ((idx[None, :] <= W + pos[:, None])
+                         & (idx[None, :] >= pos[:, None] + 1))
+                diag = torch.zeros(c, W + c, dtype=torch.bool,
+                                   device=q.device)
+                diag[pos, W + pos] = True
+                mask = (allow[None, None] & kvalid[:, None, None, :]) \
+                    | diag[None, None]
+                y = F.scaled_dot_product_attention(
+                    q, kext, vext, attn_mask=mask)
+            if valid is not None:
+                # Right-padded rows: drop pads when rolling so valid tokens
+                # are not pushed out of the window by trailing pads.  Keep the
+                # last W *valid* tokens right-aligned (newest at slot W-1);
+                # slots before them stay zero/invalid and masked on read.
+                rev_cum = kvalid.flip(1).long().cumsum(1).flip(1)
+                slots = torch.arange(W, device=k.device)[None, :, None]
+                target = (W - slots)                         # B-sized broadcast
+                sel = (kvalid[:, None, :]
+                       & (rev_cum[:, None, :] == target))
+                sel_f = sel.to(dt)
+                win_k = torch.einsum("bwl,bhld->bhwd", sel_f, kext)
+                win_v = torch.einsum("bwl,bhld->bhwd", sel_f, vext)
+                win_valid = sel.any(dim=2)
+                return y, win_k, win_v, win_valid
+            return y, kext[:, :, -W:], vext[:, :, -W:], kvalid[:, -W:]
 
         # -- projections -----------------------------------------------------
         def _project(self, x, sel=None, fused=None):
@@ -369,6 +483,8 @@ if torch is not None:
 
         # -- full sequence ---------------------------------------------------
         def forward(self, x, sel=None):
+            if self.window > 0 and self.rule != "hebbian":
+                raise ValueError("window > 0 supports the Hebbian rule only")
             if self.rule == "legacy-delta":
                 return self._scan(x, sel)
 
@@ -406,6 +522,8 @@ if torch is not None:
                 outs.append(yc)
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
+            if self.window > 0:
+                y = y + self._window_full(q, k, v)
             return self._out_proj(y, x)
 
         # -- streaming -------------------------------------------------------
@@ -439,9 +557,19 @@ if torch is not None:
             B, T, d = x.shape
             H, dh, C = self.h, self.dh, (chunk or self.chunk)
 
+            has_win = self.window > 0
+            win_k = win_v = win_valid = None
             if state is None:
                 S = torch.zeros(B, H, dh, dh, device=x.device, dtype=torch.float32)
                 prev = torch.zeros(B, H, dh, device=x.device, dtype=torch.float32)
+            elif has_win:
+                if len(state) != 5:
+                    raise ValueError(
+                        "window > 0 needs a 5-tuple state (S, prev, win_k, "
+                        "win_v, win_valid)")
+                S, prev, win_k, win_v, win_valid = state
+                S = S.float()
+                prev = prev.float()
             else:
                 S, prev = state
                 S = S.float()
@@ -482,11 +610,18 @@ if torch is not None:
                         v[:, :, sl], k_prev[:, :, sl],
                         g[:, :, sl], w[:, :, sl], S)
                 prev = _advance_prev(k, prev)
+                if has_win:
+                    _, win_k, win_v, win_valid = self._window_stream(
+                        None, k, v, win_k, win_v, win_valid, valid)
+                    return None, (S, prev, win_k, win_v, win_valid)
                 return None, (S, prev)
 
             q, k, v, g, w = self._project(x, sel)
             g, w = _freeze_pads(g, w)
             k_prev = torch.cat([prev.unsqueeze(2), k[:, :, :-1]], dim=2)
+            if has_win:
+                yw, win_k, win_v, win_valid = self._window_stream(
+                    q, k, v, win_k, win_v, win_valid, valid)
             outs = []
             for start in range(0, T, C):
                 sl = slice(start, min(start + C, T))
@@ -496,7 +631,14 @@ if torch is not None:
                 outs.append(yc)
 
             y = outs[0] if len(outs) == 1 else torch.cat(outs, dim=2)
+            if has_win:
+                y = y + yw
             prev = _advance_prev(k, prev)
+            if has_win:
+                return (
+                    self._out_proj(y, x),
+                    (S, prev, win_k, win_v, win_valid),
+                )
             return (
                 self._out_proj(y, x),
                 (S, prev),
