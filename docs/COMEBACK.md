@@ -20,10 +20,10 @@ ecosystem — all engineering, none of them information-theoretic.
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
 | 3 | **Short-context throughput** | Measured on a T4 at `d=448`, B=16, T=1,024: fast **46,078** vs legacy **50,836 tok/s** — the fuse is **~9% slower**. The Triton forward is 1.73–1.78M tok/s (129–160× scan) and 1M state-only ingest is 1.99× at `C=128` | High | The fast path did **not** close this. At the lengths where most tokens live, the model-level step is slower; the wins are ingest and the kernel, not training throughput. |
 | 4 | **Training memory** | Measured T4 peaks: **2,636 MB** fast / **2,690 MB** legacy at B=16, T=1,024; **4,832 MB** at the long-doc shape (dense 10M: 603 MB). Head mask: 2,629 vs 2,634 MB | High | The fast path saves ~54 MB and the scored head saves ~5 MB — both noise. Fitting a T4 was never the issue; the linear arm still costs several times dense's activations. |
-| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). At 10M the frozen task-loss fit **fails twice**: the first run was an fp16-saturation null (gate frozen at 1.0 for 300 steps); after the fp32 fix the re-run moves the gate but reaches only **0.659** oracle agreement and collapses past 4K (0.44 at 4K, 0.09 at 16K, 0.00 at 64K). On the 119K CPU smoke, joint training with a shared gate + straight-through hard mask reaches **1.00 ± 0.00 at 64K** (3 seeds, no role labels, no `--no-forget`) | High | The 1M run still uses the supervisor. The bug is fixed; the 10M joint run is still pending; CPU recipe is a win, not a 10M result. |
+| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). At 10M the frozen task-loss fit **fails twice**: the first run was an fp16-saturation null (gate frozen at 1.0 for 300 steps); after the fp32 fix the re-run moves the gate but reaches only **0.659** oracle agreement and collapses past 4K (0.44 at 4K, 0.09 at 16K, 0.00 at 64K). On the 119K CPU smoke, joint training with a shared gate + straight-through hard mask reaches **1.00 ± 0.00 at 64K** (3 seeds, no role labels, no `--no-forget` through 64K; a seed-0 long follow-up fades past 256K unless the pin is added) | High | The 1M run still uses the supervisor. The bug is fixed; the 10M joint run is still pending; CPU recipe is a win through 64K, not a 10M result. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
-| 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0. On the 119K CPU joint smoke, learned retention (no `--no-forget`, gates 0.976–1.000) matches the pinned run to 64K | Medium | The 1M long-range win is still carried by the mask and the pin; the CPU smoke shows the pin is not required there. |
+| 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0. On the 119K CPU joint smoke, learned retention (no `--no-forget`, gates 0.976–1.000) matches the pinned run to 64K. A seed-0 long follow-up holds to 128K with learned retention, then fades (0.97 at 256K, 0.88 at 512K, 0.06 at 1M); adding `--no-forget` restores 1.00 through 1M | Medium | The 1M long-range win is still carried by the mask and the pin; the CPU smoke shows the pin is not required only through 64K. |
 | 9 | **Hebbian vs delta is unresolved** | Hebbian 0.91 vs delta 0.32 at N=256; delta 1.00 vs Hebbian 0.20 after 8 rewrites | Medium | Capacity and overwrite resistance pull in opposite directions. No single write rule wins both. |
 | 10 | **Task is synthetic** | 32 facts in filler, disclosed | Medium | A real long-context benchmark (RULER, NIAH, LongBench) is missing. |
 | 11 | **Dense controls are thin** | One seed; capped at 16K by the harness | Low–Medium | Honest, but critics will read it as a strawman. |
@@ -305,9 +305,13 @@ at 64K** (1.00 at 4K–8K, 0.98 ± 0.03 at 16K, 0.99 ± 0.01 at 32K) with no rol
 labels and **no `--no-forget`**: the learned retention gates sit at 0.976–1.000
 and filler write is 0.006–0.015. The gate separates value from non-value tokens
 to 0.993–1.000 training-batch accuracy. Each ablation alone is much weaker
-(shared soft 0.35 ± 0.46 at 64K; per-head + STE 0.05 ± 0.05). This is a 119K
-CPU recipe, not the 10M/1M headline; the T4 joint run is pending and the 1M
-result still uses the supervised selector.
+(shared soft 0.35 ± 0.46 at 64K; per-head + STE 0.05 ± 0.05). A seed-0
+long-range CPU follow-up with learned retention holds through 128K, dips at
+256K (0.97) and 512K (0.88), and collapses at 1M (0.06) — close to the carrying
+head's ~419K-token horizon; adding `--no-forget` restores 1.00 through 1M (32
+samples/length). So this CPU recipe removes the role labels and needs no
+retention pin only through 64K. It is not the 10M/1M headline; the T4 joint run
+is pending and the 1M result still uses the supervised selector.
 
 ### What this does and does not prove
 

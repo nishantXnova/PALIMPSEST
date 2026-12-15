@@ -1,0 +1,40 @@
+preset=smoke device=cpu fp16=False equal_flops=True seeds=[0]
+vocab=144 N=8 F_train=64 M=2 batch=16 chunk=64 lens=[64, 256, 1024, 4096, 8192, 16384]
+lr=0.001 dense_lr=0.001 lr_warmup_frac=0
+arms:
+  palimpsest10     {'kind': 'linear', 'd': 64, 'h': 4, 'layers': 2, 'dff': 256}  ~117,376 params
+
+[palimpsest10] kind=linear params=119,316 steps=1277 lr=0.001 state=8KB
+  step      0/1277  loss 5.001  batch_acc 0.00  sel v 0.953 nv 9.53e-01 acc 0.429  0s
+  joint selector unfrozen at step 127
+  step    400/1277  loss 0.230  batch_acc 1.00  sel v 0.804 nv 8.05e-02 acc 0.918  17s
+  step    800/1277  loss 0.058  batch_acc 1.00  sel v 0.706 nv 9.50e-02 acc 0.855  35s
+  step   1200/1277  loss 0.043  batch_acc 1.00  sel v 0.762 nv 4.23e-02 acc 0.939  54s
+  step   1276/1277  loss 0.043  batch_acc 1.00  sel v 0.727 nv 5.15e-02 acc 0.919  57s
+  selector threshold 0.05 (held-out acc 0.477, filler 8192)
+  6,178 tok/s  peak 0 MB  154s
+  retention L0: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.0068  horizon ~1,000,000,000 tok
+  retention L1: gate mean 1.000000 [1.000000, 1.000000]  filler write 0.0075  horizon ~1,000,000,000 tok
+  train-length acc (81 tok): 0.96875
+  L=     64  acc 1.00  peak 0MB  35,921 tok/s
+  L=    256  acc 1.00  peak 0MB  73,188 tok/s
+  L=   1024  acc 1.00  peak 0MB  88,005 tok/s
+  L=   4096  acc 0.88  peak 0MB  86,019 tok/s
+  L=   8192  acc 0.50  peak 0MB  101,110 tok/s
+  L=  16384  acc 0.19  peak 0MB  111,112 tok/s
+
+=== exact-match accuracy vs streamed document length ===
+arm                   params    state       64      256     1024     4096     8192    16384
+-------------------------------------------------------------------------------------------
+palimpsest10         119,316      8KB     1.00     1.00     1.00     0.88     0.50     0.19
+
+=== peak GPU memory (MB) ===
+arm                   params    state       64      256     1024     4096     8192    16384
+-------------------------------------------------------------------------------------------
+palimpsest10         119,316      8KB        0        0        0        0        0        0
+
+| arm | params | state | 64 tok | 256 tok | 1,024 tok | 4,096 tok | 8,192 tok | 16,384 tok |
+|---|---|---|---|---|---|---|---|---|
+| palimpsest10 | 119,316 | 8 KB | 1.00 | 1.00 | 1.00 | 0.88 | 0.50 | 0.19 |
+
+wrote evidence/joint_selector_cpu_smoke_sweep.json

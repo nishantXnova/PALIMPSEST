@@ -121,7 +121,10 @@ first 1-seed run. Adding `--selector-shared` (one token-role gate shared by all
 heads) and `--straight-through-selector` (hard 0/1 forward mask with identity
 gradient) reaches **1.00 ± 0.00 at 64K** (mean ± std, 32 eval samples/length;
 0.98 ± 0.03 at 16K and 0.99 ± 0.01 at 32K) with no role labels and **no
-`--no-forget`** — learned retention is enough there. The gate separates value
+`--no-forget`** — learned retention is enough through 64K. A seed-0 long-range
+CPU follow-up with learned retention holds through 128K, dips at 256K (0.97) and
+512K (0.88), and collapses at 1M (0.06); adding `--no-forget` restores 1.00
+through 1M, so the paid T4 run below keeps the pin. The gate separates value
 from non-value tokens to 0.993–1.000 training-batch accuracy. The frozen
 task-loss stage-2 fit is still 0.25 at 1K / 0.03 at 4K; the threshold sweep is
 a measured negative and not needed. This is 119K CPU, not 10M T4 — do not quote
@@ -185,6 +188,9 @@ it as a distinct arm; its carried state grows by `2*W*d` fp32 values per layer
 The joint-selector path is implemented and CPU-smoked (`--joint-selector` +
 `--selector-shared` + `--straight-through-selector`): on the 119K CPU smoke it
 reaches 1.00 ± 0.00 at 64K over 3 seeds with no role labels and no
-`--no-forget`, versus 0.88 at 4K for the first per-head soft joint run and 0.03
-at 4K for the frozen task-loss stage-2 fit. The 10M T4 run in section 2 is the
-next paid step; do not burn T4 time on another stage-2 retrofit.
+`--no-forget` through 64K, versus 0.88 at 4K for the first per-head soft joint
+run and 0.03 at 4K for the frozen task-loss stage-2 fit. A seed-0 long-range
+follow-up with learned retention fades past 256K (0.06 at 1M); `--no-forget`
+restores 1.00 through 1M, so the 10M command keeps the pin. The 10M T4 run in
+section 2 is the next paid step; do not burn T4 time on another stage-2
+retrofit.

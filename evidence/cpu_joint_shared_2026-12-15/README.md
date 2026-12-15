@@ -26,7 +26,7 @@ Two mechanics make the recipe work:
 The selector starts at bias 3 (not the saturated stage-2 bias 10), is frozen for
 the first 10% of steps, then trains at `lr=5e-2` in its own AdamW group. The
 winning runs use the smoke preset's learned retention gates and **no
-`--no-forget`**.
+`--no-forget`** through 64K (see the long-range check below).
 
 Command shape:
 
@@ -57,11 +57,35 @@ The canonical gate separates value from non-value tokens on the training batch
 to 0.993-1.000 accuracy at the end of training (`sel v 0.976-1.000`,
 `nv 0.029-0.068`). Its learned retention gate means are 0.976-1.000 per layer
 (filler write 0.006-0.015). A companion run with `--no-forget` scores identical
-accuracy, so pinning retention at 1 is unnecessary at this scale.
+accuracy, so pinning retention at 1 is unnecessary through 64K.
+
+## Long-range check (seed 0, CPU, 32 samples per length)
+
+| seed 0, CPU | 64 | 256 | 1K | 4K | 16K | 64K | 128K | 256K | 512K | 1M |
+|---|---|---|---|---|---|---|---|---|---|
+| canonical learned retention | 1.00 | 0.97 | 1.00 | 1.00 | 1.00 | 0.97 | 1.00 | 0.97 | 0.88 | 0.06 |
+| `--no-forget` added after training | 1.00 | 0.97 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+With learned retention the carrying head's measured horizon is ~419K tokens;
+recall holds through 128K, dips at 256K (31/32) and 512K (28/32), and collapses
+to chance at 1M (2/32 = 0.0625). Pinning retention with `--no-forget` restores
+1.00 from 128K through 1M (all cells 1.00 except 31/32 at the 256-token length).
+So the unsupervised selector removes the role labels and needs no retention pin
+**only through 64K**; 1M recall in this recipe still relies on the `--no-forget`
+pin, matching the 10M headline caveat and why the T4 runner keeps it.
+
+The long learned-retention run was launched just before the 1-ulp STE forward
+parenthesization fix; at every overlapping length its eval cells are identical
+to fixed canonical seed 0, and training loss differs by ~3e-8. The `--no-forget`
+long run used the fixed code.
 
 ## Files
 
 * `joint_shared_ste_3seed.json` / `.log` - canonical 3-seed run.
+* `joint_shared_ste_seed0_long.json` / `.log` - seed-0 long-range follow-up
+  with learned retention (pre-1-ulp-fix; overlapping evals identical).
+* `joint_shared_ste_seed0_long_noforget.json` / `.log` - same seed-0 long-range
+  recipe with `--no-forget` after training (fixed code).
 * `../cpu_joint_shared_ablation_2026-12-15/joint_shared_soft_3seed.*` - shared
   selector, soft forward gate (no STE).
 * `../cpu_joint_ste_2026-12-15/joint_ste_3seed.*` - per-head selector + STE.

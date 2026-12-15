@@ -485,14 +485,26 @@ Exact-match recall, mean ± std over 3 seeds (32 eval samples per length):
 
 The shared+STE gate separates value from non-value tokens on the training
 batch to 0.993–1.000 accuracy by the end of training (`sel v 0.976–1.000`,
-`nv 0.029–0.068`), and each seed trains in 76–89 s on CPU in the recorded run. The learning
-signal is the recall cross-entropy plus the label-free mean-write penalty only.
-The winning run does **not** pass `--no-forget`: retention is learned (per-layer
-gate means 0.976–1.000, filler write 0.006–0.015). A companion run with
-`--no-forget` returns identical accuracy, so pinning retention is unnecessary at
-this scale. The frozen task-loss stage-2 fit remains 0.25 at 1K / 0.03 at 4K
-(earlier 1-seed probe), and the supervised BCE mask is 1.00 through 4K; STE
-trains directly at the fixed 0.5 threshold and uses no sweep.
+`nv 0.029–0.068`), and each seed trains in 76–89 s on CPU in the recorded run.
+The learning signal is the recall cross-entropy plus the label-free mean-write
+penalty only. The winning run does **not** pass `--no-forget`: retention is
+learned (per-layer gate means 0.976–1.000, filler write 0.006–0.015). A
+companion run with `--no-forget` returns identical accuracy, so pinning
+retention is unnecessary through 64K. The frozen task-loss stage-2 fit remains
+0.25 at 1K / 0.03 at 4K (earlier 1-seed probe), and the supervised BCE mask is
+1.00 through 4K; STE trains directly at the fixed 0.5 threshold and uses no
+sweep.
+
+**Long-range check (seed 0, CPU, 32 samples per length).** Learned retention
+holds through 128K (1.00), dips at 256K (0.969 = 31/32) and 512K (0.875 =
+28/32), and collapses to chance at 1M (0.0625 = 2/32). The carrying head's
+measured horizon is ~419K tokens, consistent with the fade. Adding
+`--no-forget` to the same seed and recipe (retention gates pinned to 1 after
+training) restores 1.00 from 128K through 1M (all cells 1.00 except 31/32 at
+the 256-token length). So the unsupervised selector removes the role labels and
+needs no retention pin **only through 64K**; 1M recall at this scale still relies
+on the `--no-forget` pin, the same caveat as the 10M headline (which is why the
+T4 runner keeps it).
 
 This is a mechanism and recipe result at **119K parameters, 8 facts, CPU** (not
 a scale result and not the 10M/1M headline). The 10M T4 joint run is now the

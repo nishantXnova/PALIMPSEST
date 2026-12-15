@@ -419,7 +419,7 @@ concrete status. None is spun:
 |---|---|---|
 | short-context speed / training memory / fp16 | measured T4 table (`evidence/t4_2026-12-13/`); exact fp16-safe read projection and write-gate dtype | **open**: the fast step is 9% slower and 54 MB lighter; wins are 1M ingest (1.99×) and the fused kernel (129–160×); the chunk algebra stays fp32 because the unnormalised read overflows fp16 |
 | fixed-state capacity | capacity law measured (`capacity_frontier.py`), delta-rule overwrite fix, opt-in exact local-window hybrid (`--window W`) | **real limit** for arbitrary exact retention; fixed state cannot be lossless for unbounded T. `--window W` adds causal softmax over the last W tokens to the state read (zero new parameters, exact full/stream/ingest and padded-row parity in `tests/test_window_hybrid.py`) so local tokens are exact and only the unbounded tail is lossy; default off, not yet trained at scale |
-| unsupervised write policy / free-form QA | `--joint-selector` + `--selector-shared` + `--straight-through-selector`: shared token-role gate trained with a hard forward mask (STE) on the recall loss plus a label-free mean-write penalty; no role labels, no `--no-forget` needed in the CPU run | **CPU win, T4 pending**: 119K smoke, 3 seeds, gate separation 0.993–1.000, **1.00 ± 0.00 at 64K** (0.98 ± 0.03 at 16K, 0.99 ± 0.01 at 32K) vs 0.02 ± 0.01 at 64K for the per-head soft joint gate; frozen stage-2 task-loss 0.25 at 1K / 0.03 at 4K; 10M T4 joint run not executed; 1M headline still uses the supervised selector. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
+| unsupervised write policy / free-form QA | `--joint-selector` + `--selector-shared` + `--straight-through-selector`: shared token-role gate trained with a hard forward mask (STE) on the recall loss plus a label-free mean-write penalty; no role labels, and no `--no-forget` needed through 64K in the CPU run | **CPU win, T4 pending**: 119K smoke, 3 seeds, gate separation 0.993–1.000, **1.00 ± 0.00 at 64K** (0.98 ± 0.03 at 16K, 0.99 ± 0.01 at 32K) vs 0.02 ± 0.01 at 64K for the per-head soft joint gate; frozen stage-2 task-loss 0.25 at 1K / 0.03 at 4K. A seed-0 long-range CPU follow-up with learned retention holds to 128K, then dips (0.97 at 256K, 0.88 at 512K) and collapses at 1M (0.06); adding `--no-forget` restores 1.00 through 1M. 10M T4 joint run not executed; 1M headline still uses the supervised selector. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
 | scale | `--preset 100m`: ~96.6M-param matched linear/dense arms, 1M lens, CPU-smoked (`evidence/preset_smokes_2026-12-15/`) | **not trained on a T4 yet**; the 50 GPU-hour ask and one-cell runner (`RUN_100M=1`) are ready |
 | padded batches | `LM.forward_padded(x, lengths)` and `forward_stream(..., lengths=...)` mask the write, freeze retention and hold `prev` at the last valid token on pads; parity tests for both arms | **closed and tested** (`tests/test_padded_batch.py`) for right-padded batches |
 
@@ -669,11 +669,16 @@ with the same label-free mean-write penalty and **no `--no-forget`**, lifts the
 **1.00 ± 0.00 at 64K** (1.00 at 4K–8K, 0.98 ± 0.03 at 16K, 0.99 ± 0.01 at
 32K; 0.99 ± 0.01 at 256). The learned gate separates value from non-value
 tokens to 0.993–1.000 training-batch accuracy, and learned retention is
-enough — `--no-forget` is not needed at this scale. The frozen stage-2
-task-loss fit remains 0.25 at 1K / 0.03 at 4K, and the held-out threshold sweep
-was a measured negative. This is a 119K CPU recipe, not a scale result: the 10M
-T4 joint run has not been executed yet, and the 1M headline still uses the
-supervised selector. Evidence: `evidence/cpu_joint_selector_2026-12-15/` and
+enough through 64K — `--no-forget` is not needed there. A seed-0 long-range CPU
+follow-up with learned retention holds through 128K (1.00), dips at 256K (0.97)
+and 512K (0.88), and collapses at 1M (0.06), matching the carrying head's
+~419K-token horizon; adding `--no-forget` to the same seed restores 1.00 through
+1M (32 samples per length). So the 1M recall of this recipe still relies on the
+retention pin. The frozen stage-2 task-loss fit remains 0.25 at 1K / 0.03 at
+4K, and the held-out threshold sweep was a measured negative. This is a 119K CPU
+recipe, not a scale result: the 10M T4 joint run has not been executed yet, and
+the 1M headline still uses the supervised selector. Evidence:
+`evidence/cpu_joint_selector_2026-12-15/` and
 `evidence/cpu_joint_shared_2026-12-15/`.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol

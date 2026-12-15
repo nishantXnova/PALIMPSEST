@@ -1,0 +1,114 @@
+preset=smoke device=cpu fp16=False equal_flops=True seeds=[0, 1, 2]
+vocab=144 N=8 F_train=64 M=2 batch=16 chunk=64 lens=[64, 256, 1024, 4096, 8192, 16384, 32768, 65536]
+lr=0.001 dense_lr=0.001 lr_warmup_frac=0
+arms:
+  palimpsest10     {'kind': 'linear', 'd': 64, 'h': 4, 'layers': 2, 'dff': 256}  ~117,376 params
+
+[palimpsest10] kind=linear params=119,121 steps=1277 lr=0.001 state=8KB
+  step      0/1277  loss 5.206  batch_acc 0.03  sel v 0.953 nv 9.53e-01 acc 0.429  0s
+  step    100/1277  loss 3.844  batch_acc 0.19  sel v 0.953 nv 9.53e-01 acc 0.094  5s
+  joint selector unfrozen at step 127
+  step    200/1277  loss 1.647  batch_acc 0.84  sel v 0.960 nv 3.04e-01 acc 0.835  14s
+  step    300/1277  loss 0.631  batch_acc 1.00  sel v 0.997 nv 2.96e-01 acc 0.849  21s
+  step    400/1277  loss 0.366  batch_acc 0.97  sel v 0.971 nv 1.73e-01 acc 0.948  27s
+  step    500/1277  loss 0.275  batch_acc 0.97  sel v 0.987 nv 1.31e-01 acc 0.943  35s
+  step    600/1277  loss 0.156  batch_acc 1.00  sel v 0.980 nv 1.02e-01 acc 0.985  43s
+  step    700/1277  loss 0.145  batch_acc 1.00  sel v 0.989 nv 8.52e-02 acc 0.984  49s
+  step    800/1277  loss 0.212  batch_acc 0.94  sel v 0.970 nv 1.15e-01 acc 0.970  56s
+  step    900/1277  loss 0.333  batch_acc 0.91  sel v 0.968 nv 5.06e-02 acc 0.991  63s
+  step   1000/1277  loss 0.083  batch_acc 1.00  sel v 0.979 nv 3.55e-02 acc 0.996  71s
+  step   1100/1277  loss 0.134  batch_acc 1.00  sel v 0.979 nv 3.96e-02 acc 0.992  77s
+  step   1200/1277  loss 0.069  batch_acc 1.00  sel v 0.977 nv 3.97e-02 acc 0.998  84s
+  step   1276/1277  loss 0.074  batch_acc 1.00  sel v 0.976 nv 4.85e-02 acc 0.993  89s
+  10,672 tok/s  peak 0 MB  89s
+  retention L0: gate mean 0.976310 [0.922507, 0.999998]  filler write 0.0058  horizon ~419,430 tok
+  retention L1: gate mean 0.995728 [0.990416, 0.999987]  filler write 0.0063  horizon ~75,234 tok
+  train-length acc (81 tok): 1.0
+  L=     64  acc 1.00  peak 0MB  26,445 tok/s
+  L=    256  acc 0.97  peak 0MB  50,191 tok/s
+  L=   1024  acc 1.00  peak 0MB  58,051 tok/s
+  L=   4096  acc 1.00  peak 0MB  67,123 tok/s
+  L=   8192  acc 1.00  peak 0MB  58,535 tok/s
+  L=  16384  acc 1.00  peak 0MB  53,085 tok/s
+  L=  32768  acc 0.97  peak 0MB  60,525 tok/s
+  L=  65536  acc 1.00  peak 0MB  64,982 tok/s
+
+[palimpsest10] kind=linear params=119,121 steps=1277 lr=0.001 state=8KB
+  step      0/1277  loss 5.324  batch_acc 0.00  sel v 0.953 nv 9.53e-01 acc 0.429  0s
+  step    100/1277  loss 4.059  batch_acc 0.00  sel v 0.953 nv 9.53e-01 acc 0.094  5s
+  joint selector unfrozen at step 127
+  step    200/1277  loss 2.086  batch_acc 0.75  sel v 0.998 nv 3.08e-01 acc 0.843  11s
+  step    300/1277  loss 0.902  batch_acc 0.91  sel v 0.986 nv 1.56e-01 acc 0.967  19s
+  step    400/1277  loss 0.394  batch_acc 0.94  sel v 0.999 nv 1.66e-01 acc 0.980  25s
+  step    500/1277  loss 0.161  batch_acc 1.00  sel v 0.991 nv 1.10e-01 acc 0.942  32s
+  step    600/1277  loss 0.129  batch_acc 1.00  sel v 0.993 nv 1.26e-01 acc 0.958  38s
+  step    700/1277  loss 0.117  batch_acc 1.00  sel v 0.989 nv 7.04e-02 acc 0.991  45s
+  step    800/1277  loss 0.090  batch_acc 1.00  sel v 0.988 nv 7.67e-02 acc 0.982  53s
+  step    900/1277  loss 0.095  batch_acc 1.00  sel v 0.985 nv 4.75e-02 acc 0.997  59s
+  step   1000/1277  loss 0.121  batch_acc 0.97  sel v 0.988 nv 4.43e-02 acc 1.000  66s
+  step   1100/1277  loss 0.066  batch_acc 1.00  sel v 0.979 nv 5.17e-02 acc 1.000  74s
+  step   1200/1277  loss 0.055  batch_acc 1.00  sel v 0.985 nv 5.50e-02 acc 0.997  80s
+  step   1276/1277  loss 0.054  batch_acc 1.00  sel v 0.980 nv 6.81e-02 acc 1.000  84s
+  11,514 tok/s  peak 0 MB  84s
+  retention L0: gate mean 0.981788 [0.927192, 0.999995]  filler write 0.0156  horizon ~188,508 tok
+  retention L1: gate mean 0.993658 [0.976125, 0.999978]  filler write 0.0154  horizon ~46,474 tok
+  train-length acc (81 tok): 1.0
+  L=     64  acc 1.00  peak 0MB  30,996 tok/s
+  L=    256  acc 1.00  peak 0MB  63,974 tok/s
+  L=   1024  acc 1.00  peak 0MB  71,242 tok/s
+  L=   4096  acc 1.00  peak 0MB  82,529 tok/s
+  L=   8192  acc 1.00  peak 0MB  65,940 tok/s
+  L=  16384  acc 0.94  peak 0MB  68,109 tok/s
+  L=  32768  acc 1.00  peak 0MB  79,665 tok/s
+  L=  65536  acc 1.00  peak 0MB  77,017 tok/s
+
+[palimpsest10] kind=linear params=119,121 steps=1277 lr=0.001 state=8KB
+  step      0/1277  loss 5.203  batch_acc 0.00  sel v 0.953 nv 9.53e-01 acc 0.429  0s
+  step    100/1277  loss 4.141  batch_acc 0.00  sel v 0.953 nv 9.53e-01 acc 0.094  3s
+  joint selector unfrozen at step 127
+  step    200/1277  loss 1.905  batch_acc 0.84  sel v 0.999 nv 2.55e-01 acc 0.945  9s
+  step    300/1277  loss 0.597  batch_acc 0.97  sel v 1.000 nv 1.82e-01 acc 0.858  16s
+  step    400/1277  loss 0.164  batch_acc 1.00  sel v 0.999 nv 1.18e-01 acc 0.989  22s
+  step    500/1277  loss 0.161  batch_acc 0.97  sel v 1.000 nv 1.04e-01 acc 0.973  28s
+  step    600/1277  loss 0.092  batch_acc 1.00  sel v 1.000 nv 5.00e-02 acc 0.989  34s
+  step    700/1277  loss 0.066  batch_acc 1.00  sel v 1.000 nv 6.94e-02 acc 0.988  40s
+  step    800/1277  loss 0.049  batch_acc 1.00  sel v 1.000 nv 3.76e-02 acc 0.992  46s
+  step    900/1277  loss 0.038  batch_acc 1.00  sel v 1.000 nv 4.70e-02 acc 1.000  53s
+  step   1000/1277  loss 0.053  batch_acc 1.00  sel v 1.000 nv 4.53e-02 acc 1.000  59s
+  step   1100/1277  loss 0.057  batch_acc 1.00  sel v 1.000 nv 5.07e-02 acc 0.994  65s
+  step   1200/1277  loss 0.021  batch_acc 1.00  sel v 1.000 nv 3.16e-02 acc 0.995  71s
+  step   1276/1277  loss 0.039  batch_acc 1.00  sel v 1.000 nv 2.86e-02 acc 1.000  76s
+  12,545 tok/s  peak 0 MB  76s
+  retention L0: gate mean 0.999993 [0.999989, 0.999994]  filler write 0.0069  horizon ~174,763 tok
+  retention L1: gate mean 0.999866 [0.999633, 0.999964]  filler write 0.0074  horizon ~27,962 tok
+  train-length acc (81 tok): 1.0
+  L=     64  acc 1.00  peak 0MB  28,783 tok/s
+  L=    256  acc 1.00  peak 0MB  55,393 tok/s
+  L=   1024  acc 1.00  peak 0MB  68,877 tok/s
+  L=   4096  acc 1.00  peak 0MB  70,721 tok/s
+  L=   8192  acc 1.00  peak 0MB  76,582 tok/s
+  L=  16384  acc 1.00  peak 0MB  84,032 tok/s
+  L=  32768  acc 1.00  peak 0MB  85,716 tok/s
+  L=  65536  acc 1.00  peak 0MB  74,914 tok/s
+
+=== exact-match accuracy vs streamed document length ===
+arm                   params    state       64      256     1024     4096     8192    16384    32768    65536
+-------------------------------------------------------------------------------------------------------------
+palimpsest10         119,121      8KB     1.00     0.97     1.00     1.00     1.00     1.00     0.97     1.00
+palimpsest10         119,121      8KB     1.00     1.00     1.00     1.00     1.00     0.94     1.00     1.00
+palimpsest10         119,121      8KB     1.00     1.00     1.00     1.00     1.00     1.00     1.00     1.00
+
+=== peak GPU memory (MB) ===
+arm                   params    state       64      256     1024     4096     8192    16384    32768    65536
+-------------------------------------------------------------------------------------------------------------
+palimpsest10         119,121      8KB        0        0        0        0        0        0        0        0
+palimpsest10         119,121      8KB        0        0        0        0        0        0        0        0
+palimpsest10         119,121      8KB        0        0        0        0        0        0        0        0
+
+| arm | params | state | 64 tok | 256 tok | 1,024 tok | 4,096 tok | 8,192 tok | 16,384 tok | 32,768 tok | 65,536 tok |
+|---|---|---|---|---|---|---|---|---|---|---|
+| palimpsest10 | 119,121 | 8 KB | 1.00 ┬▒ 0.00 | 0.99 ┬▒ 0.01 | 1.00 ┬▒ 0.00 | 1.00 ┬▒ 0.00 | 1.00 ┬▒ 0.00 | 0.98 ┬▒ 0.03 | 0.99 ┬▒ 0.01 | 1.00 ┬▒ 0.00 |
+
+_mean ┬▒ std over 3 seeds._
+
+wrote evidence/cpu_joint_shared_2026-12-15/joint_shared_ste_3seed_fixed.json

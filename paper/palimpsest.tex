@@ -457,11 +457,15 @@ gate across heads plus a straight-through hard 0/1 forward mask reaches
 \(1.00 \pm 0.00\) at 64K tokens (1.00 at 4K--8K, \(0.98 \pm 0.03\) at 16K,
 \(0.99 \pm 0.01\) at 32K) with no role labels and no \texttt{--no-forget}; the
 learned gate separates value from non-value tokens to 0.993--1.000
-training-batch accuracy, and learned retention is sufficient at this scale.
+training-batch accuracy, and learned retention is sufficient through 64K.
 Each ablation alone is much weaker (shared soft \(0.35 \pm 0.46\) at 64K;
-per-head + STE \(0.05 \pm 0.05\)). This is a 119K CPU recipe, not a 10M result:
-the 10M joint run has not been executed, and the 1M headline remains
-supervised.
+per-head + STE \(0.05 \pm 0.05\)). A seed-0 long-range follow-up with learned
+retention holds through 128K (1.00), dips at 256K (0.97) and 512K (0.88), and
+collapses at 1M (0.06), matching the carrying head's ~419K-token horizon;
+adding \texttt{--no-forget} to the same seed restores 1.00 through 1M (32
+samples per length). So the 1M recall of this recipe still relies on the
+retention pin. This is a 119K CPU recipe, not a 10M result: the 10M joint run
+has not been executed, and the 1M headline remains supervised.
 
 \subsection{What the state buys}
 
@@ -693,8 +697,10 @@ We list the boundaries explicitly; they are part of the result.
   0.00 at 64K, against 1.00 to 1M supervised). Calibration filler is 2,048
   tokens, so the loss never rewards retaining a fact across 4K--1M. A 119K CPU
   joint recipe (shared gate + straight-through hard mask) reaches 1.00 at 64K
-  over 3 seeds with no role labels and no retention pin, but the 10M joint run
-  is not executed; unsupervised write selection at 10M remains unproven.
+  over 3 seeds with no role labels and no retention pin, but a seed-0
+  long-range check fades past 256K unless \texttt{--no-forget} pins retention,
+  and the 10M joint run is not executed; unsupervised write selection at 10M
+  remains unproven.
 \item \textbf{The delta rule is an overwrite fix, not a capacity win.} On
   distinct keys, Hebbian has more raw capacity at high \(N\).
 \item \textbf{The capacity law is linear in the state dimension.} A
