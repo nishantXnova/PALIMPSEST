@@ -8,6 +8,9 @@
   tokenizer + sampler), zero-pickle `PALMDL1` / `PALSTS1` formats, bundled
   TinyStories demo, Android cross-build, emulator and physical OnePlus N10
   evidence, and limits.
+- [Mobile/CPU runtime README](../MOBILE_CPU_README.md) — standalone guide to
+  the C11 runtime: formats, CLI and C API, desktop/Termux/Android builds, and
+  measured desktop, emulator and physical-phone results.
 - [Architecture](ARCHITECTURE.md) — the state, the read and write rules, the
   chunked kernel, the recurrent-depth variant, and the parameter accounting.
 - [Findings](../FINDINGS.md) — full results, caveats, and negative results.

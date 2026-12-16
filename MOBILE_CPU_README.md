@@ -1,0 +1,753 @@
+# Palimpsest — Mobile / CPU Runtime README
+
+**Run Palimpsest without Python, PyTorch, pickle, or a third-party library at
+inference time.** This is the standalone guide to the dependency-free C11
+runtime and its mobile/CPU path: one C source file plus a header, a terminal
+CLI, portable single-file models (`PALMDL1`) and streaming state (`PALSTS1`),
+desktop builds, Android NDK builds, Termux and `adb` usage, and the measured
+results on desktop CPU, a Wear OS emulator and one physical Android phone.
+
+- **Repository:** <https://github.com/nishantXnova/PALIMPSEST>
+- **Site:** <https://palimpsest.nishantpaudel.me>
+- **License:** Apache-2.0, Copyright 2026 Nishant Paudel (see `LICENSE` and `NOTICE`).
+
+> **Read this first.** This is a **portability, parity and runtime** path, not
+> a new model-quality claim and not a replacement for a phone assistant. It
+> runs the same fixed-state Palimpsest architecture on CPUs. The bundled
+> talkable demo is a tiny **463,892-parameter byte-level TinyStories model**,
+> not a frontier or general-purpose assistant. The research claims about
+> long-context recall live in [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) and
+> [`FINDINGS.md`](FINDINGS.md); they are separate from this runtime.
+
+## Contents
+
+1. [What this is](#1-what-this-is)
+2. [At a glance](#2-at-a-glance)
+3. [How the runtime works](#3-how-the-runtime-works)
+4. [Portable formats](#4-portable-formats)
+5. [Quick start on desktop CPU](#5-quick-start-on-desktop-cpu)
+6. [CLI reference](#6-cli-reference)
+7. [Python export and state hand-off](#7-python-export-and-state-hand-off)
+8. [The bundled talkable demo](#8-the-bundled-talkable-demo)
+9. [Android, Termux and phone usage](#9-android-termux-and-phone-usage)
+10. [Measured results](#10-measured-results)
+11. [C library API](#11-c-library-api)
+12. [Verification and tests](#12-verification-and-tests)
+13. [Limits and what is not claimed](#13-limits-and-what-is-not-claimed)
+14. [Files and further reading](#14-files-and-further-reading)
+
+---
+
+## 1. What this is
+
+The mobile/CPU runtime lets a trained Palimpsest model leave the Python/PyTorch
+environment behind:
+
+- **Model:** export a `PalimpsestForCausalLM` to one self-describing `PALMDL1`
+  file — JSON header, flat tensor table, contiguous little-endian weights,
+  CRC32. No pickle, no Python objects, no sidecar vocabulary file for byte
+  models. Weights are fp32 by default or symmetric per-row int8 (`quantize="int8"`).
+- **Inference:** the C11 runtime in [`palimpsest_ai/c/`](palimpsest_ai/c/)
+  loads the model and streams one token at a time at batch size 1, using the
+  Hebbian, delta or gated-delta fast-weight rule. The recurrent state is a
+  fixed set of fp32 matrices per layer and does **not** grow with context length.
+- **State:** `PALSTS1` files store the full streaming state without pickle and
+  are readable by both Python and C in either direction. A session can start
+  in PyTorch and continue in C, or start on a CPU/phone and resume in Python.
+- **Tokenizer and decoding in C:** an in-C byte tokenizer matching
+  `palimpsest_ai.ByteTokenizer`, plus greedy, temperature, top-k and top-p
+  sampling with a deterministic xorshift64* generator.
+- **Platforms:** desktop CPU (Linux, macOS, Windows via MSYS2/MinGW GCC or
+  Clang), Android `arm64-v8a` (NEON) and `x86_64` cross-builds with Android NDK
+  r27c, Termux, and `adb`-pushed binaries on an Android phone.
+- **Interfaces:** a plain C library API (`palimpsest.h`) and a terminal CLI
+  (`palimpsest_cli`). There is **no APK, JNI wrapper, or mobile UI** yet.
+
+Existing PyTorch checkpoints, training code and tests are unchanged. The
+native path is additive: `PalimpsestState.save()` now writes portable `PALSTS1`,
+`PalimpsestState.load()` still reads legacy torch-saved state files, and
+`model.save_portable(...)` / `loads_portable(...)` add the model export/import
+path. The Palimpsest architecture and training semantics were not altered.
+
+## 2. At a glance
+
+| | |
+|---|---|
+| Runtime | Dependency-free C11, single-thread, batch size 1 |
+| Rules | `hebbian`, `delta`, `gated-delta` (`legacy-delta` rejected at export and load) |
+| State precision | fp32 activations, state and scales |
+| Weight precision | fp32, or symmetric per-row int8 with fp32 scales (weight-only) |
+| Matrix kernels | Compile-time `scalar`, x86-64 `avx2` (`-mavx2`), AArch64 `neon` (automatic on `arm64-v8a`) |
+| State memory | `n_layer * n_head * (head_dim^2 + head_dim) * 4` bytes, constant with context |
+| Model format | `PALMDL1` v1, zero pickle, CRC32-checked, little-endian |
+| State format | `PALSTS1` v1, zero pickle, CRC32-checked, interoperates with Python/PyTorch |
+| Tokenizer in C | UTF-8/raw bytes to ids `0..255` for `vocab_size == 256` byte models |
+| Sampling | Greedy argmax, temperature, top-k, top-p; deterministic xorshift64* |
+| CLI commands | `info`, `logits`, `generate`, `talk`, `bench` |
+| Desktop tested | Intel Core i7-13650HX, Windows 11, MSYS2 GCC 16.1.0, PyTorch 2.15.0+cpu |
+| Android builds | NDK r27c, `arm64-v8a` (NEON) and `x86_64` (scalar), strict C11 flags |
+| Phone measured | One physical OnePlus N10 (BE2029), Android 11, Snapdragon 690, over USB |
+| Bundled demo | 463,892-parameter byte-level TinyStories model; 33 KiB state; 1.86 MB fp32 or 0.49 MB int8 |
+
+Measured headline numbers for the bundled 464k demo model (details, protocols
+and caveats in [Measured results](#10-measured-results)):
+
+- **Desktop (i7-13650HX, single thread):** 5,063.7 tok/s fp32 scalar and
+  22,874.6 tok/s int8 with AVX2. C logits match PyTorch within `2.19e-5` and
+  preserve 100% argmax agreement; greedy tokens are identical.
+- **Physical OnePlus N10 (arm64-v8a, NEON, over USB):** median **7,021.7 tok/s**
+  fp32 and **6,038.0 tok/s** int8 (3 x 1,000 steps after 64 warm-up). One phone,
+  one short USB-powered run; not a general phone benchmark.
+- **Wear OS x86_64 emulator (sanity check only):** median 1,378.0 tok/s fp32
+  and 811.1 tok/s int8 on the native x86_64 binary; the arm64 binary runs via
+  ARM translation and is not a phone measurement.
+
+## 3. How the runtime works
+
+Palimpsest keeps a fast-weight associative state `S` per head plus the previous
+key vector `prev` used to stitch chunks together. At inference the C runtime
+allocates one `PalState` for a model and updates it one token at a time:
+
+1. Look up the token embedding (plus a learned position embedding if the model
+   config enables `use_position_embeddings`).
+2. If the model has a write selector, compute its gate from the raw token
+   embedding. The runtime supports both the soft sigmoid gate and the
+   binarised `hard_write_selector` gate.
+3. For each layer, run the configured fast-weight recurrence
+   (`hebbian`, `delta` or `gated-delta`), apply the MLP (`gelu` or `relu`) and
+   the normalisation/residual structure exactly as the PyTorch reference does.
+4. Produce `vocab_size` fp32 logits, advance the state position by one, and
+   reuse the same state buffers for the next token.
+
+The state size for a model is fixed:
+
+```text
+state_bytes = n_layer * n_head * (head_dim * head_dim + head_dim) * 4
+```
+
+For the 7.3M default config (`d_model=384`, `n_layer=4`, `n_head=6`,
+`head_dim=64`) that is **399,360 bytes (390 KiB)**. For the bundled 464k demo
+(`d_model=128`, `n_layer=2`, `n_head=4`, `head_dim=32`) it is **33,792 bytes
+(33 KiB)**. It is the same at token 1 or token 1,000,000.
+
+Supported configuration fields in the C runtime include: `rule` (`hebbian`,
+`delta`, `gated-delta`), `use_write_selector`, `hard_write_selector`,
+`use_position_embeddings` with `max_position_embeddings`,
+`tie_word_embeddings`, `hidden_act` (`gelu` or `relu`), and `vocab_size`.
+Inference is batch size 1, single-thread, fp32 activations/state. Matrix-vector
+kernels are chosen at **compile time**: `-mavx2` on x86-64 selects AVX2,
+AArch64/ARMv8 builds use NEON (including `arm64-v8a` Android), and otherwise the
+portable scalar loops are used. There is no runtime CPU-feature dispatch, no
+runtime thread parallelism, and no fused int8 GEMM.
+
+## 4. Portable formats
+
+`PALMDL1` (model) and `PALSTS1` (state) share the same little-endian container
+layout:
+
+| offset | size | field |
+|---|---|---|
+| 0 | 8 | magic: `PALMDL1\n` for models, `PALSTS1\n` for state |
+| 8 | 4 | JSON header length, uint32 |
+| 12 | 8 | payload length, uint64 |
+| 20 | 4 | CRC32 over the header bytes and payload bytes, uint32 |
+| 24 | H | UTF-8 JSON header (padded with spaces in model files to align the payload to 8 bytes) |
+| 24 + H | P | contiguous row-major little-endian tensor payload |
+
+Model headers record `format`, `version` (1), `endian`, `layout`, `tokenizer`
+(`byte` when `vocab_size == 256`, else `ids`), the architecture `config`
+(including `rule`), and a flat `tensors` list. Each tensor entry has `name`,
+`dtype` (`float32` or `int8`), `shape`, `offset` and `nbytes`; int8 tensors
+also name a 1-D float32 `scales` helper tensor (`<name>.scales`, excluded from
+the parameter count). Header `quantization` is `"int8-per-row"` for quantized
+models.
+
+Quantization is symmetric per output row: `scale = max|row| / 127` (or 1 for
+an all-zero row), `q = round(row / scale)` clamped to `[-127, 127]`. Weights
+stay int8 in memory and are dequantized as `q * scale` during the matvec or
+embedding lookup. Biases, norms, activations and recurrent state stay fp32.
+This is weight-only quantization, not int8 activations, not fused integer
+GEMM, and not int4.
+
+State headers record `batch_size`, `position_offset`, `n_layers`, and tensor
+entries with `name`, `layer`, `slot` (`S` or `prev`), `dtype`, `shape`,
+`offset` and `nbytes`. `S` tensors are `[1, n_head, head_dim, head_dim]` and
+`prev` tensors are `[1, n_head, head_dim]`. The C loader accepts batch size 1
+and checks that the geometry matches the loaded model.
+
+Both readers validate magic, header/payload lengths, CRC32, tensor shapes,
+offsets, contiguity, scales and required tensors. The C JSON parser is
+deliberately minimal: it expects the plain ASCII JSON headers written by these
+exporters, not arbitrary escaped JSON. Formats version 1 are **little-endian
+hosts only**; Python writers raise on big-endian hosts and the C loaders reject
+non-little-endian files. Treat v1 as a stable preview, not a frozen standard.
+
+## 5. Quick start on desktop CPU
+
+From the repository root:
+
+```bash
+# 1. Build the CLI and library (strict flags; add -mavx2 on AVX2 x86-64)
+cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+   palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+   -lm -o palimpsest_cli
+
+# Optional AVX2 build on x86-64
+cc -O3 -mavx2 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+   palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+   -lm -o palimpsest_cli_avx2
+
+# 2. Run the bundled trained int8 demo model (no Python at inference)
+./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
+    --text "Once upon a time" --max-new 200 --temperature 0.8 \
+    --top-k 40 --top-p 0.95 --seed 1
+
+# 3. Inspect a model
+./palimpsest_cli info models/palimpsest-tiny-stories/model-int8.plm
+```
+
+On Windows, MSYS2 GCC 16.1.0 was the measured compiler; the compiled binary is
+`palimpsest_cli.exe`. Command-line `--text` arguments use the ANSI code page,
+so pass non-ASCII prompts with `--text-file prompt.txt`. `talk` writes stdout in
+binary mode so generated UTF-8 bytes are emitted unchanged; `--out story.txt`
+also saves the generated bytes.
+
+Export your own Python model to a portable file:
+
+```python
+from palimpsest_ai import PalimpsestForCausalLM
+
+model = PalimpsestForCausalLM.from_pretrained("path/to/checkpoint").eval()
+model.save_portable("model.plm")                        # fp32 PALMDL1
+model.save_portable("model-int8.plm", quantize="int8")  # ~4x smaller PALMDL1
+```
+
+Or use the demo/export helper scripts:
+
+```bash
+python examples/native_runtime.py --steps 50      # compile, parity, hand-off, timing
+python examples/native_runtime.py \
+    --plm models/palimpsest-tiny-stories/model-int8.plm \
+    --talk "Once upon a time" --max-new 160 --seed 1
+python examples/bench_native_runtime.py           # full desktop benchmark + JSON
+```
+
+`examples/bench_native_runtime.py` accepts `--out FILE` to write JSON, `--steps`,
+`--warmup`, `--max-new`, `--no-avx2` and `--no-trained`. The test suite skips
+the C checks automatically if no C compiler (`cc`, `gcc`, `clang` or `cl`) is
+available.
+
+## 6. CLI reference
+
+```text
+palimpsest_cli info MODEL
+palimpsest_cli logits MODEL --tokens 1,2,3 --out logits.f32
+                       [--state-in FILE] [--state-out FILE]
+palimpsest_cli logits MODEL --text "hello" --out logits.f32 ...
+palimpsest_cli logits MODEL --text-file prompt.txt --out logits.f32 ...
+palimpsest_cli generate MODEL --tokens 1,2,3 --max-new 16
+                       [--out tokens.txt] [--state-in FILE] [--state-out FILE]
+palimpsest_cli talk MODEL --text "Once upon a time" --max-new 200
+                       [--temperature 0.8] [--top-k 40] [--top-p 0.95]
+                       [--seed 1] [--out story.txt]
+                       [--state-in FILE] [--state-out FILE]
+palimpsest_cli bench MODEL --tokens 1,2,3 --steps 1000 [--warmup 16]
+```
+
+| command / option | behaviour |
+|---|---|
+| `info MODEL` | prints `vocab_size`, `d_model`, `n_layer`, `n_head`, `d_ff`, `parameters`, `state_bytes`, `rule`, `tokenizer`, `quantized`, `simd` |
+| `logits MODEL ... --out FILE` | writes a flat fp32 logits blob for the supplied tokens; uses `--state-in` / `--state-out` for session hand-off |
+| `generate MODEL --max-new N` | generates `N` new token ids; greedy by default when no sampling flags are given; with `--out` writes the token ids |
+| `talk MODEL --max-new N` | text-in / text-out generation through the in-C byte tokenizer and sampler; requires a byte-tokenizer model (`vocab_size == 256`); echoes the prompt and writes generated text bytes |
+| `bench MODEL --tokens ... --steps N` | timing harness: `N` steps after `--warmup` warm-up steps with logits included |
+| `--tokens` | comma-separated token ids (for a byte model, UTF-8 byte values 0..255) |
+| `--text` / `--text-file` | encode prompt text as raw UTF-8 bytes into token ids; use one of `--tokens`, `--text`, or `--text-file` |
+| `--temperature` | sampling temperature; `0` (or `--top-k 1`) means greedy argmax |
+| `--top-k` | keep the top `k` tokens; `0` disables the top-k cut |
+| `--top-p` | nucleus threshold; `0` or `1` disables nucleus filtering |
+| `--seed` | deterministic xorshift64* sampling seed; sampling defaults in `talk` are temperature 0.8, top-k 40, top-p 0.95, seed 1 |
+| `--state-in` / `--state-out` | load a `PALSTS1` state before the run and save the resulting state after it |
+
+`--temperature` must be non-negative, `--top-p` must lie in `[0, 1]`, and
+`--steps` must be positive. `logits` requires `--out`; `generate` and `talk`
+require `--max-new`. Sampling with the same non-zero seed is deterministic in
+the C sampler; PyTorch's sampler and the C xorshift64* sampler do not produce
+identical samples for the same seed, while greedy output is parity-checked.
+
+State hand-off, both directions:
+
+```bash
+# C saves a state; Python can load it
+./palimpsest_cli logits model.plm --tokens 84,104,101 --out a.f32 \
+    --state-out session.palstate
+
+# Python saves a state; C continues from it
+./palimpsest_cli logits model.plm --tokens 32,108 --out b.f32 \
+    --state-in session.palstate --state-out next.palstate
+```
+
+```python
+from palimpsest_ai import PalimpsestState
+
+state = PalimpsestState.load("session.palstate")
+print(state.position_offset, state.memory_bytes())
+```
+
+## 7. Python export and state hand-off
+
+Python additions are deliberately small and preserve existing checkpoints:
+
+```python
+from pathlib import Path
+import torch
+from palimpsest_ai import (
+    PalimpsestForCausalLM,
+    PalimpsestState,
+    dumps_portable,
+    export_portable,
+    load_portable,
+    loads_portable,
+    dumps_state,
+    loads_state,
+)
+
+model = PalimpsestForCausalLM.from_pretrained("checkpoint").eval()
+
+# Export and re-import a portable model
+model.save_portable("model.plm")                        # fp32
+model.save_portable("model-int8.plm", quantize="int8")  # per-row int8
+again = load_portable("model.plm")                      # eval-mode PyTorch model
+blob = dumps_portable(again)                            # bytes
+again2 = loads_portable(blob)
+
+# Portable state
+state.save("session.palstate")                          # writes PALSTS1
+state2 = PalimpsestState.load("session.palstate")       # reads PALSTS1 or legacy torch state
+blob = dumps_state(state2)
+state3 = loads_state(blob)
+```
+
+- `PalimpsestForCausalLM.save_portable(path, quantize=None)` writes `PALMDL1`
+  atomically and returns the path. `quantize` must be `None` or `"int8"`;
+  unsupported rules (`legacy-delta`) and quantize modes raise `ValueError`.
+- `load_portable(path)` / `loads_portable(data)` return an eval-mode PyTorch
+  model. Quantized weights are dequantized on load for evaluation; the C
+  runtime keeps them int8.
+- `PalimpsestState.save(path)` writes portable `PALSTS1`. `PalimpsestState.load`
+  checks for the `PALSTS1` magic first and otherwise falls back to loading a
+  legacy torch-saved state with `torch.load(..., weights_only=True)`.
+- `export_portable`, `dumps_portable`, `read_state` and related helpers are
+  available from `palimpsest_ai`.
+
+If you only want to use an exported model from Python without training
+artifacts:
+
+```python
+from pathlib import Path
+import torch
+from palimpsest_ai import loads_portable
+
+model = loads_portable(
+    Path("models/palimpsest-tiny-stories/model-int8.plm").read_bytes()
+).eval()
+ids = torch.tensor([list(b"Once upon a time")])
+out = model.generate(
+    ids, max_new_tokens=120, do_sample=True, temperature=0.8,
+    top_k=40, top_p=0.95,
+)[0].tolist()
+print(bytes(out).decode("utf-8", errors="replace"))
+```
+
+## 8. The bundled talkable demo
+
+The repository ships a real trained model so the mobile/CPU path is runnable
+end-to-end without downloading weights. Full model card:
+[`models/palimpsest-tiny-stories/README.md`](models/palimpsest-tiny-stories/README.md).
+
+| | |
+|---|---|
+| Architecture | `PalimpsestForCausalLM`, `rule="hebbian"` |
+| Shape | `d_model=128`, `n_layer=2`, `n_head=4` (head dim 32), `d_ff=512`, `chunk_size=64`, GELU |
+| Tokenizer | 256 UTF-8 byte values, no vocabulary artifact |
+| Positions | none (`use_position_embeddings=false`) |
+| Write selector | enabled (`use_write_selector=true`, default bias 10) |
+| Parameters | 463,892 |
+| Recurrent state | 33,792 bytes (33 KiB), fixed with context length |
+| Files | `model.plm` (fp32 `PALMDL1`, 1,860,368 bytes), `model-int8.plm` (int8 `PALMDL1`, 490,856 bytes), `config.json` |
+| Training | 8,000 CPU steps, batch 8 x 256 tokens, seed 0, on a 12,000,000-character TinyStories validation slice (11,404,754 train bytes / 600,251 held-out bytes) |
+| Validation loss | 0.8548 final; periodic step-8000 evaluation 0.9304 (single seed, noisy small-slice measurements) |
+| License | Apache-2.0; trained on `roneneldan/TinyStories`, not an official TinyStories release |
+
+Reproduce the demo and exports:
+
+```bash
+python examples/train_demo_model.py --download --steps 8000 \
+    --out models/palimpsest-tiny-stories
+
+python -c "from palimpsest_ai import PalimpsestForCausalLM as M; m=M.from_pretrained('models/palimpsest-tiny-stories').eval(); m.save_portable('models/palimpsest-tiny-stories/model.plm'); m.save_portable('models/palimpsest-tiny-stories/model-int8.plm', quantize='int8')"
+```
+
+The training script uses AdamW (betas 0.9/0.95, weight decay 0.01), base
+learning rate 5e-4, 300-step warmup plus cosine decay to 5e-5, gradient
+clipping 1.0, fp32 on CPU, no position embeddings and no parallelism. Data is
+the first 12,000,000 characters of `TinyStories-valid.txt` from
+`roneneldan/TinyStories`; the trainer splits it 95/5 into the sizes above.
+
+Sample continuation copied from the native int8 model (`talk`, prompt
+"Once upon a time", `--max-new 220 --temperature 0.8 --top-k 40 --top-p 0.95
+--seed 1`). This includes a truncated ending at the byte budget and
+invented/imperfect grammar:
+
+```text
+Once upon a time, there was a great time.
+Tim wanted to be nice looked at Tom and Spot were playing with Tom. Mia like the friends, the moment and started to sail and said, "I had a big boy in the box.
+The little moonster to the bird s
+```
+
+It is a **tiny demo, not an assistant**: expect simple story syntax, invented
+words, repetition, agreement errors and loss of coherence on long or unusual
+prompts. It does not follow instructions, answer factual questions, write code
+or act as a chat assistant. `model-int8.plm` preserves argmax on the parity
+prompts and produces very close output, but sampled continuations can differ
+from fp32 because tiny logit differences change the sampling path.
+
+## 9. Android, Termux and phone usage
+
+### 9.1 Android cross-builds (NDK r27c)
+
+The runtime is one C11 translation unit plus a header, using only the C
+standard library and `libm`. Both ABI builds were compiled with NDK r27c and
+strict flags:
+
+```bash
+NDK=$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
+
+$NDK/aarch64-linux-android24-clang -O3 -std=c11 \
+    -Wall -Wextra -Wpedantic -Werror \
+    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+    -lm -o build/android/palimpsest_cli_arm64-v8a
+
+$NDK/x86_64-linux-android24-clang -O3 -std=c11 \
+    -Wall -Wextra -Wpedantic -Werror \
+    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+    -lm -o build/android/palimpsest_cli_x86_64
+```
+
+On Windows the NDK wrappers are `aarch64-linux-android24-clang.cmd` and
+`x86_64-linux-android24-clang.cmd`. Both outputs are ELF64 PIE executables
+depending only on `libm`, `libdl` and `libc`. The `arm64-v8a` build compiles
+the NEON kernels (`info` reports `simd=neon`, and the disassembly contains
+`fmla` vector instructions). The `x86_64` build is scalar.
+
+### 9.2 On a phone with Termux
+
+The CLI is a plain terminal binary. The simplest phone install is Termux (or
+pushing the prebuilt NDK binary with `adb`):
+
+```bash
+pkg install clang make
+
+cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+   palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
+   -lm -o palimpsest_cli
+
+./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
+    --text "Once upon a time" --max-new 200 --seed 1
+
+./palimpsest_cli bench models/palimpsest-tiny-stories/model-int8.plm \
+    --tokens 84,104,101,32,108,97,109,112 --steps 1000 --warmup 64
+```
+
+### 9.3 Pushing to a phone with `adb`
+
+```bash
+adb shell mkdir -p /data/local/tmp/palimpsest
+adb push build/android/palimpsest_cli_arm64-v8a /data/local/tmp/palimpsest/
+adb push models/palimpsest-tiny-stories/model.plm /data/local/tmp/palimpsest/
+adb push models/palimpsest-tiny-stories/model-int8.plm /data/local/tmp/palimpsest/
+adb push prompt.txt /data/local/tmp/palimpsest/
+
+adb shell 'cd /data/local/tmp/palimpsest && \
+  chmod 755 palimpsest_cli_arm64-v8a && \
+  ./palimpsest_cli_arm64-v8a info model-int8.plm && \
+  ./palimpsest_cli_arm64-v8a bench model-int8.plm \
+      --tokens 84,104,101,32,108,97,109,112 --steps 1000 --warmup 64 && \
+  ./palimpsest_cli_arm64-v8a talk model-int8.plm \
+      --text-file prompt.txt --max-new 200 --temperature 0.8 \
+      --top-k 40 --top-p 0.95 --seed 1 --out talk.txt'
+
+adb pull /data/local/tmp/palimpsest/talk.txt .
+```
+
+On Android, a prompt of UTF-8 bytes is tokenized directly; `--text-file` is the
+robust choice for non-ASCII text. Model weights are loaded from a file path
+into RAM. The bundled int8 demo is ~0.49 MB on disk; the 7.3M fp32 default
+config is ~29.2 MB (or ~7.4 MB int8). No root is required for
+`/data/local/tmp`, and the same steps work on other `adb`-enabled `arm64`
+Android phones — device-specific numbers are not assumed.
+
+### 9.4 APK / JNI status
+
+The CLI is a terminal tool, not an APK or JNI library. The same C API
+(`pal_model_*`, `pal_state_*`, `pal_step`, `pal_sample`, `pal_byte_tokenize`)
+can be called from a JNI wrapper or a Termux process, but JNI glue, an Android
+project and an APK are not included. There is no mobile UI, background service
+or battery/thermal management layer.
+
+## 10. Measured results
+
+All raw data, timestamps, commands and device properties are in
+[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md):
+`results.json` (desktop), `emulator.json` (Wear OS emulator) and `phone.json`
+(physical OnePlus N10). The tables below transcribe those files. Desktop,
+emulator and phone results are **kept separate** and must not be combined into
+a general device-performance claim.
+
+### 10.1 Desktop CPU (measured 2026-12-16)
+
+- Host: 13th Gen Intel Core i7-13650HX (14 cores / 20 logical CPUs), Windows 11
+  (`Windows-10-10.0.26300-SP0`)
+- Compiler: `cc.EXE (Rev5, Built by MSYS2 project) 16.1.0`, flags
+  `-O3 -std=c11 -Wall -Wextra -Wpedantic -Werror`; `-mavx2` added for AVX2
+- Python reference: PyTorch `2.15.0+cpu`, fp32, one thread
+- Runtime: single-thread C, batch size 1, no position embeddings, GELU, write
+  selector enabled
+- Decode timing: median of three 300-step runs after 32 warm-up steps, logits
+  included, no file loading
+- Random configs (`seed=0`) are **untrained** and measure kernel parity,
+  formats, hand-off and speed only. The trained rows use the bundled 464k demo.
+
+| Run | Rule | Weights | SIMD | C vs PyTorch max logit diff | Argmax agree | Greedy tokens identical | State hand-off C→Py / Py→C max diff | File bytes | Median tok/s |
+|---|---|---|---:|---:|---:|---|---:|---:|---:|
+| 7.3M default, random | Hebbian | fp32 | scalar | 3.10e-06 | 100% | yes (76) | 1.48e-06 / 2.26e-06 | 29,248,024 | 230.0 |
+| 7.3M default, random | Hebbian | int8 | scalar | 4.05e-06 | 100% | yes (76) | 1.79e-06 / 1.79e-06 | 7,425,672 | 236.2 |
+| 7.3M default, random | Hebbian | fp32 | AVX2 | 3.22e-06 | 100% | yes (76) | 1.19e-06 / 1.14e-06 | 29,248,024 | 599.0 |
+| 7.3M default, random | Hebbian | int8 | AVX2 | 2.83e-06 | 100% | yes (76) | 1.23e-06 / 1.07e-06 | 7,425,672 | 1,531.8 |
+| 464k tiny, random | Hebbian | fp32 | scalar | 9.54e-07 | 100% | yes (25) | 1.07e-06 / 9.54e-07 | 1,860,368 | 5,031.4 |
+| 464k tiny, random | Hebbian | int8 | scalar | 1.31e-06 | 100% | yes (25) | 9.54e-07 / 9.54e-07 | 490,856 | 4,456.7 |
+| 464k tiny, random | Hebbian | fp32 | AVX2 | 9.54e-07 | 100% | yes (25) | 7.15e-07 / 7.15e-07 | 1,860,368 | 20,649.6 |
+| 464k tiny, random | Hebbian | int8 | AVX2 | 1.26e-06 | 100% | yes (25) | 7.15e-07 / 7.15e-07 | 490,856 | 24,649.4 |
+| 464k tiny, random | delta | fp32 | scalar | 9.54e-07 | 100% | yes (25) | 7.75e-07 / 8.34e-07 | 1,860,368 | 4,645.6 |
+| 464k tiny, random | gated-delta | fp32 | scalar | 9.54e-07 | 100% | yes (25) | 8.34e-07 / 7.15e-07 | 1,860,368 | 5,040.6 |
+| trained TinyStories demo (464k) | Hebbian | fp32 | scalar | 2.19e-05 | 100% | yes (28) | n/a | 1,860,368 | 5,063.7 |
+| trained TinyStories demo (464k) | Hebbian | int8 | scalar | 1.53e-05 | 100% | yes (28) | n/a | 490,856 | 4,690.0 |
+| trained TinyStories demo (464k) | Hebbian | fp32 | AVX2 | 1.81e-05 | 100% | yes (28) | n/a | 1,860,368 | 19,852.3 |
+| trained TinyStories demo (464k) | Hebbian | int8 | AVX2 | 1.34e-05 | 100% | yes (28) | n/a | 490,856 | 22,874.6 |
+
+Quantization-vs-fp32 logit differences on the same C binary and prompt, all
+with 100% argmax agreement:
+
+| Model (int8) | Max abs logit diff vs fp32 |
+|---|---:|
+| 7.3M default config | 0.0528 |
+| 464k tiny demo | 0.0204 |
+| Trained TinyStories demo | 0.3252 |
+
+What the desktop results support: parity across Hebbian, delta and gated-delta
+within fp32 rounding; zero-pickle state hand-off both ways (`PALSTS1`); ~4x
+file-size reduction from int8 (`1,860,368 → 490,856` bytes for the demo,
+`29,248,024 → 7,425,672` for the 7.3M default); compile-time AVX2 speedup
+without breaking token-for-token parity; and end-to-end text generation through
+the in-C byte tokenizer and sampler.
+
+### 10.2 Wear OS x86_64 emulator (sanity check, not a phone)
+
+This was a locally booted emulator used to sanity-check Android runtime
+execution before the physical phone was connected. Raw data:
+[`evidence/native_runtime_2026-12-15/emulator.json`](evidence/native_runtime_2026-12-15/emulator.json).
+
+- AVD: `Wear_OS_Small_Round`, image
+  `system-images/android-37.0/android-wear-signed/x86_64`, Android 17 / API 37,
+  product model `sdk_gwear_x86_64`
+- Emulator: 36.6.11 (build 15507667), WHPX acceleration, 4 GB RAM reported,
+  flags `-no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect`
+- The `x86_64` binary runs natively in the x86_64 emulator. The `arm64-v8a`
+  binary runs through the emulator's ARM translation layer
+  (`libndk_translation.so`), which is **not** a real ARM phone CPU.
+- Protocol: 1,000 steps after 64 warm-up, logits included, same tokens, single
+  thread, file loading excluded.
+
+| Binary | Guest ABI | SIMD | Model | 3 runs (tok/s) | Median (tok/s) |
+|---|---|---|---:|---|---:|
+| `palimpsest_cli_x86_64` | x86_64 native | scalar | `model.plm` (fp32) | 1378.0, 983.8, 1389.8 | 1,378.0 |
+| `palimpsest_cli_x86_64` | x86_64 native | scalar | `model-int8.plm` (int8) | 1254.6, 811.1, 689.4 | 811.1 |
+| `palimpsest_cli_arm64-v8a` | arm64-v8a via translation | NEON | `model.plm` (fp32) | 1040.3, 1185.8, 1583.9 | 1,185.8 |
+| `palimpsest_cli_arm64-v8a` | arm64-v8a via translation | NEON | `model-int8.plm` (int8) | 1050.7, 1220.4, 1197.2 | 1,197.2 |
+
+Run-to-run spread is large (host load/translation), so these medians are rough
+sanity numbers only, not phone or sustained-performance results. The x86_64
+and arm64-v8a greedy generations from the int8 model were identical, and
+fp32/int8 logits across binaries differed only within fp32 rounding
+(`1.53e-05` max for int8, `1.14e-05` for fp32, 100% argmax agreement). Talk
+transcripts for seeds 1 and 2 are recorded in `emulator.json`.
+
+### 10.3 Physical phone (measured): OnePlus N10 over USB
+
+- Device: **OnePlus N10 (BE2029)**, device `OnePlusN10`, Android 11 / API 30,
+  fingerprint
+  `OnePlus/OnePlusN10/OnePlusN10:11/RKQ1.201217.002/2311081432:user/release-keys`
+- SoC/CPU: Qualcomm Snapdragon 690 (`lito`), 8 cores, 6 GB RAM, `arm64-v8a`,
+  kernel `4.19.125-perf+`
+- Connection and binary: USB via `adb`, no root; same NDK r27c `arm64-v8a`
+  binary as the emulator (55,824 bytes, `simd=neon`, `quantized=1`,
+  `tokenizer=byte`, `state_bytes=33792`)
+- Power/thermal: USB-powered at 64% battery and 19.6 °C battery temperature
+  before and after the short run, thermal status 0. **No sustained thermal or
+  battery-drain test was performed.**
+- Protocol: 1,000 steps after 64 warm-up, logits included, same tokens,
+  single-thread CLI, file loading excluded, interleaved fp32/int8 runs.
+
+| Binary | Device | SIMD | Model | 3 runs (tok/s) | Median (tok/s) |
+|---|---|---|---:|---|---:|
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model.plm` (fp32) | 7,021.7, 6,860.8, 7,298.2 | **7,021.7** |
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model-int8.plm` (int8) | 6,038.0, 6,046.4, 6,022.3 | **6,038.0** |
+
+On this phone, C logits match the desktop C build within `1.34e-5` (int8 and
+fp32) and PyTorch within `1.14e-5` (int8) / `1.53e-5` (fp32), all with 100%
+argmax agreement on the 13-token prompt. Greedy `generate` (24 tokens) matches
+the desktop C output; sampled `talk` outputs (200 new bytes, seeds 1 and 2,
+int8) are byte-identical to the emulator C outputs. For this tiny 464k model,
+int8 was ~14% **slower** than fp32 on the phone (weight-only dequantization
+overhead dominates on NEON); fp32 is the faster option for this model.
+
+## 11. C library API
+
+Public declarations are in [`palimpsest_ai/c/palimpsest.h`](palimpsest_ai/c/palimpsest.h).
+Link `palimpsest.c` into your program; errors are reported through
+`pal_last_error()` (thread-local last message, never NULL).
+
+| Function | Purpose |
+|---|---|
+| `const char *pal_last_error(void)` | last error message for this thread |
+| `const char *pal_simd_name(void)` | compiled kernel: `"scalar"`, `"avx2"` or `"neon"` |
+| `PalModel *pal_model_load(const char *path)` / `void pal_model_free(PalModel *)` | load/free a `PALMDL1` model; returns NULL on error |
+| `int pal_model_vocab_size(const PalModel *)` | vocabulary size |
+| `int pal_model_d_model(const PalModel *)` | model width |
+| `int pal_model_n_layer(const PalModel *)` | number of layers |
+| `int pal_model_n_head(const PalModel *)` | number of heads |
+| `int pal_model_d_ff(const PalModel *)` | MLP width |
+| `size_t pal_model_param_count(const PalModel *)` | parameter count |
+| `size_t pal_model_state_bytes(const PalModel *)` | fixed per-stream state size |
+| `const char *pal_model_rule_name(const PalModel *)` | `hebbian`, `delta` or `gated-delta` |
+| `const char *pal_model_tokenizer_name(const PalModel *)` | `byte` or `ids` |
+| `int pal_model_quantized(const PalModel *)` | nonzero for int8 weights |
+| `PalState *pal_state_new(const PalModel *)` / `void pal_state_free(PalState *)` | allocate/free a reusable state |
+| `int pal_state_reset(PalState *)` | reset state to position 0 |
+| `long long pal_state_position(const PalState *)` | current position offset |
+| `size_t pal_state_memory_bytes(const PalState *)` | state memory size |
+| `PalState *pal_state_load(const PalModel *, const char *path)` | load `PALSTS1` (batch size 1, geometry must match); NULL on error |
+| `int pal_state_save(const PalModel *, const PalState *, const char *path)` | save `PALSTS1` |
+| `int pal_step(const PalModel *, PalState *, int token, float *logits)` | stream one token; writes `vocab_size` fp32 logits; returns 0 on success |
+| `int pal_argmax(const float *logits, int n)` | argmax index; ties pick lowest index, matching `torch.argmax` |
+| `int pal_sample(const float *logits, int n, float temperature, int top_k, float top_p, uint64_t *rng_state)` | sample a token id; greedy if `temperature <= 0` or `top_k == 1`; deterministic xorshift64* for a fixed non-zero seed |
+| `int pal_byte_tokenize(const char *text, size_t len, int vocab_size, int *out, int out_cap)` | encode UTF-8/raw bytes to ids `0..255`; returns token count or -1 |
+
+`pal_step` accepts token ids `0 <= token < vocab_size`, validates the state
+geometry and position limits, and never grows memory with context length.
+Pass a non-NULL `rng_state` for sampled calls; pass NULL only for greedy
+decoding. `pal_sample` treats `top_k <= 0` as no top-k cut and `top_p <= 0` or
+`top_p >= 1` as no nucleus filtering. State loading requires a state produced
+for the same model geometry (and batch size 1).
+
+## 12. Verification and tests
+
+```bash
+# Full native parity/format test module (C checks skip if no compiler is found)
+python tests/test_native_runtime.py -v
+
+# Compile, parity, state hand-off and timing demo
+python examples/native_runtime.py --steps 50
+
+# Full desktop benchmark JSON (same host as evidence)
+python examples/bench_native_runtime.py \
+    --out evidence/native_runtime_2026-12-15/results.json
+
+# Quick desktop smoke without AVX2 or the trained demo
+python examples/bench_native_runtime.py --steps 30 --no-trained --no-avx2
+
+# Lint
+python -m ruff check palimpsest_ai examples tests
+```
+
+The test module covers Python/C logits parity, greedy generation, two-way
+`PALSTS1` state hand-off, corrupted/truncated file rejection, delta and
+gated-delta parity, delta state hand-off, int8 format/round-trip/C parity,
+byte tokenizer/talk/sampling determinism, UTF-8 `--text-file`, sampler edge
+cases, position/tied-weight/ReLU config parity and `legacy-delta` rejection.
+CI compiles with the strict flags, runs the tests and demos, and runs the
+bundled int8 model through native `talk`.
+
+## 13. Limits and what is not claimed
+
+- **Portability/parity result, not model quality.** Nothing here changes
+  Palimpsest's research results in [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md)
+  and [`FINDINGS.md`](FINDINGS.md). The bundled demo is a 463,892-parameter
+  byte-level TinyStories model, not a general-purpose or instruction-following
+  assistant; it has no instruction tuning, safety tuning or multi-seed
+  variance.
+- **Phone coverage is one device.** Physical-phone timing is one OnePlus N10
+  over USB for the bundled 464k demo model. It is not a multi-phone or SoC
+  comparison, has no sustained thermal or battery-drain test, and larger
+  models were not timed on the phone. Emulator rows are separate and are not
+  phone timings.
+- **Not a dense-attention benchmark.** No comparison against transformers is
+  claimed here.
+- **No runtime CPU dispatch, batching, threads or int8 GEMM.** AVX2/NEON are
+  compile-time choices; inference is batch 1, single-thread; int8 weights are
+  dequantized to fp32 inside matvec; no int8 activations or int4.
+- **Rules and precision.** C supports Hebbian, delta and gated-delta;
+  `legacy-delta` is rejected. Batch size 1, no padding, fp32 state and
+  activations only, no beam search. Training remains in PyTorch.
+- **Tokenizer.** Byte-level only in C (`vocab_size == 256`); no BPE or other
+  subword tokenizer in the native runtime. `--text`/`--text-file` and `talk`
+  assume the byte tokenizer; `logits` and token-based `generate` take token ids.
+- **Packaging.** Terminal CLI and C library API only; no APK, JNI wrapper,
+  mobile UI, background service or battery/thermal work. No runtime thread
+  parallelism.
+- **Formats.** `PALMDL1`/`PALSTS1` v1 are little-endian hosts only. The C
+  parser expects the plain ASCII JSON headers written by the Python exporters.
+  Treat format version 1 as a stable preview, not a frozen standard.
+- **Quantization scope.** Symmetric per-row int8 weights with fp32 scales,
+  dequantized during fp32 matvec; quality beyond the recorded logit/argmax
+  checks has not been evaluated on larger models.
+
+## 14. Files and further reading
+
+| Path | What it contains |
+|---|---|
+| [`palimpsest_ai/c/palimpsest.h`](palimpsest_ai/c/palimpsest.h) | public C API declarations |
+| [`palimpsest_ai/c/palimpsest.c`](palimpsest_ai/c/palimpsest.c) | dependency-free C11 runtime implementation |
+| [`palimpsest_ai/c/palimpsest_cli.c`](palimpsest_ai/c/palimpsest_cli.c) | terminal CLI driver |
+| [`palimpsest_ai/portable.py`](palimpsest_ai/portable.py) | `PALMDL1` export/import and int8 quantization |
+| [`palimpsest_ai/state_io.py`](palimpsest_ai/state_io.py) | `PALSTS1` streaming-state serialization |
+| [`examples/native_runtime.py`](examples/native_runtime.py) | compile/parity/hand-off/talk demo |
+| [`examples/bench_native_runtime.py`](examples/bench_native_runtime.py) | desktop parity and speed benchmark with JSON output |
+| [`examples/train_demo_model.py`](examples/train_demo_model.py) | reproduce the bundled 464k TinyStories demo |
+| [`tests/test_native_runtime.py`](tests/test_native_runtime.py) | native runtime, format and parity tests |
+| [`models/palimpsest-tiny-stories/README.md`](models/palimpsest-tiny-stories/README.md) | demo model card, training details, transcripts and limits |
+| [`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md) | shorter reference documentation for formats, builds and measured tables |
+| [`evidence/native_runtime_2026-12-15/README.md`](evidence/native_runtime_2026-12-15/README.md) | full evidence record with protocols and device properties |
+| [`evidence/native_runtime_2026-12-15/results.json`](evidence/native_runtime_2026-12-15/results.json) | desktop raw results |
+| [`evidence/native_runtime_2026-12-15/emulator.json`](evidence/native_runtime_2026-12-15/emulator.json) | Wear OS emulator raw results |
+| [`evidence/native_runtime_2026-12-15/phone.json`](evidence/native_runtime_2026-12-15/phone.json) | OnePlus N10 physical-phone raw results |
+| [`docs/MODEL_CARD.md`](docs/MODEL_CARD.md) | intended use, model-quality evidence and limits |
+| [`FINDINGS.md`](FINDINGS.md) | full research results, caveats and negative results |
+
+Re-run the desktop records with:
+
+```bash
+python examples/bench_native_runtime.py \
+    --out evidence/native_runtime_2026-12-15/results.json
+```
+
+A new Android or desktop run should record the exact binary hash, compiler and
+flags, model hashes, command line, protocol, raw JSON and environment so the
+tables above stay reproducible. Phone, emulator and desktop numbers should
+remain labelled separately.
+
+---
+
+Apache-2.0. Copyright 2026 Nishant Paudel. Palimpsest is a research preview;
+this runtime is a portability path for running the same fixed-state models on
+CPUs and Android devices.

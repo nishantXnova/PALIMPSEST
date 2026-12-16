@@ -293,6 +293,7 @@ publication scale.
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `docs/NATIVE_RUNTIME.md` | dependency-free C11 CPU runtime, formats, measured parity/limits |
+| `MOBILE_CPU_README.md` | standalone mobile/CPU runtime guide: formats, builds, Android, CLI/API, measured results |
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |
