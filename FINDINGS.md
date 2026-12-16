@@ -1102,22 +1102,31 @@ at publication scale.
 
 ## Engineering note: native CPU runtime (not a model-quality result)
 
-To make the fixed-state idea runnable outside Python/PyTorch on CPUs and later
+To make the fixed-state idea runnable outside Python/PyTorch on CPUs and
 Android, the repository now ships a dependency-free C11 runtime
 (`palimpsest_ai/c/`) with two zero-pickle formats: single-file `PALMDL1` model
 export and interoperable `PALSTS1` streaming state (CRC32 checked, little-endian
-float32). `PalimpsestState.save/load` now defaults to `PALSTS1` with a legacy
-torch-state fallback. Native runtime v1 executes the Hebbian rule, batch size 1,
-fp32, scalar single-thread; delta/gated-delta exports raise `ValueError`.
+payload). `PalimpsestState.save/load` writes `PALSTS1` with a legacy torch-state
+fallback. The runtime executes the Hebbian, delta and gated-delta rules (with
+`legacy-delta` rejected), stores weights as fp32 or symmetric per-row int8,
+uses compile-time scalar / AVX2 / NEON kernels, and includes an in-C byte
+tokenizer plus greedy/temperature/top-k/top-p sampling. It is batch size 1,
+single-thread, and terminal/API only (no APK/JNI yet).
 
-Measured on a desktop CPU (i7-13650HX, GCC 16.1.0, random **untrained** weights,
-`evidence/native_runtime_2026-12-15/results.json`): the 7.3M default config
-matches PyTorch fp32 streaming logits to `3.40e-6` max abs diff with 100%
-argmax agreement and identical greedy tokens, and its 390 KiB state round-trips
-C to Python and Python to C within `~1.9e-6` continuation logits; native decode
-is a median **240.9 tok/s** (3x300 steps, logits included). The 464K demo model
-is `1.01e-6` max diff and 4,991 tok/s. This is a portability/parity and desktop
-baseline result only: **no phone timing, no quality claim, no trained-model
-speed claim, and no dense-attention comparison**. See
-[`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md) and
-[`tests/test_native_runtime.py`](tests/test_native_runtime.py).
+Measured on a desktop CPU (i7-13650HX, GCC 16.1.0, single-thread;
+`evidence/native_runtime_2026-12-15/results.json`): on random **untrained**
+configs the C runtime matches PyTorch fp32 streaming logits within fp32
+rounding (max abs diff `~1e-5` across Hebbian/delta/gated-delta and
+scalar/AVX2/int8 builds) with 100% argmax agreement and identical greedy
+tokens, and the 390 KiB state round-trips C↔Python within `~2e-6` continuation
+logits. The bundled 463,892-parameter byte-level TinyStories demo (a tiny
+single-seed model, see its
+[model card](models/palimpsest-tiny-stories/README.md)) matches PyTorch within
+`~2e-5` and produces text through the in-C tokenizer/sampler (`talk`).
+NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` ran in a Wear OS
+x86_64 **emulator**; those timings are not phone measurements. This is a
+portability/parity and desktop-baseline result only: **no physical-phone
+timing, no general-purpose quality claim, and no dense-attention comparison**.
+See [`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md),
+[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md),
+and [`tests/test_native_runtime.py`](tests/test_native_runtime.py).

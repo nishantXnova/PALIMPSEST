@@ -1,0 +1,361 @@
+{
+  "measured_at": "2026-12-16T11:53:21.873191+00:00",
+  "device_label": "Wear OS x86_64 emulator (not a physical phone)",
+  "provenance": {
+    "avd": "Wear_OS_Small_Round",
+    "system_image": "system-images/android-37.0/android-wear-signed/x86_64",
+    "android_release": "17",
+    "api_level": 37,
+    "product_model": "sdk_gwear_x86_64",
+    "guest_abi": "x86_64",
+    "guest_uname_m": "x86_64",
+    "native_bridge": "libndk_translation.so",
+    "enable_native_bridge_exec": "1",
+    "emulator_version": "36.6.11.0 (build_id 15507667)",
+    "acceleration": "WHPX",
+    "emulator_flags": "-avd Wear_OS_Small_Round -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect",
+    "ram_note": "log reports Increasing RAM size to 4096MB",
+    "host_cpu": "13th Gen Intel Core i7-13650HX",
+    "note": "x86_64 binary runs natively in the x86_64 emulator; arm64-v8a binary runs through libndk_translation.so ARM translation (not a physical ARM CPU). Emulator timings are noisy and are not phone benchmarks."
+  },
+  "binaries": {
+    "x86_64": {
+      "sha256": "70185b846dacbaa324071c4f05b2e145cc45a1adbc93c37ab8f286153561b90a",
+      "bytes": 61464,
+      "simd": "scalar",
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "libc.so"
+      ]
+    },
+    "arm64-v8a": {
+      "sha256": "a1650fd4c46705201e5ec7bf0d0c19362953044d29a91bed4e244893ed8beee3",
+      "bytes": 55824,
+      "simd": "neon",
+      "needed": [
+        "libm.so",
+        "libdl.so",
+        "libc.so"
+      ],
+      "disassembly": "contains NEON fmla instructions (llvm-objdump)"
+    }
+  },
+  "build": {
+    "ndk": "r27c",
+    "clang_targets": [
+      "aarch64-linux-android24",
+      "x86_64-linux-android24"
+    ],
+    "flags": "-O3 -std=c11 -Wall -Wextra -Wpedantic -Werror",
+    "link": " -lm"
+  },
+  "model_files": {
+    "model.plm": {
+      "sha256": "6d13dd9e4f02d1af1a0333ce57d8c2eb4393b294902f685b975cb407faa4879b",
+      "bytes": 1860368
+    },
+    "model-int8.plm": {
+      "sha256": "a377ef29b5c5e9fa2fd5bf606d167470d814a53a07396f8e39e2edf4f652c03c",
+      "bytes": 490856
+    }
+  },
+  "bench_protocol": {
+    "tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112
+    ],
+    "steps": 1000,
+    "warmup": 64,
+    "runs_per_config": 3,
+    "note": "logits included, single-thread CLI, file loading excluded"
+  },
+  "bench": [
+    {
+      "binary": "x86_64",
+      "model": "model.plm",
+      "precision": "fp32",
+      "runs": [
+        {
+          "binary": "x86_64",
+          "model": "model.plm",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.725709,
+          "tokens_per_second": 1377.96,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "x86_64",
+          "model": "model.plm",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 1.016518,
+          "tokens_per_second": 983.75,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "x86_64",
+          "model": "model.plm",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 0.719513,
+          "tokens_per_second": 1389.83,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 1377.96,
+      "min_tokens_per_second": 983.75,
+      "max_tokens_per_second": 1389.83
+    },
+    {
+      "binary": "x86_64",
+      "model": "model-int8.plm",
+      "precision": "int8",
+      "runs": [
+        {
+          "binary": "x86_64",
+          "model": "model-int8.plm",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.797075,
+          "tokens_per_second": 1254.59,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "x86_64",
+          "model": "model-int8.plm",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 1.232936,
+          "tokens_per_second": 811.07,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "x86_64",
+          "model": "model-int8.plm",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 1.450457,
+          "tokens_per_second": 689.44,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 811.07,
+      "min_tokens_per_second": 689.44,
+      "max_tokens_per_second": 1254.59
+    },
+    {
+      "binary": "arm64-v8a",
+      "model": "model.plm",
+      "precision": "fp32",
+      "runs": [
+        {
+          "binary": "arm64-v8a",
+          "model": "model.plm",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.961232,
+          "tokens_per_second": 1040.33,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "arm64-v8a",
+          "model": "model.plm",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 0.843317,
+          "tokens_per_second": 1185.79,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "arm64-v8a",
+          "model": "model.plm",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 0.63137,
+          "tokens_per_second": 1583.86,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 1185.79,
+      "min_tokens_per_second": 1040.33,
+      "max_tokens_per_second": 1583.86
+    },
+    {
+      "binary": "arm64-v8a",
+      "model": "model-int8.plm",
+      "precision": "int8",
+      "runs": [
+        {
+          "binary": "arm64-v8a",
+          "model": "model-int8.plm",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.951757,
+          "tokens_per_second": 1050.69,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "arm64-v8a",
+          "model": "model-int8.plm",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 0.819427,
+          "tokens_per_second": 1220.37,
+          "state_bytes": 33792
+        },
+        {
+          "binary": "arm64-v8a",
+          "model": "model-int8.plm",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 0.835292,
+          "tokens_per_second": 1197.19,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 1197.19,
+      "min_tokens_per_second": 1050.69,
+      "max_tokens_per_second": 1220.37
+    }
+  ],
+  "generate": {
+    "prompt_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112
+    ],
+    "max_new": 24,
+    "model": "model-int8.plm",
+    "x86_64_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112,
+      32,
+      97,
+      110,
+      100,
+      32,
+      115,
+      97,
+      105,
+      100,
+      44,
+      32,
+      34,
+      73,
+      32,
+      119,
+      105,
+      108,
+      108,
+      32,
+      104,
+      101,
+      108,
+      112,
+      32
+    ],
+    "arm64_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112,
+      32,
+      97,
+      110,
+      100,
+      32,
+      115,
+      97,
+      105,
+      100,
+      44,
+      32,
+      34,
+      73,
+      32,
+      119,
+      105,
+      108,
+      108,
+      32,
+      104,
+      101,
+      108,
+      112,
+      32
+    ],
+    "identical": true
+  },
+  "logits_parity": {
+    "int8_x86_64_vs_arm64": {
+      "max_abs_diff": 1.52587890625e-05,
+      "mean_abs_diff": 3.018476036231732e-06,
+      "argmax_agreement": 1.0
+    },
+    "fp32_x86_64_vs_arm64": {
+      "max_abs_diff": 1.1444091796875e-05,
+      "mean_abs_diff": 2.2708479718858143e-06,
+      "argmax_agreement": 1.0
+    },
+    "tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112,
+      32,
+      111,
+      110,
+      99,
+      101
+    ]
+  },
+  "talk": {
+    "model": "model-int8.plm",
+    "prompt": "Once upon a time",
+    "max_new": 200,
+    "temperature": 0.8,
+    "top_k": 40,
+    "top_p": 0.95,
+    "outputs": {
+      "talk_x86_seed1.txt": {
+        "bytes": 216,
+        "text": "Once upon a time, there was a great time.\nTim wanted to be nice looked at Tom and Spot were playing with Tom. Mia like the friends, the moment and started to sail and said, \"I had a big boy in the box. \nThe little mo"
+      },
+      "talk_arm_seed1.txt": {
+        "bytes": 216,
+        "text": "Once upon a time, there was a great time.\nTim wanted to be nice looked at Tom and Spot were playing with Tom. Mia like the friends, the moment and started to sail and said, \"I had a big boy in the box. \nThe little mo"
+      },
+      "talk_x86_seed2.txt": {
+        "bytes": 216,
+        "text": "Once upon a time, there was a fairy to play with the string and happy. He had so much fun together.\n<|endoftext|>\n\nOnce upon a time, there was a pretty feeling hair with many card. Sue felt sad.\nTom was happy to the "
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ runs/
 *.pt
 *.pth
 *.log
+models/tinystories-valid.txt
 
 # Local scratch / promotional assets, kept on disk but out of git
 files/

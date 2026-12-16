@@ -190,9 +190,11 @@ long-context capability — not on short-context throughput or training memory.
 - `tests/test_quality.py` trains a model to 100% on a deterministic cycle and
   streams 20,480 tokens with a constant-size state.
 - The dependency-free C11 runtime (`palimpsest_ai/c/`) matches the PyTorch
-  Hebbian per-token recurrence within fp32 rounding (~`1e-6` logits, identical
-  greedy tokens on test configs), and portable `PALSTS1` state round-trips
-  between Python/PyTorch and C (`tests/test_native_runtime.py`). Model export
+  Hebbian, delta, and gated-delta per-token recurrences within fp32 rounding
+  (~`1e-6` logits for fp32; identical greedy tokens on test configs), and
+  portable `PALSTS1` state round-trips between Python/PyTorch and C
+  (`tests/test_native_runtime.py`). It supports fp32 and per-row int8 weights,
+  scalar/AVX2/NEON kernels, an in-C byte tokenizer, and sampling. Model export
   (`PALMDL1`) and state (`PALSTS1`) are documented in
   [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 

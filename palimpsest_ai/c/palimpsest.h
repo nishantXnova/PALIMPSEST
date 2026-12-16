@@ -1,13 +1,17 @@
-/* Palimpsest native CPU runtime (v1, Hebbian rule, batch size 1).
+/* Palimpsest native CPU runtime (v1, Hebbian/delta/gated-delta, batch=1).
  *
  * Small dependency-free C11 library for running a PALMDL1 model exported by
- * `model.save_portable("model.plm")`.  State is a fixed set of fp32 fast-weight
- * matrices plus the last-key carry per layer; `pal_step` streams one token at
- * a time and never grows memory with context length.  `PALSTS1` state files
- * interoperate with the Python/PyTorch package, so a session can move between
- * training and an edge/native process.
+ * `model.save_portable("model.plm")` (optionally with quantize="int8").
+ * State is a fixed set of fp32 fast-weight matrices plus the last-key carry
+ * per layer; `pal_step` streams one token at a time and never grows memory
+ * with context length.  `PALSTS1` state files interoperate with the
+ * Python/PyTorch package, so a session can move between training and an
+ * edge/native process.
  *
  * Build: cc -O3 -std=c11 -c palimpsest.c -lm
+ * Optional SIMD: compile with -mavx2 on x86-64, or with an AArch64/ARMv8
+ * target (NEON is automatic for arm64-v8a Android).  `pal_simd_name()` reports
+ * which kernel was compiled in; the files are otherwise identical.
  * License: Apache-2.0 (same as the rest of Palimpsest).
  */
 #ifndef PALIMPSEST_H
@@ -27,6 +31,9 @@ typedef struct PalState PalState;
  * The returned pointer is valid until the next API call and is never NULL. */
 const char *pal_last_error(void);
 
+/* Which compiled matrix kernel is active: "scalar", "avx2", or "neon". */
+const char *pal_simd_name(void);
+
 /* Model loading / inspection.  Returns NULL on error (see pal_last_error). */
 PalModel *pal_model_load(const char *path);
 void pal_model_free(PalModel *model);
@@ -37,6 +44,9 @@ int pal_model_n_head(const PalModel *model);
 int pal_model_d_ff(const PalModel *model);
 size_t pal_model_param_count(const PalModel *model);
 size_t pal_model_state_bytes(const PalModel *model);
+const char *pal_model_rule_name(const PalModel *model);
+const char *pal_model_tokenizer_name(const PalModel *model);
+int pal_model_quantized(const PalModel *model);
 
 /* Per-stream state.  Allocate once, reuse across tokens; memory is constant. */
 PalState *pal_state_new(const PalModel *model);
@@ -58,6 +68,21 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits);
 
 /* Index of the largest logit (ties: lowest index, matching torch.argmax). */
 int pal_argmax(const float *logits, int n);
+
+/* Sample one token id from logits.  temperature <= 0 (or top_k == 1) is
+ * greedy argmax.  top_k <= 0 disables the top-k cut; top_p <= 0 or >= 1
+ * disables nucleus filtering.  `rng_state` is advanced for sampled calls;
+ * pass NULL only when doing greedy decoding.  Deterministic for a fixed
+ * non-zero seed (xorshift64*).  Returns token id or -1 on error. */
+int pal_sample(const float *logits, int n, float temperature, int top_k, float top_p,
+               uint64_t *rng_state);
+
+/* In-C byte tokenizer matching palimpsest_ai.ByteTokenizer: each UTF-8/raw
+ * byte is a token 0..255.  Encodes `text_len` bytes into out[0..out_cap);
+ * returns the token count or -1 if output is too small or a byte id cannot be
+ * represented in vocab_size. */
+int pal_byte_tokenize(const char *text, size_t text_len, int vocab_size, int *out,
+                      int out_cap);
 
 #ifdef __cplusplus
 }

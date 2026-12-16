@@ -3,8 +3,10 @@
 - [Quickstart](QUICKSTART.md) — install, train, stream, GPU notes, and
   troubleshooting.
 - [Model card](MODEL_CARD.md) - intended use, measured evidence, and limits.
-- [Native CPU runtime](NATIVE_RUNTIME.md) - dependency-free C11 inference,
-  zero-pickle `PALMDL1` / `PALSTS1` formats, measured parity and limits.
+- [Native CPU runtime](NATIVE_RUNTIME.md) - dependency-free C11 inference
+  (Hebbian/delta/gated-delta, fp32/int8, scalar/AVX2/NEON, in-C byte
+  tokenizer + sampler), zero-pickle `PALMDL1` / `PALSTS1` formats, bundled
+  TinyStories demo, Android cross-build/emulator evidence, and limits.
 - [Architecture](ARCHITECTURE.md) — the state, the read and write rules, the
   chunked kernel, the recurrent-depth variant, and the parameter accounting.
 - [Findings](../FINDINGS.md) — full results, caveats, and negative results.

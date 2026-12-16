@@ -53,6 +53,9 @@ jobs:
             -lm -o $RUNNER_TEMP/palimpsest_cli
           python tests/test_native_runtime.py
           python examples/native_runtime.py --steps 50
+          python examples/native_runtime.py \
+            --plm models/palimpsest-tiny-stories/model-int8.plm \
+            --talk "Once upon a time" --max-new 32 --steps 10
 
       - name: Package smoke (CPU)
         run: |

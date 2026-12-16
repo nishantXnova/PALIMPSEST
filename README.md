@@ -109,24 +109,30 @@ export a portable `PALMDL1` file and run the C11 runtime
 ([`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md)):
 
 ```python
-model.save_portable("model.plm")          # Hebbian rule only in runtime v1
-state.save("session.palstate")            # portable PALSTS1 (zero pickle)
+model.save_portable("model.plm")                    # fp32 PALMDL1
+model.save_portable("model-int8.plm", quantize="int8")  # ~4x smaller
+state.save("session.palstate")                      # portable PALSTS1 (zero pickle)
 ```
 
 ```bash
 cc -O3 -std=c11 palimpsest_ai/c/palimpsest.c \
    palimpsest_ai/c/palimpsest_cli.c -lm -o palimpsest_cli
-./palimpsest_cli generate model.plm --tokens 84,104,101 --max-new 16
+# bundled trained 464k byte-level TinyStories demo (see models/palimpsest-tiny-stories/)
+./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
+    --text "Once upon a time" --max-new 200 --seed 1
+./palimpsest_cli logits model.plm --tokens 84,104,101 --out logits.f32
 python examples/native_runtime.py         # compile, parity vs PyTorch, timing
 ```
 
-The native runtime is a scalar, single-thread **v1 foundation** for desktop
-CPU and later Android NDK/Termux builds: batch size 1, Hebbian rule, fp32,
-constant-memory `PALSTS1` state that round-trips with `PalimpsestState`. It is
-verified to match PyTorch within fp32 rounding (~`1e-6` logits, identical greedy
-tokens); measured desktop-CPU throughput is in
+The native runtime is a dependency-free, batch-1 C11 path: Hebbian, delta and
+gated-delta rules; fp32 or per-row int8 weights; scalar / AVX2 / NEON kernels;
+in-C byte tokenizer; greedy, temperature, top-k and top-p sampling;
+constant-memory `PALSTS1` state that round-trips with `PalimpsestState`.
+It cross-compiles for Android (`arm64-v8a` NEON, `x86_64`) and runs in a Wear OS
+emulator; no real-phone timing is claimed. Treat the bundled 464k-parameter
+demo as a small talkable byte model, not a frontier LLM. Measured parity,
+quantization, SIMD and emulator numbers are in
 [`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md).
-No phone measurement or trained-model quality claim is attached to it.
 
 Train on a text file with the included CLI:
 
@@ -154,8 +160,9 @@ Engineering traits, all tested:
   streaming equals the full forward (`tests/test_api.py`, ~1e-7).
 - **Portable.** Plain PyTorch, no custom CUDA extension; CPU, CUDA, and Apple
   MPS; fp32, bf16, fp16 weights, and AMP. A dependency-free C11 CPU runtime
-  runs exported Hebbian `PALMDL1` models and interoperable `PALSTS1` state
-  (`tests/test_native_runtime.py`).
+  runs exported `PALMDL1` models (Hebbian, delta, gated-delta; fp32 or int8;
+  scalar/AVX2/NEON) with text-in/text-out byte generation (`talk`) and
+  interoperable `PALSTS1` state (`tests/test_native_runtime.py`).
 - **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
   returns one, so it can replace the long-range slot in a pre-norm block
   ([example](examples/hybrid_layer.py)); `save_pretrained` / `from_pretrained`
@@ -218,7 +225,9 @@ publication scale.
 | `examples/eval_lengths.py` | loss at 256 → 8,192 tokens for a checkpoint |
 | `examples/hybrid_layer.py` | drop one fast-weight layer into a normal transformer |
 | `examples/convert_legacy.py` | convert a `t4_experiment.LM` checkpoint |
-| `examples/native_runtime.py` | export, compile, run and parity-check the C runtime |
+| `models/palimpsest-tiny-stories/` | bundled 464k byte-level TinyStories demo (fp32 + int8 `PALMDL1`, model card) |
+| `examples/native_runtime.py` | export, compile, talk (`--plm`), and parity-check the C runtime |
+| `examples/train_demo_model.py` | reproduce the bundled demo model and export fp32/int8 `PALMDL1` |
 | `examples/bench_native_runtime.py` | reproducible desktop-CPU native parity/speed benchmark |
 | `tests/test_api.py` | API, causality, save/load, dtype, kernel and legacy parity |
 | `tests/test_native_runtime.py` | portable formats, C compile/run, logits and state hand-off |

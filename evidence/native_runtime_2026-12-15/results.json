@@ -1,5 +1,5 @@
 {
-  "measured_at": "2026-12-15T15:07:28.790674+00:00",
+  "measured_at": "2026-12-16T11:57:05.565420+00:00",
   "host_cpu": "13th Gen Intel(R) Core(TM) i7-13650HX (14 cores / 20 logical CPUs)",
   "host_platform": "Windows-10-10.0.26300-SP0",
   "compiler": "cc.EXE (Rev5, Built by MSYS2 project) 16.1.0",
@@ -7,10 +7,10 @@
   "torch_version": "2.15.0+cpu",
   "torch_threads_for_python_reference": 1,
   "reference": "PyTorch fp32 one-shot forward (equal to token-by-token stream, see tests)",
-  "note": "All timings are desktop CPU, single-thread native C runtime; no phone measurement and no model quality claim (weights are the model init for each config).",
+  "note": "All timings are desktop CPU, single-thread native C runtime. Random-weight configs measure kernel parity/speed only; the bundled trained 464k byte model is a tiny demo. No phone timing.",
   "runs": [
     {
-      "name": "default_config_7.3M",
+      "name": "default_config_7.3M_hebbian_fp32_scalar",
       "config": {
         "vocab_size": 256,
         "d_model": 384,
@@ -33,16 +33,90 @@
         "n_head": 6,
         "d_ff": 1536,
         "parameters": 7309878,
-        "state_bytes": 399360
+        "state_bytes": 399360,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "scalar"
       },
-      "model_file_bytes": 29248000,
+      "model_file_bytes": 29248024,
       "prompt_tokens": 64,
-      "stream_logits_max_abs_diff": 3.3974647521972656e-06,
-      "stream_logits_mean_abs_diff": 5.733070906899229e-07,
+      "stream_logits_max_abs_diff": 3.0994415283203125e-06,
+      "stream_logits_mean_abs_diff": 5.729170311497e-07,
       "stream_logits_argmax_agreement": 1.0,
       "greedy_generation_identical": true,
       "greedy_generation_tokens": 76,
-      "handoff_c_state_to_python_max_abs_diff": 1.9297003746032715e-06,
+      "handoff_c_state_to_python_max_abs_diff": 1.475214958190918e-06,
+      "handoff_python_state_to_c_max_abs_diff": 2.2649765014648438e-06,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 1.30434,
+            "tokens_per_second": 230.0,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 1.303814,
+            "tokens_per_second": 230.09,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 1.306683,
+            "tokens_per_second": 229.59,
+            "state_bytes": 399360
+          }
+        ],
+        "median_tokens_per_second": 230.0,
+        "min_tokens_per_second": 229.59,
+        "max_tokens_per_second": 230.09,
+        "note": "single-thread scalar C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "default_config_7.3M_hebbian_int8_scalar",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 7309878,
+      "state_bytes": 399360,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "parameters": 7309878,
+        "state_bytes": 399360,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 7425672,
+      "prompt_tokens": 64,
+      "stream_logits_max_abs_diff": 4.0531158447265625e-06,
+      "stream_logits_mean_abs_diff": 6.016756515236921e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.05277609825134277,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 76,
+      "handoff_c_state_to_python_max_abs_diff": 1.7881393432617188e-06,
       "handoff_python_state_to_c_max_abs_diff": 1.7881393432617188e-06,
       "bench": {
         "steps": 300,
@@ -50,31 +124,31 @@
         "runs": [
           {
             "steps": 300,
-            "seconds": 1.272506,
-            "tokens_per_second": 235.76,
+            "seconds": 1.260593,
+            "tokens_per_second": 237.98,
             "state_bytes": 399360
           },
           {
             "steps": 300,
-            "seconds": 1.235313,
-            "tokens_per_second": 242.85,
+            "seconds": 1.270282,
+            "tokens_per_second": 236.17,
             "state_bytes": 399360
           },
           {
             "steps": 300,
-            "seconds": 1.245382,
-            "tokens_per_second": 240.89,
+            "seconds": 1.289221,
+            "tokens_per_second": 232.7,
             "state_bytes": 399360
           }
         ],
-        "median_tokens_per_second": 240.89,
-        "min_tokens_per_second": 235.76,
-        "max_tokens_per_second": 242.85,
-        "note": "single-thread scalar C on a desktop CPU with random weights; logits included; not a phone timing"
+        "median_tokens_per_second": 236.17,
+        "min_tokens_per_second": 232.7,
+        "max_tokens_per_second": 237.98,
+        "note": "single-thread scalar C on desktop CPU, int8 weights, logits included; not a phone timing"
       }
     },
     {
-      "name": "tiny_demo_464k",
+      "name": "tiny_demo_464k_hebbian_fp32_scalar",
       "config": {
         "vocab_size": 256,
         "d_model": 128,
@@ -97,16 +171,434 @@
         "n_head": 4,
         "d_ff": 512,
         "parameters": 463892,
-        "state_bytes": 33792
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "scalar"
       },
-      "model_file_bytes": 1860352,
+      "model_file_bytes": 1860368,
       "prompt_tokens": 13,
-      "stream_logits_max_abs_diff": 1.0132789611816406e-06,
-      "stream_logits_mean_abs_diff": 1.7976114463635895e-07,
+      "stream_logits_max_abs_diff": 9.5367431640625e-07,
+      "stream_logits_mean_abs_diff": 1.8531720513692562e-07,
       "stream_logits_argmax_agreement": 1.0,
       "greedy_generation_identical": true,
       "greedy_generation_tokens": 25,
-      "handoff_c_state_to_python_max_abs_diff": 1.0132789611816406e-06,
+      "handoff_c_state_to_python_max_abs_diff": 1.0728836059570312e-06,
+      "handoff_python_state_to_c_max_abs_diff": 9.5367431640625e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.059625,
+            "tokens_per_second": 5031.45,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.059291,
+            "tokens_per_second": 5059.82,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.061375,
+            "tokens_per_second": 4888.0,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 5031.45,
+        "min_tokens_per_second": 4888.0,
+        "max_tokens_per_second": 5059.82,
+        "note": "single-thread scalar C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k_hebbian_int8_scalar",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 490856,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 1.3113021850585938e-06,
+      "stream_logits_mean_abs_diff": 2.1517692516681564e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.0204390287399292,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 9.5367431640625e-07,
+      "handoff_python_state_to_c_max_abs_diff": 9.5367431640625e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.067315,
+            "tokens_per_second": 4456.68,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.069926,
+            "tokens_per_second": 4290.25,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.065698,
+            "tokens_per_second": 4566.33,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 4456.68,
+        "min_tokens_per_second": 4290.25,
+        "max_tokens_per_second": 4566.33,
+        "note": "single-thread scalar C on desktop CPU, int8 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "default_config_7.3M_hebbian_fp32_avx2",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 7309878,
+      "state_bytes": 399360,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "parameters": 7309878,
+        "state_bytes": 399360,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 29248024,
+      "prompt_tokens": 64,
+      "stream_logits_max_abs_diff": 3.2186508178710938e-06,
+      "stream_logits_mean_abs_diff": 4.4037562929588603e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 76,
+      "handoff_c_state_to_python_max_abs_diff": 1.1920928955078125e-06,
+      "handoff_python_state_to_c_max_abs_diff": 1.1399388313293457e-06,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.59142,
+            "tokens_per_second": 507.25,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 0.500805,
+            "tokens_per_second": 599.04,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 0.461745,
+            "tokens_per_second": 649.71,
+            "state_bytes": 399360
+          }
+        ],
+        "median_tokens_per_second": 599.04,
+        "min_tokens_per_second": 507.25,
+        "max_tokens_per_second": 649.71,
+        "note": "single-thread avx2 C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "default_config_7.3M_hebbian_int8_avx2",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 7309878,
+      "state_bytes": 399360,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 384,
+        "n_layer": 4,
+        "n_head": 6,
+        "d_ff": 1536,
+        "parameters": 7309878,
+        "state_bytes": 399360,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 7425672,
+      "prompt_tokens": 64,
+      "stream_logits_max_abs_diff": 2.8312206268310547e-06,
+      "stream_logits_mean_abs_diff": 4.3288247297823546e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.05277609825134277,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 76,
+      "handoff_c_state_to_python_max_abs_diff": 1.2293457984924316e-06,
+      "handoff_python_state_to_c_max_abs_diff": 1.0728836059570312e-06,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.18544,
+            "tokens_per_second": 1617.78,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 0.195844,
+            "tokens_per_second": 1531.83,
+            "state_bytes": 399360
+          },
+          {
+            "steps": 300,
+            "seconds": 0.196652,
+            "tokens_per_second": 1525.54,
+            "state_bytes": 399360
+          }
+        ],
+        "median_tokens_per_second": 1531.83,
+        "min_tokens_per_second": 1525.54,
+        "max_tokens_per_second": 1617.78,
+        "note": "single-thread avx2 C on desktop CPU, int8 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k_hebbian_fp32_avx2",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 1860368,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 9.5367431640625e-07,
+      "stream_logits_mean_abs_diff": 1.7167118926408875e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 7.152557373046875e-07,
+      "handoff_python_state_to_c_max_abs_diff": 7.152557373046875e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.01491,
+            "tokens_per_second": 20121.4,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.014528,
+            "tokens_per_second": 20649.64,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.014009,
+            "tokens_per_second": 21415.26,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 20649.64,
+        "min_tokens_per_second": 20121.4,
+        "max_tokens_per_second": 21415.26,
+        "note": "single-thread avx2 C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k_hebbian_int8_avx2",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "hebbian",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 490856,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 1.259148120880127e-06,
+      "stream_logits_mean_abs_diff": 1.7822929976318846e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.0204390287399292,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 7.152557373046875e-07,
+      "handoff_python_state_to_c_max_abs_diff": 7.152557373046875e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.013023,
+            "tokens_per_second": 23036.7,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.012171,
+            "tokens_per_second": 24649.36,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.011832,
+            "tokens_per_second": 25354.33,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 24649.36,
+        "min_tokens_per_second": 23036.7,
+        "max_tokens_per_second": 25354.33,
+        "note": "single-thread avx2 C on desktop CPU, int8 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k_delta_fp32_scalar",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "delta",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "delta",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 1860368,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 9.5367431640625e-07,
+      "stream_logits_mean_abs_diff": 1.4300736950190185e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 7.748603820800781e-07,
       "handoff_python_state_to_c_max_abs_diff": 8.344650268554688e-07,
       "bench": {
         "steps": 300,
@@ -114,27 +606,419 @@
         "runs": [
           {
             "steps": 300,
-            "seconds": 0.059032,
-            "tokens_per_second": 5081.97,
+            "seconds": 0.059656,
+            "tokens_per_second": 5028.86,
             "state_bytes": 33792
           },
           {
             "steps": 300,
-            "seconds": 0.0613,
-            "tokens_per_second": 4894.0,
+            "seconds": 0.064577,
+            "tokens_per_second": 4645.6,
             "state_bytes": 33792
           },
           {
             "steps": 300,
-            "seconds": 0.060106,
-            "tokens_per_second": 4991.17,
+            "seconds": 0.06493,
+            "tokens_per_second": 4620.34,
             "state_bytes": 33792
           }
         ],
-        "median_tokens_per_second": 4991.17,
-        "min_tokens_per_second": 4894.0,
-        "max_tokens_per_second": 5081.97,
-        "note": "single-thread scalar C on a desktop CPU with random weights; logits included; not a phone timing"
+        "median_tokens_per_second": 4645.6,
+        "min_tokens_per_second": 4620.34,
+        "max_tokens_per_second": 5028.86,
+        "note": "single-thread scalar C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "tiny_demo_464k_gated-delta_fp32_scalar",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "chunk_size": 64,
+        "rule": "gated-delta",
+        "use_write_selector": true,
+        "use_position_embeddings": false,
+        "tie_word_embeddings": false,
+        "hidden_act": "gelu"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "gated-delta",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 1860368,
+      "prompt_tokens": 13,
+      "stream_logits_max_abs_diff": 9.5367431640625e-07,
+      "stream_logits_mean_abs_diff": 1.2538224325453484e-07,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 25,
+      "handoff_c_state_to_python_max_abs_diff": 8.344650268554688e-07,
+      "handoff_python_state_to_c_max_abs_diff": 7.152557373046875e-07,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.061588,
+            "tokens_per_second": 4871.06,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.058523,
+            "tokens_per_second": 5126.17,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.059517,
+            "tokens_per_second": 5040.61,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 5040.61,
+        "min_tokens_per_second": 4871.06,
+        "max_tokens_per_second": 5126.17,
+        "note": "single-thread scalar C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "trained_tinystories_demo_fp32_scalar",
+      "model_label": "trained byte-level TinyStories demo (464k params, val loss recorded in models/palimpsest-tiny-stories/README.md), desktop CPU timing",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "rule": "hebbian",
+        "chunk_size": 64,
+        "use_write_selector": true,
+        "write_selector_bias": 10.0,
+        "hard_write_selector": false,
+        "retention_gate_bias": null,
+        "write_gate_bias": null,
+        "use_position_embeddings": false,
+        "max_position_embeddings": 8192,
+        "tie_word_embeddings": false,
+        "layer_norm_eps": 1e-05,
+        "hidden_act": "gelu",
+        "pad_token_id": -1,
+        "bos_token_id": -1,
+        "eos_token_id": -1,
+        "architectures": [
+          "PalimpsestForCausalLM"
+        ],
+        "model_type": "palimpsest"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 1860368,
+      "prompt_tokens": 16,
+      "stream_logits_max_abs_diff": 2.193450927734375e-05,
+      "stream_logits_mean_abs_diff": 3.576672497729305e-06,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 28,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.058977,
+            "tokens_per_second": 5086.76,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.059723,
+            "tokens_per_second": 5023.2,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.059245,
+            "tokens_per_second": 5063.68,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 5063.68,
+        "min_tokens_per_second": 5023.2,
+        "max_tokens_per_second": 5086.76,
+        "note": "single-thread scalar C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "trained_tinystories_demo_int8_scalar",
+      "model_label": "trained byte-level TinyStories demo (464k params, val loss recorded in models/palimpsest-tiny-stories/README.md), desktop CPU timing",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "rule": "hebbian",
+        "chunk_size": 64,
+        "use_write_selector": true,
+        "write_selector_bias": 10.0,
+        "hard_write_selector": false,
+        "retention_gate_bias": null,
+        "write_gate_bias": null,
+        "use_position_embeddings": false,
+        "max_position_embeddings": 8192,
+        "tie_word_embeddings": false,
+        "layer_norm_eps": 1e-05,
+        "hidden_act": "gelu",
+        "pad_token_id": -1,
+        "bos_token_id": -1,
+        "eos_token_id": -1,
+        "architectures": [
+          "PalimpsestForCausalLM"
+        ],
+        "model_type": "palimpsest"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "scalar"
+      },
+      "model_file_bytes": 490856,
+      "prompt_tokens": 16,
+      "stream_logits_max_abs_diff": 1.52587890625e-05,
+      "stream_logits_mean_abs_diff": 3.355399257998215e-06,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 28,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.32524585723876953,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.063966,
+            "tokens_per_second": 4690.0,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.06425,
+            "tokens_per_second": 4669.24,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.063434,
+            "tokens_per_second": 4729.3,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 4690.0,
+        "min_tokens_per_second": 4669.24,
+        "max_tokens_per_second": 4729.3,
+        "note": "single-thread scalar C on desktop CPU, int8 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "trained_tinystories_demo_fp32_avx2",
+      "model_label": "trained byte-level TinyStories demo (464k params, val loss recorded in models/palimpsest-tiny-stories/README.md), desktop CPU timing",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "rule": "hebbian",
+        "chunk_size": 64,
+        "use_write_selector": true,
+        "write_selector_bias": 10.0,
+        "hard_write_selector": false,
+        "retention_gate_bias": null,
+        "write_gate_bias": null,
+        "use_position_embeddings": false,
+        "max_position_embeddings": 8192,
+        "tie_word_embeddings": false,
+        "layer_norm_eps": 1e-05,
+        "hidden_act": "gelu",
+        "pad_token_id": -1,
+        "bos_token_id": -1,
+        "eos_token_id": -1,
+        "architectures": [
+          "PalimpsestForCausalLM"
+        ],
+        "model_type": "palimpsest"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 0,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 1860368,
+      "prompt_tokens": 16,
+      "stream_logits_max_abs_diff": 1.811981201171875e-05,
+      "stream_logits_mean_abs_diff": 3.4465415410522837e-06,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 28,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.015289,
+            "tokens_per_second": 19621.82,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.015068,
+            "tokens_per_second": 19909.87,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.015112,
+            "tokens_per_second": 19852.3,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 19852.3,
+        "min_tokens_per_second": 19621.82,
+        "max_tokens_per_second": 19909.87,
+        "note": "single-thread avx2 C on desktop CPU, fp32 weights, logits included; not a phone timing"
+      }
+    },
+    {
+      "name": "trained_tinystories_demo_int8_avx2",
+      "model_label": "trained byte-level TinyStories demo (464k params, val loss recorded in models/palimpsest-tiny-stories/README.md), desktop CPU timing",
+      "config": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "rule": "hebbian",
+        "chunk_size": 64,
+        "use_write_selector": true,
+        "write_selector_bias": 10.0,
+        "hard_write_selector": false,
+        "retention_gate_bias": null,
+        "write_gate_bias": null,
+        "use_position_embeddings": false,
+        "max_position_embeddings": 8192,
+        "tie_word_embeddings": false,
+        "layer_norm_eps": 1e-05,
+        "hidden_act": "gelu",
+        "pad_token_id": -1,
+        "bos_token_id": -1,
+        "eos_token_id": -1,
+        "architectures": [
+          "PalimpsestForCausalLM"
+        ],
+        "model_type": "palimpsest"
+      },
+      "params": 463892,
+      "state_bytes": 33792,
+      "info": {
+        "vocab_size": 256,
+        "d_model": 128,
+        "n_layer": 2,
+        "n_head": 4,
+        "d_ff": 512,
+        "parameters": 463892,
+        "state_bytes": 33792,
+        "rule": "hebbian",
+        "tokenizer": "byte",
+        "quantized": 1,
+        "simd": "avx2"
+      },
+      "model_file_bytes": 490856,
+      "prompt_tokens": 16,
+      "stream_logits_max_abs_diff": 1.33514404296875e-05,
+      "stream_logits_mean_abs_diff": 2.5913232093444094e-06,
+      "stream_logits_argmax_agreement": 1.0,
+      "greedy_generation_identical": true,
+      "greedy_generation_tokens": 28,
+      "quantization_vs_fp32_logits_max_abs_diff": 0.32524585723876953,
+      "quantization_vs_fp32_argmax_agreement": 1.0,
+      "bench": {
+        "steps": 300,
+        "warmup": 32,
+        "runs": [
+          {
+            "steps": 300,
+            "seconds": 0.012395,
+            "tokens_per_second": 24202.72,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.013115,
+            "tokens_per_second": 22874.57,
+            "state_bytes": 33792
+          },
+          {
+            "steps": 300,
+            "seconds": 0.01344,
+            "tokens_per_second": 22321.59,
+            "state_bytes": 33792
+          }
+        ],
+        "median_tokens_per_second": 22874.57,
+        "min_tokens_per_second": 22321.59,
+        "max_tokens_per_second": 24202.72,
+        "note": "single-thread avx2 C on desktop CPU, int8 weights, logits included; not a phone timing"
       }
     }
   ]

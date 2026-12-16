@@ -1,13 +1,20 @@
 /*
- * Palimpsest native CPU runtime (v1, Hebbian rule, batch size 1).
+ * Palimpsest native CPU runtime (PALMDL1 v1, batch size 1).
  *
  * A single self-contained C11 translation unit: JSON-in-header binary parsing
  * for PALMDL1 models and PALSTS1 streaming state, CRC32 validation, and the
- * exact per-token fast-weight recurrence used by the PyTorch streaming path:
+ * exact per-token fast-weight recurrences used by the PyTorch streaming path:
  *
- *   y_h = g_h * (S_h q_h) + w_h * (q_h . prev_h) * v_h
- *   S_h <- g_h * S_h + w_h * (v_h outer prev_h)
- *   prev_h <- k_h
+ *   Hebbian:
+ *     y_h = g_h * (S_h q_h) + w_h * (q_h . prev_h) * v_h
+ *     S_h <- g_h * S_h + w_h * (v_h outer prev_h)
+ *     prev_h <- k_h
+ *   Delta / gated-delta (a = 1 or g_h, keys normalized per head):
+ *     S <- a * S; err = v - S prev; S <- S + w (err outer prev)
+ *     y = S q; prev <- normalized current key
+ *
+ * Weight matrices may be fp32 or symmetric per-row int8 with fp32 scales;
+ * matrix-vector kernels select AVX2, NEON, or scalar at compile time.
  *
  * No Python, PyTorch, threads, or third-party libraries are required, so the
  * same file builds on desktop CPUs and with an Android NDK / Termux clang.
@@ -25,11 +32,51 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(__AVX2__)
+#include <immintrin.h>
+#define PAL_HAVE_AVX2 1
+#else
+#define PAL_HAVE_AVX2 0
+#endif
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#define PAL_HAVE_NEON 1
+#else
+#define PAL_HAVE_NEON 0
+#endif
+
 #define PAL_MODEL_MAGIC "PALMDL1\n"
 #define PAL_STATE_MAGIC "PALSTS1\n"
 #define PAL_HEADER_SIZE 24u
 
+enum {
+    PAL_RULE_HEBBIAN = 0,
+    PAL_RULE_DELTA = 1,
+    PAL_RULE_GATED_DELTA = 2
+};
+
+enum { PAL_TENSOR_F32 = 0, PAL_TENSOR_I8 = 1 };
+
+typedef struct {
+    int rows;
+    int cols;
+    int quantized;
+    const float *f;
+    const int8_t *q;
+    const float *scale;
+} PalMatrix;
+
 static char g_last_error[512];
+
+const char *pal_simd_name(void) {
+#if PAL_HAVE_AVX2
+    return "avx2";
+#elif PAL_HAVE_NEON
+    return "neon";
+#else
+    return "scalar";
+#endif
+}
 
 static void pal_errorf(const char *fmt, ...) {
     va_list ap;
@@ -294,13 +341,18 @@ static int pal_parse_int_array(const char *p, const char *end, int *dims,
 typedef struct {
     char name[192];
     char dtype[16];
+    int dtype_code;
+    char scales[192];
     int ndim;
     int dims[4];
     size_t offset;
     size_t nbytes;
     int layer;
     char slot[8];
-    float *data;
+    float *f32;
+    int8_t *q8;
+    float *scales_ptr;
+    int is_scale_helper;
 } PalRawTensor;
 
 static void pal_free_raws(PalRawTensor *tensors) {
@@ -365,10 +417,24 @@ static int pal_parse_tensors(const char *header, const char *hend, size_t payloa
             goto fail;
         }
         v = pal_find_key(obj_start, oe, "dtype");
-        if (!v || pal_parse_string(v, oe, t->dtype, sizeof(t->dtype)) < 0 ||
-            strcmp(t->dtype, "float32") != 0) {
-            pal_errorf("tensor %s is not float32", t->name);
+        if (!v || pal_parse_string(v, oe, t->dtype, sizeof(t->dtype)) < 0) {
+            pal_errorf("tensor %s has invalid dtype", t->name);
             goto fail;
+        }
+        if (strcmp(t->dtype, "float32") == 0) {
+            t->dtype_code = PAL_TENSOR_F32;
+        } else if (strcmp(t->dtype, "int8") == 0) {
+            t->dtype_code = PAL_TENSOR_I8;
+        } else {
+            pal_errorf("tensor %s has unsupported dtype %s", t->name, t->dtype);
+            goto fail;
+        }
+        v = pal_find_key(obj_start, oe, "scales");
+        if (v) {
+            if (pal_parse_string(v, oe, t->scales, sizeof(t->scales)) < 0) {
+                pal_errorf("tensor %s has invalid scales reference", t->name);
+                goto fail;
+            }
         }
         v = pal_find_key(obj_start, oe, "shape");
         if (!v || pal_parse_int_array(v, oe, t->dims, 4, &t->ndim) != 0) {
@@ -389,9 +455,14 @@ static int pal_parse_tensors(const char *header, const char *hend, size_t payloa
             }
             elems *= (size_t)t->dims[i];
         }
-        if (elems > SIZE_MAX / sizeof(float) ||
-            (uint64_t)elems * sizeof(float) != (uint64_t)nbytes) {
-            pal_errorf("tensor %s nbytes does not match shape", t->name);
+        if (t->dtype_code == PAL_TENSOR_F32) {
+            if (elems > SIZE_MAX / sizeof(float) ||
+                (uint64_t)elems * sizeof(float) != (uint64_t)nbytes) {
+                pal_errorf("tensor %s nbytes does not match shape", t->name);
+                goto fail;
+            }
+        } else if ((uint64_t)elems != (uint64_t)nbytes) {
+            pal_errorf("int8 tensor %s nbytes does not match shape", t->name);
             goto fail;
         }
         if ((uint64_t)off > (uint64_t)SIZE_MAX || (size_t)off != expected_offset ||
@@ -444,17 +515,17 @@ typedef struct {
     float *ln1_b;
     float *ln2_w;
     float *ln2_b;
-    float *q_w;
-    float *k_w;
-    float *v_w;
-    float *o_w;
-    float *g_w;
+    PalMatrix q_w;
+    PalMatrix k_w;
+    PalMatrix v_w;
+    PalMatrix o_w;
+    PalMatrix g_w;
     float *g_b;
-    float *w_w;
+    PalMatrix w_w;
     float *w_b;
-    float *fc1_w;
+    PalMatrix fc1_w;
     float *fc1_b;
-    float *fc2_w;
+    PalMatrix fc2_w;
     float *fc2_b;
 } PalLayer;
 
@@ -465,6 +536,9 @@ struct PalModel {
     int n_head;
     int head_dim;
     int d_ff;
+    int rule;
+    int byte_tokenizer;
+    int quantized;
     int use_write_selector;
     int hard_write_selector;
     int use_position_embeddings;
@@ -473,15 +547,16 @@ struct PalModel {
     int act_gelu;
     float layer_norm_eps;
 
-    float *embed;
-    float *pos_embed;
-    float *sel_w;
+    PalMatrix embed;
+    PalMatrix pos_embed;
+    PalMatrix sel_w;
     float *sel_b;
     float *lnf_w;
     float *lnf_b;
-    float *lm_head;
+    PalMatrix lm_head;
     PalLayer *layers;
-    float *storage;
+    float *fstorage;
+    int8_t *qstorage;
     size_t n_params;
 };
 
@@ -492,12 +567,16 @@ static PalRawTensor *pal_raw_find(PalRawTensor *tensors, int count, const char *
     return NULL;
 }
 
-/* Look up a tensor and check its rank/dimensions.  Unused dims are -1. */
-static float *pal_expect_tensor(PalRawTensor *tensors, int count, const char *name,
+/* Look up a float32 non-matrix tensor and check rank/dimensions.  Unused dims are -1. */
+static float *pal_expect_vector(PalRawTensor *tensors, int count, const char *name,
                                 int ndim, int d0, int d1, int d2, int d3) {
     PalRawTensor *t = pal_raw_find(tensors, count, name);
     if (!t) {
         pal_errorf("model is missing tensor %s", name);
+        return NULL;
+    }
+    if (t->dtype_code != PAL_TENSOR_F32) {
+        pal_errorf("tensor %s must be float32", name);
         return NULL;
     }
     int expected[4] = {d0, d1, d2, d3};
@@ -512,7 +591,116 @@ static float *pal_expect_tensor(PalRawTensor *tensors, int count, const char *na
             return NULL;
         }
     }
-    return t->data;
+    return t->f32;
+}
+
+/* Look up a 2-D weight matrix, which may be float32 or per-row int8. */
+static int pal_expect_matrix(PalRawTensor *tensors, int count, const char *name,
+                             PalMatrix *out, int rows, int cols) {
+    PalRawTensor *t = pal_raw_find(tensors, count, name);
+    if (!t) {
+        pal_errorf("model is missing matrix %s", name);
+        return -1;
+    }
+    if (t->ndim != 2 || t->dims[0] != rows || t->dims[1] != cols) {
+        pal_errorf("matrix %s has wrong shape", name);
+        return -1;
+    }
+    memset(out, 0, sizeof(*out));
+    out->rows = rows;
+    out->cols = cols;
+    if (t->dtype_code == PAL_TENSOR_F32) {
+        out->f = t->f32;
+        out->quantized = 0;
+    } else {
+        if (!t->scales_ptr) {
+            pal_errorf("int8 matrix %s has no scales tensor", name);
+            return -1;
+        }
+        out->q = t->q8;
+        out->scale = t->scales_ptr;
+        out->quantized = 1;
+    }
+    return 0;
+}
+
+/* Copy parsed tensors out of the file payload into aligned storage. */
+static int pal_materialize_model(PalModel *model, PalRawTensor *tensors, int ntensors,
+                                 const unsigned char *payload, size_t payload_len) {
+    size_t fcount = 0;
+    size_t icount = 0;
+    for (int i = 0; i < ntensors; i++) {
+        PalRawTensor *t = &tensors[i];
+        if (t->dtype_code == PAL_TENSOR_F32) {
+            if (t->nbytes % sizeof(float) != 0) {
+                pal_errorf("tensor %s size is not a multiple of float32", t->name);
+                return -1;
+            }
+            fcount += t->nbytes / sizeof(float);
+        } else {
+            if (t->ndim != 2) {
+                pal_errorf("int8 tensor %s must be a 2-D matrix", t->name);
+                return -1;
+            }
+            icount += t->nbytes;
+        }
+    }
+    model->fstorage = (float *)malloc((fcount ? fcount : 1) * sizeof(float));
+    model->qstorage = (int8_t *)malloc(icount ? icount : 1);
+    if (!model->fstorage || !model->qstorage) {
+        pal_errorf("out of memory allocating model weights");
+        return -1;
+    }
+    size_t foff = 0;
+    size_t ioff = 0;
+    for (int i = 0; i < ntensors; i++) {
+        PalRawTensor *t = &tensors[i];
+        if (t->dtype_code == PAL_TENSOR_F32) {
+            size_t n = t->nbytes / sizeof(float);
+            t->f32 = model->fstorage + foff;
+            if (t->offset > payload_len || t->nbytes > payload_len - t->offset) {
+                pal_errorf("tensor %s lies outside payload", t->name);
+                return -1;
+            }
+            if (t->nbytes) memcpy(t->f32, payload + t->offset, t->nbytes);
+            foff += n;
+        } else {
+            t->q8 = model->qstorage + ioff;
+            if (t->offset > payload_len || t->nbytes > payload_len - t->offset) {
+                pal_errorf("tensor %s lies outside payload", t->name);
+                return -1;
+            }
+            if (t->nbytes) memcpy(t->q8, payload + t->offset, t->nbytes);
+            ioff += t->nbytes;
+        }
+    }
+    for (int i = 0; i < ntensors; i++) {
+        PalRawTensor *t = &tensors[i];
+        if (t->dtype_code != PAL_TENSOR_I8) continue;
+        if (!t->scales[0]) {
+            pal_errorf("int8 matrix %s is missing its scales reference", t->name);
+            return -1;
+        }
+        PalRawTensor *st = pal_raw_find(tensors, ntensors, t->scales);
+        if (!st || st->dtype_code != PAL_TENSOR_F32 || st->ndim != 1 ||
+            st->dims[0] != t->dims[0] ||
+            st->nbytes != (size_t)t->dims[0] * sizeof(float)) {
+            pal_errorf("int8 matrix %s has an invalid scales tensor", t->name);
+            return -1;
+        }
+        t->scales_ptr = st->f32;
+        st->is_scale_helper = 1;
+        model->quantized = 1;
+    }
+    size_t n_params = 0;
+    for (int i = 0; i < ntensors; i++) {
+        if (tensors[i].is_scale_helper) continue;
+        size_t elems = 1;
+        for (int d = 0; d < tensors[i].ndim; d++) elems *= (size_t)tensors[i].dims[d];
+        n_params += elems;
+    }
+    model->n_params = n_params;
+    return 0;
 }
 
 static int pal_positive_int(const char *header, const char *hend, const char *key,
@@ -540,7 +728,8 @@ static int pal_bool_int(const char *header, const char *hend, const char *key,
 void pal_model_free(PalModel *model) {
     if (!model) return;
     free(model->layers);
-    free(model->storage);
+    free(model->fstorage);
+    free(model->qstorage);
     free(model);
 }
 
@@ -567,6 +756,19 @@ size_t pal_model_state_bytes(const PalModel *model) {
     size_t h = (size_t)model->head_dim;
     size_t per_head = h * h + h;
     return (size_t)model->n_layer * (size_t)model->n_head * per_head * sizeof(float);
+}
+const char *pal_model_rule_name(const PalModel *model) {
+    if (!model) return "unknown";
+    if (model->rule == PAL_RULE_HEBBIAN) return "hebbian";
+    if (model->rule == PAL_RULE_DELTA) return "delta";
+    if (model->rule == PAL_RULE_GATED_DELTA) return "gated-delta";
+    return "unknown";
+}
+const char *pal_model_tokenizer_name(const PalModel *model) {
+    return model && model->byte_tokenizer ? "byte" : "ids";
+}
+int pal_model_quantized(const PalModel *model) {
+    return model ? model->quantized : 0;
 }
 
 PalModel *pal_model_load(const char *path) {
@@ -644,8 +846,14 @@ PalModel *pal_model_load(const char *path) {
         pal_errorf("unsupported model format version");
         goto fail;
     }
-    if (pal_json_string_equals(header, hend, "rule", "hebbian") != 0) {
-        pal_errorf("native runtime v1 supports rule=hebbian only");
+    if (pal_json_string_equals(header, hend, "rule", "hebbian") == 0) {
+        model->rule = PAL_RULE_HEBBIAN;
+    } else if (pal_json_string_equals(header, hend, "rule", "delta") == 0) {
+        model->rule = PAL_RULE_DELTA;
+    } else if (pal_json_string_equals(header, hend, "rule", "gated-delta") == 0) {
+        model->rule = PAL_RULE_GATED_DELTA;
+    } else {
+        pal_errorf("unsupported rule (expected hebbian, delta or gated-delta)");
         goto fail;
     }
     if (pal_json_string_equals(header, hend, "hidden_act", "gelu") == 0) {
@@ -668,6 +876,30 @@ PalModel *pal_model_load(const char *path) {
         goto fail;
     }
     model->head_dim = model->d_model / model->n_head;
+    {
+        const char *tokp = pal_find_key(header, hend, "tokenizer");
+        if (tokp) {
+            char tbuf[16];
+            if (pal_parse_string(tokp, hend, tbuf, sizeof(tbuf)) < 0) {
+                pal_errorf("model header has invalid tokenizer");
+                goto fail;
+            }
+            if (strcmp(tbuf, "byte") == 0) {
+                model->byte_tokenizer = 1;
+            } else if (strcmp(tbuf, "ids") == 0) {
+                model->byte_tokenizer = 0;
+            } else {
+                pal_errorf("unsupported tokenizer %s", tbuf);
+                goto fail;
+            }
+        } else {
+            model->byte_tokenizer = model->vocab_size == 256 ? 1 : 0;
+        }
+        if (model->byte_tokenizer && model->vocab_size < 256) {
+            pal_errorf("byte tokenizer requires vocab_size >= 256");
+            goto fail;
+        }
+    }
     if (pal_bool_int(header, hend, "use_write_selector", &model->use_write_selector) != 0 ||
         pal_bool_int(header, hend, "hard_write_selector", &model->hard_write_selector) != 0 ||
         pal_bool_int(header, hend, "use_position_embeddings",
@@ -692,51 +924,36 @@ PalModel *pal_model_load(const char *path) {
     if (pal_parse_tensors(header, hend, payload_len, 0, &tensors, &ntensors) != 0) {
         goto fail;
     }
-    if (payload_len % sizeof(float) != 0) {
-        pal_errorf("model payload is not a whole number of float32 values");
+    if (pal_materialize_model(model, tensors, ntensors, payload_bytes, payload_len) != 0) {
         pal_free_raws(tensors);
         goto fail;
-    }
-    model->n_params = payload_len / sizeof(float);
-    size_t alloc_bytes = payload_len ? payload_len : 4;
-    model->storage = (float *)malloc(alloc_bytes);
-    if (!model->storage) {
-        pal_errorf("out of memory allocating model weights");
-        pal_free_raws(tensors);
-        goto fail;
-    }
-    memcpy(model->storage, payload_bytes, payload_len);
-    for (int i = 0; i < ntensors; i++) {
-        tensors[i].data = model->storage + tensors[i].offset / sizeof(float);
     }
     const int V = model->vocab_size, D = model->d_model;
     const int L = model->n_layer, H = model->n_head;
     const int FF = model->d_ff;
-    if (!(model->embed = pal_expect_tensor(tensors, ntensors,
-                                           "model.embed_tokens.weight", 2, V, D, -1, -1))) {
+    if (pal_expect_matrix(tensors, ntensors, "model.embed_tokens.weight", &model->embed, V, D) != 0) {
         pal_free_raws(tensors);
         goto fail;
     }
     if (model->use_position_embeddings) {
-        if (!(model->pos_embed = pal_expect_tensor(
-                  tensors, ntensors, "model.pos_embed.weight", 2,
-                  model->max_position_embeddings, D, -1, -1))) {
+        if (pal_expect_matrix(tensors, ntensors, "model.pos_embed.weight", &model->pos_embed,
+                              model->max_position_embeddings, D) != 0) {
             pal_free_raws(tensors);
             goto fail;
         }
     }
     if (model->use_write_selector) {
-        if (!(model->sel_w = pal_expect_tensor(tensors, ntensors,
-                                               "model.write_selector.weight", 2, H, D, -1, -1)) ||
-            !(model->sel_b = pal_expect_tensor(tensors, ntensors,
+        if (pal_expect_matrix(tensors, ntensors, "model.write_selector.weight",
+                              &model->sel_w, H, D) != 0 ||
+            !(model->sel_b = pal_expect_vector(tensors, ntensors,
                                                "model.write_selector.bias", 1, H, -1, -1, -1))) {
             pal_free_raws(tensors);
             goto fail;
         }
     }
-    if (!(model->lnf_w = pal_expect_tensor(tensors, ntensors, "model.norm.weight", 1, D, -1, -1, -1)) ||
-        !(model->lnf_b = pal_expect_tensor(tensors, ntensors, "model.norm.bias", 1, D, -1, -1, -1)) ||
-        !(model->lm_head = pal_expect_tensor(tensors, ntensors, "lm_head.weight", 2, V, D, -1, -1))) {
+    if (!(model->lnf_w = pal_expect_vector(tensors, ntensors, "model.norm.weight", 1, D, -1, -1, -1)) ||
+        !(model->lnf_b = pal_expect_vector(tensors, ntensors, "model.norm.bias", 1, D, -1, -1, -1)) ||
+        pal_expect_matrix(tensors, ntensors, "lm_head.weight", &model->lm_head, V, D) != 0) {
         pal_free_raws(tensors);
         goto fail;
     }
@@ -749,11 +966,11 @@ PalModel *pal_model_load(const char *path) {
     for (int i = 0; i < L; i++) {
         PalLayer *ly = &model->layers[i];
         char name[192];
-#define PAL_LAYER2(field, suffix, expected0, expected1)                                      \
+#define PAL_LAYERM(field, suffix, expected0, expected1)                                      \
     do {                                                                                     \
         snprintf(name, sizeof(name), "model.layers.%d.%s", i, suffix);                       \
-        if (!((field) = pal_expect_tensor(tensors, ntensors, name, 2, (expected0),           \
-                                          (expected1), -1, -1))) {                           \
+        if (pal_expect_matrix(tensors, ntensors, name, &(field), (expected0),                \
+                              (expected1)) != 0) {                                           \
             pal_free_raws(tensors);                                                          \
             goto fail;                                                                       \
         }                                                                                    \
@@ -761,7 +978,7 @@ PalModel *pal_model_load(const char *path) {
 #define PAL_LAYER1(field, suffix, expected0)                                                 \
     do {                                                                                     \
         snprintf(name, sizeof(name), "model.layers.%d.%s", i, suffix);                       \
-        if (!((field) = pal_expect_tensor(tensors, ntensors, name, 1, (expected0), -1, -1,   \
+        if (!((field) = pal_expect_vector(tensors, ntensors, name, 1, (expected0), -1, -1,   \
                                           -1))) {                                            \
             pal_free_raws(tensors);                                                          \
             goto fail;                                                                       \
@@ -771,20 +988,20 @@ PalModel *pal_model_load(const char *path) {
         PAL_LAYER1(ly->ln1_b, "input_layernorm.bias", D);
         PAL_LAYER1(ly->ln2_w, "post_attention_layernorm.weight", D);
         PAL_LAYER1(ly->ln2_b, "post_attention_layernorm.bias", D);
-        PAL_LAYER2(ly->q_w, "self_attn.q_proj.weight", D, D);
-        PAL_LAYER2(ly->k_w, "self_attn.k_proj.weight", D, D);
-        PAL_LAYER2(ly->v_w, "self_attn.v_proj.weight", D, D);
-        PAL_LAYER2(ly->o_w, "self_attn.o_proj.weight", D, D);
-        PAL_LAYER2(ly->g_w, "self_attn.g_proj.weight", H, D);
+        PAL_LAYERM(ly->q_w, "self_attn.q_proj.weight", D, D);
+        PAL_LAYERM(ly->k_w, "self_attn.k_proj.weight", D, D);
+        PAL_LAYERM(ly->v_w, "self_attn.v_proj.weight", D, D);
+        PAL_LAYERM(ly->o_w, "self_attn.o_proj.weight", D, D);
+        PAL_LAYERM(ly->g_w, "self_attn.g_proj.weight", H, D);
         PAL_LAYER1(ly->g_b, "self_attn.g_proj.bias", H);
-        PAL_LAYER2(ly->w_w, "self_attn.w_proj.weight", H, D);
+        PAL_LAYERM(ly->w_w, "self_attn.w_proj.weight", H, D);
         PAL_LAYER1(ly->w_b, "self_attn.w_proj.bias", H);
-        PAL_LAYER2(ly->fc1_w, "mlp.fc1.weight", FF, D);
+        PAL_LAYERM(ly->fc1_w, "mlp.fc1.weight", FF, D);
         PAL_LAYER1(ly->fc1_b, "mlp.fc1.bias", FF);
-        PAL_LAYER2(ly->fc2_w, "mlp.fc2.weight", D, FF);
+        PAL_LAYERM(ly->fc2_w, "mlp.fc2.weight", D, FF);
         PAL_LAYER1(ly->fc2_b, "mlp.fc2.bias", D);
 #undef PAL_LAYER1
-#undef PAL_LAYER2
+#undef PAL_LAYERM
     }
     pal_free_raws(tensors);
     free(header);
@@ -793,7 +1010,8 @@ PalModel *pal_model_load(const char *path) {
 
 fail:
     free(model->layers);
-    free(model->storage);
+    free(model->fstorage);
+    free(model->qstorage);
     free(model);
     free(header);
     free(file);
@@ -1268,14 +1486,114 @@ static void pal_layernorm(const float *x, const float *w, const float *b, float 
     }
 }
 
+#if PAL_HAVE_AVX2
+static inline float pal_hsum_avx2(__m256 v) {
+    __m128 lo = _mm256_castps256_ps128(v);
+    __m128 hi = _mm256_extractf128_ps(v, 1);
+    __m128 sum = _mm_add_ps(lo, hi);
+    sum = _mm_hadd_ps(sum, sum);
+    sum = _mm_hadd_ps(sum, sum);
+    return _mm_cvtss_f32(sum);
+}
+#endif
+
+static inline float pal_dot_f32(const float *a, const float *b, int n) {
+    int i = 0;
+    float acc = 0.0f;
+#if PAL_HAVE_AVX2
+    __m256 vacc = _mm256_setzero_ps();
+    for (; i + 8 <= n; i += 8) {
+        vacc = _mm256_add_ps(vacc, _mm256_mul_ps(_mm256_loadu_ps(a + i), _mm256_loadu_ps(b + i)));
+    }
+    acc = pal_hsum_avx2(vacc);
+#elif PAL_HAVE_NEON
+    float32x4_t vacc = vdupq_n_f32(0.0f);
+    for (; i + 4 <= n; i += 4) {
+        vacc = vmlaq_f32(vacc, vld1q_f32(a + i), vld1q_f32(b + i));
+    }
+#if defined(__aarch64__)
+    acc = vaddvq_f32(vacc);
+#else
+    float tmp[4];
+    vst1q_f32(tmp, vacc);
+    acc = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+#endif
+#endif
+    for (; i < n; i++) acc += a[i] * b[i];
+    return acc;
+}
+
+static inline float pal_dot_i8(const int8_t *q, const float *x, int n) {
+    int i = 0;
+    float acc = 0.0f;
+#if PAL_HAVE_AVX2
+    __m256 vacc = _mm256_setzero_ps();
+    for (; i + 8 <= n; i += 8) {
+        __m128i bytes = _mm_loadl_epi64((const __m128i *)(const void *)(q + i));
+        __m256 vf = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(bytes));
+        vacc = _mm256_add_ps(vacc, _mm256_mul_ps(vf, _mm256_loadu_ps(x + i)));
+    }
+    acc = pal_hsum_avx2(vacc);
+#elif PAL_HAVE_NEON
+    float32x4_t vacc = vdupq_n_f32(0.0f);
+    for (; i + 8 <= n; i += 8) {
+        int16x8_t q16 = vmovl_s8(vld1_s8(q + i));
+        float32x4_t lo = vcvtq_f32_s32(vmovl_s16(vget_low_s16(q16)));
+        float32x4_t hi = vcvtq_f32_s32(vmovl_s16(vget_high_s16(q16)));
+        vacc = vmlaq_f32(vacc, lo, vld1q_f32(x + i));
+        vacc = vmlaq_f32(vacc, hi, vld1q_f32(x + i + 4));
+    }
+#if defined(__aarch64__)
+    acc = vaddvq_f32(vacc);
+#else
+    float tmp[4];
+    vst1q_f32(tmp, vacc);
+    acc = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+#endif
+#endif
+    for (; i < n; i++) acc += (float)q[i] * x[i];
+    return acc;
+}
+
 /* y[o] = (W @ x)[o] + (b ? b[o] : 0), W is row-major [out_dim, in_dim]. */
-static void pal_matvec(const float *W, const float *x, const float *b, float *y,
-                       int out_dim, int in_dim) {
-    for (int o = 0; o < out_dim; o++) {
-        const float *row = W + (size_t)o * (size_t)in_dim;
-        float acc = b ? b[o] : 0.0f;
-        for (int i = 0; i < in_dim; i++) acc += row[i] * x[i];
-        y[o] = acc;
+static void pal_matvec(const PalMatrix *W, const float *x, const float *b, float *y) {
+    const int rows = W->rows;
+    const int cols = W->cols;
+    if (!W->quantized) {
+        for (int o = 0; o < rows; o++) {
+            const float *row = W->f + (size_t)o * (size_t)cols;
+            float acc = pal_dot_f32(row, x, cols);
+            y[o] = acc + (b ? b[o] : 0.0f);
+        }
+    } else {
+        for (int o = 0; o < rows; o++) {
+            const int8_t *row = W->q + (size_t)o * (size_t)cols;
+            float acc = W->scale[o] * pal_dot_i8(row, x, cols);
+            y[o] = acc + (b ? b[o] : 0.0f);
+        }
+    }
+}
+
+static void pal_embed_copy(const PalMatrix *W, int token, float *out) {
+    const int cols = W->cols;
+    if (!W->quantized) {
+        memcpy(out, W->f + (size_t)token * (size_t)cols, (size_t)cols * sizeof(float));
+    } else {
+        const int8_t *row = W->q + (size_t)token * (size_t)cols;
+        const float sc = W->scale[token];
+        for (int i = 0; i < cols; i++) out[i] = (float)row[i] * sc;
+    }
+}
+
+static void pal_embed_add(const PalMatrix *W, int token, float *out) {
+    const int cols = W->cols;
+    if (!W->quantized) {
+        const float *row = W->f + (size_t)token * (size_t)cols;
+        for (int i = 0; i < cols; i++) out[i] += row[i];
+    } else {
+        const int8_t *row = W->q + (size_t)token * (size_t)cols;
+        const float sc = W->scale[token];
+        for (int i = 0; i < cols; i++) out[i] += (float)row[i] * sc;
     }
 }
 
@@ -1344,23 +1662,20 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits) {
     float *gvec = state->gvec;
     float *wvec = state->wvec;
 
-    memcpy(h, model->embed + (size_t)token * (size_t)D, (size_t)D * sizeof(float));
+    pal_embed_copy(&model->embed, token, h);
 
     /* The selector sees the raw token embedding (before position addition), as
      * in PalimpsestModel.forward/stream. */
     if (model->use_write_selector) {
+        pal_matvec(&model->sel_w, h, model->sel_b, sel);
         for (int j = 0; j < H; j++) {
-            const float *row = model->sel_w + (size_t)j * (size_t)D;
-            float acc = model->sel_b[j];
-            for (int i = 0; i < D; i++) acc += row[i] * h[i];
-            float s = pal_sigmoid(acc);
+            float s = pal_sigmoid(sel[j]);
             if (model->hard_write_selector) s = s > 0.5f ? 1.0f : 0.0f;
             sel[j] = s;
         }
     }
     if (model->use_position_embeddings) {
-        const float *pe = model->pos_embed + (size_t)state->position * (size_t)D;
-        for (int i = 0; i < D; i++) h[i] += pe[i];
+        pal_embed_add(&model->pos_embed, (int)state->position, h);
     }
 
     for (int l = 0; l < model->n_layer; l++) {
@@ -1370,18 +1685,27 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits) {
         float *prev = base + (size_t)H * (size_t)dh * (size_t)dh;
 
         pal_layernorm(h, ly->ln1_w, ly->ln1_b, xnorm, D, eps);
-        pal_matvec(ly->q_w, xnorm, NULL, q, D, D);
-        pal_matvec(ly->k_w, xnorm, NULL, k, D, D);
-        pal_matvec(ly->v_w, xnorm, NULL, v, D, D);
+        pal_matvec(&ly->q_w, xnorm, NULL, q);
+        pal_matvec(&ly->k_w, xnorm, NULL, k);
+        pal_matvec(&ly->v_w, xnorm, NULL, v);
+        if (model->rule != PAL_RULE_HEBBIAN) {
+            /* Delta rules use F.normalize(k, dim=-1) on each head; `prev`
+             * carries this normalized key for the next token's write. */
+            for (int j = 0; j < H; j++) {
+                float *kj = k + (size_t)j * (size_t)dh;
+                double ss = 0.0;
+                for (int d = 0; d < dh; d++) ss += (double)kj[d] * (double)kj[d];
+                float norm = sqrtf((float)ss);
+                float denom = norm > 1e-12f ? norm : 1e-12f;
+                float inv = 1.0f / denom;
+                for (int d = 0; d < dh; d++) kj[d] *= inv;
+            }
+        }
+        pal_matvec(&ly->g_w, xnorm, ly->g_b, gvec);
+        pal_matvec(&ly->w_w, xnorm, ly->w_b, wvec);
         for (int j = 0; j < H; j++) {
-            const float *row = ly->g_w + (size_t)j * (size_t)D;
-            float acc = ly->g_b[j];
-            for (int i = 0; i < D; i++) acc += row[i] * xnorm[i];
-            gvec[j] = pal_sigmoid(acc);
-            row = ly->w_w + (size_t)j * (size_t)D;
-            acc = ly->w_b[j];
-            for (int i = 0; i < D; i++) acc += row[i] * xnorm[i];
-            float wv = pal_sigmoid(acc);
+            gvec[j] = pal_sigmoid(gvec[j]);
+            float wv = pal_sigmoid(wvec[j]);
             if (model->use_write_selector) wv *= sel[j];
             wvec[j] = wv;
         }
@@ -1394,33 +1718,178 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits) {
             float *pj = prev + (size_t)j * (size_t)dh;
             float g = gvec[j];
             float wv = wvec[j];
-            float qkprev = 0.0f;
-            for (int d = 0; d < dh; d++) qkprev += qj[d] * pj[d];
-            float intra = wv * qkprev;
-            for (int d = 0; d < dh; d++) {
-                const float *row = Sj + (size_t)d * (size_t)dh;
-                float dot = 0.0f;
-                for (int e = 0; e < dh; e++) dot += row[e] * qj[e];
-                yj[d] = g * dot + intra * vj[d];
-            }
-            for (int d = 0; d < dh; d++) {
-                float *row = Sj + (size_t)d * (size_t)dh;
-                float coeff = wv * vj[d];
-                for (int e = 0; e < dh; e++) row[e] = g * row[e] + coeff * pj[e];
+            if (model->rule == PAL_RULE_HEBBIAN) {
+                float qkprev = 0.0f;
+                for (int d = 0; d < dh; d++) qkprev += qj[d] * pj[d];
+                float intra = wv * qkprev;
+                for (int d = 0; d < dh; d++) {
+                    const float *row = Sj + (size_t)d * (size_t)dh;
+                    float dot = 0.0f;
+                    for (int e = 0; e < dh; e++) dot += row[e] * qj[e];
+                    yj[d] = g * dot + intra * vj[d];
+                }
+                for (int d = 0; d < dh; d++) {
+                    float *row = Sj + (size_t)d * (size_t)dh;
+                    float coeff = wv * vj[d];
+                    for (int e = 0; e < dh; e++) row[e] = g * row[e] + coeff * pj[e];
+                }
+            } else {
+                /* Exact per-token delta recurrence (oracle in scan_delta):
+                 *   S <- a*S; err = v - S prev; S <- S + w * err outer prev;
+                 *   y = S q; prev <- normalized current key.
+                 * For delta a = 1; for gated-delta a = retention gate g. */
+                float a = model->rule == PAL_RULE_GATED_DELTA ? g : 1.0f;
+                for (int d = 0; d < dh; d++) {
+                    float *row = Sj + (size_t)d * (size_t)dh;
+                    for (int e = 0; e < dh; e++) row[e] *= a;
+                }
+                for (int d = 0; d < dh; d++) {
+                    float *row = Sj + (size_t)d * (size_t)dh;
+                    float dot = 0.0f;
+                    for (int e = 0; e < dh; e++) dot += row[e] * pj[e];
+                    float err = vj[d] - dot;
+                    float coeff = wv * err;
+                    for (int e = 0; e < dh; e++) row[e] += coeff * pj[e];
+                }
+                for (int d = 0; d < dh; d++) {
+                    const float *row = Sj + (size_t)d * (size_t)dh;
+                    float dot = 0.0f;
+                    for (int e = 0; e < dh; e++) dot += row[e] * qj[e];
+                    yj[d] = dot;
+                }
             }
             memcpy(pj, kj, (size_t)dh * sizeof(float));
         }
-        pal_matvec(ly->o_w, y, NULL, proj, D, D);
+        pal_matvec(&ly->o_w, y, NULL, proj);
         for (int i = 0; i < D; i++) h[i] += proj[i];
 
         pal_layernorm(h, ly->ln2_w, ly->ln2_b, xnorm, D, eps);
-        pal_matvec(ly->fc1_w, xnorm, ly->fc1_b, hidden, FF, D);
+        pal_matvec(&ly->fc1_w, xnorm, ly->fc1_b, hidden);
         pal_activate(hidden, FF, model->act_gelu);
-        pal_matvec(ly->fc2_w, hidden, ly->fc2_b, proj, D, FF);
+        pal_matvec(&ly->fc2_w, hidden, ly->fc2_b, proj);
         for (int i = 0; i < D; i++) h[i] += proj[i];
     }
     pal_layernorm(h, model->lnf_w, model->lnf_b, xnorm, D, eps);
-    pal_matvec(model->lm_head, xnorm, NULL, logits, model->vocab_size, D);
+    pal_matvec(&model->lm_head, xnorm, NULL, logits);
     state->position++;
     return 0;
+}
+
+typedef struct {
+    float score;
+    int idx;
+} PalSampleItem;
+
+static int pal_sample_cmp(const void *a, const void *b) {
+    const PalSampleItem *x = (const PalSampleItem *)a;
+    const PalSampleItem *y = (const PalSampleItem *)b;
+    if (x->score > y->score) return -1;
+    if (x->score < y->score) return 1;
+    return x->idx < y->idx ? -1 : (x->idx > y->idx ? 1 : 0);
+}
+
+static uint64_t pal_rng_next(uint64_t *state) {
+    uint64_t x = *state;
+    x ^= x >> 12;
+    x ^= x << 25;
+    x ^= x >> 27;
+    *state = x;
+    return x * 2685821657736338717ULL;
+}
+
+int pal_sample(const float *logits, int n, float temperature, int top_k, float top_p,
+               uint64_t *rng_state) {
+    pal_clear_error();
+    if (!logits || n <= 0) {
+        pal_errorf("logits are empty");
+        return -1;
+    }
+    if (!(temperature > 0.0f) || top_k == 1) return pal_argmax(logits, n);
+    if (!rng_state) {
+        pal_errorf("rng_state is required for sampling");
+        return -1;
+    }
+    if (*rng_state == 0) *rng_state = 0x9E3779B97F4A7C15ULL;
+    PalSampleItem *items = (PalSampleItem *)malloc((size_t)n * sizeof(PalSampleItem));
+    if (!items) {
+        pal_errorf("out of memory sampling");
+        return -1;
+    }
+    float inv_temp = 1.0f / temperature;
+    for (int i = 0; i < n; i++) {
+        float s = logits[i] * inv_temp;
+        if (isnan(s)) s = -INFINITY;
+        items[i].score = s;
+        items[i].idx = i;
+    }
+    qsort(items, (size_t)n, sizeof(PalSampleItem), pal_sample_cmp);
+    if (items[0].score == -INFINITY) {
+        free(items);
+        pal_errorf("all candidate logits are non-finite");
+        return -1;
+    }
+    int m = n;
+    if (top_k > 0 && top_k < m) m = top_k;
+    double *probs = (double *)malloc((size_t)m * sizeof(double));
+    if (!probs) {
+        free(items);
+        pal_errorf("out of memory sampling");
+        return -1;
+    }
+    double max_score = (double)items[0].score;
+    double sum = 0.0;
+    for (int i = 0; i < m; i++) {
+        probs[i] = exp((double)items[i].score - max_score);
+        sum += probs[i];
+    }
+    int keep = m;
+    if (top_p > 0.0f && top_p < 1.0f && sum > 0.0) {
+        double cumulative = 0.0;
+        keep = m;
+        for (int i = 0; i < m; i++) {
+            cumulative += probs[i] / sum;
+            if (cumulative >= (double)top_p) {
+                keep = i + 1;
+                break;
+            }
+        }
+    }
+    double kept_sum = 0.0;
+    for (int i = 0; i < keep; i++) kept_sum += probs[i];
+    double u = (double)(pal_rng_next(rng_state) >> 11) * (1.0 / 9007199254740992.0);
+    double target = u * kept_sum;
+    double cumulative = 0.0;
+    int chosen = items[keep - 1].idx;
+    for (int i = 0; i < keep; i++) {
+        cumulative += probs[i];
+        if (cumulative > target) {
+            chosen = items[i].idx;
+            break;
+        }
+    }
+    free(probs);
+    free(items);
+    return chosen;
+}
+
+int pal_byte_tokenize(const char *text, size_t text_len, int vocab_size, int *out,
+                      int out_cap) {
+    pal_clear_error();
+    if (text_len > (size_t)INT_MAX || text_len > (size_t)out_cap) {
+        pal_errorf("text is too long for output buffer");
+        return -1;
+    }
+    if (text_len > 0 && (!text || !out)) {
+        pal_errorf("text and output buffer are required");
+        return -1;
+    }
+    for (size_t i = 0; i < text_len; i++) {
+        int tok = (int)(unsigned char)text[i];
+        if (tok >= vocab_size) {
+            pal_errorf("byte %d cannot be represented in vocab_size %d", tok, vocab_size);
+            return -1;
+        }
+        out[i] = tok;
+    }
+    return (int)text_len;
 }

@@ -84,18 +84,26 @@ torch-saved state files still load through the same call.
 ## Native CPU runtime (no Python at inference)
 
 For an always-on CPU/edge path, export a single-file `PALMDL1` model and run it
-with the dependency-free C11 runtime. Only `rule="hebbian"` is supported in
-runtime v1; delta / gated-delta exports raise `ValueError`.
+with the dependency-free C11 runtime. It executes `rule="hebbian"`, `"delta"`,
+and `"gated-delta"` (`"legacy-delta"` raises `ValueError`), supports fp32 or
+per-row int8 weights, scalar / AVX2 / NEON kernels selected at compile time, and
+a built-in byte tokenizer + sampler.
 
 ```python
-model.save_portable("model.plm")
-state.save("session.palstate")     # same portable state the C runtime reads
+model.save_portable("model.plm")                       # fp32 PALMDL1
+model.save_portable("model-int8.plm", quantize="int8")  # ~4x smaller, weight-only
+state.save("session.palstate")                         # same PALSTS1 state C reads
 ```
 
 ```bash
 cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
    -lm -o palimpsest_cli
+
+# bundled trained 464k byte-level TinyStories demo (0.49 MB int8)
+./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
+    --text "Once upon a time" --max-new 200 --temperature 0.8 --top-k 40 \
+    --top-p 0.95 --seed 1
 
 ./palimpsest_cli info model.plm
 ./palimpsest_cli logits model.plm --tokens 84,104,101 --out logits.f32
@@ -104,15 +112,24 @@ cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
     --state-in session.palstate --state-out next.palstate
 ./palimpsest_cli bench model.plm --tokens 84,104,101 --steps 300
 python examples/native_runtime.py --steps 50
+python examples/native_runtime.py \
+    --plm models/palimpsest-tiny-stories/model-int8.plm \
+    --talk "Once upon a time" --max-new 160 --seed 1
 ```
 
-The CLI consumes token ids (for a byte-level model, UTF-8 byte values). The C
-runtime matches PyTorch's Hebbian per-token recurrence within fp32 rounding
-(~`1e-6` logits in the test configs), and `PALSTS1` state moves both ways
-between Python and C. It is a scalar, single-thread, fp32, batch-1 foundation:
-no phone timing, no trained-model quality claim, no delta rules. Formats,
-measured desktop-CPU numbers, and Android cross-compile notes are in
-[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
+The CLI accepts token ids (`--tokens`, for a byte model UTF-8 byte values) or
+text (`--text` / `--text-file`, encoded as raw UTF-8 bytes in C). `generate` is
+greedy by default; `talk` and `generate --temperature > 0` sample with
+temperature, top-k, and top-p. The C runtime matches PyTorch's per-token
+recurrence for Hebbian, delta, and gated-delta within fp32 rounding (`~1e-6`
+logits in tests), and `PALSTS1` state moves both ways between Python and C.
+
+Android cross-compiles are tested with NDK r27c for `arm64-v8a` (NEON) and
+`x86_64` (scalar), and a Wear OS x86_64 emulator run is recorded in the
+evidence (no real-phone timing claimed). The bundled demo is a small
+464k-parameter byte model trained on TinyStories, not a frontier LLM. Formats,
+measured desktop and emulator numbers, Android/Termux instructions, and limits
+are in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 
 ## Train
 

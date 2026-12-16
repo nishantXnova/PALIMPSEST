@@ -1,15 +1,24 @@
 """Export a model and run it with the dependency-free C native runtime.
 
     python examples/native_runtime.py                    # tiny random model demo
-    python examples/native_runtime.py --model-dir runs/base \
-        --tokens "Once upon a time" --steps 500
+    python examples/native_runtime.py --model-dir runs/base --steps 500
+    python examples/native_runtime.py \
+        --plm models/palimpsest-tiny-stories/model-int8.plm \
+        --talk "Once upon a time" --max-new 200
 
-This demonstrates the edge path end to end on CPU: portable PALMDL1 export,
-compiling the single-file C runtime, logit parity with PyTorch token-by-token
-streaming, greedy-generation parity, ``PALSTS1`` state hand-off in both
-directions, and a single-thread native decode timing.  The default model is
-randomly initialised to keep the demo quick; pass ``--model-dir`` for a trained
-``save_pretrained`` checkpoint.  It is a desktop-CPU demo, not a phone timing.
+The first form demonstrates the edge path end to end on CPU: portable PALMDL1
+export, compiling the single-file C runtime, logit parity with PyTorch
+token-by-token streaming, greedy-generation parity, ``PALSTS1`` state hand-off
+in both directions, and a single-thread native decode timing.  The default
+model is randomly initialised to keep the demo quick; pass ``--model-dir`` for
+a trained ``save_pretrained`` checkpoint.
+
+``--plm`` runs an already-exported portable model with the native runtime only
+(no PyTorch import path needed for inference); ``--talk PROMPT`` streams text
+with the in-C byte tokenizer and sampler.  Bundled demo model:
+``models/palimpsest-tiny-stories/model-int8.plm`` (464k parameters, trained on
+TinyStories; see its README for quality and limits).  It is a desktop-CPU
+demo, not a phone timing.
 """
 
 from __future__ import annotations
@@ -34,6 +43,7 @@ from palimpsest_ai import (  # noqa: E402
     PalimpsestConfig,
     PalimpsestForCausalLM,
     PalimpsestState,
+    loads_portable,
 )
 
 
@@ -60,19 +70,109 @@ def parse_tokens(text: str) -> list[int]:
     return [int(part) for part in text.split(",") if part.strip()]
 
 
+def compile_native(compiler: str, out_path: Path) -> None:
+    run(
+        [
+            compiler,
+            "-O3",
+            "-std=c11",
+            "-o",
+            str(out_path),
+            str(ROOT / "palimpsest_ai" / "c" / "palimpsest.c"),
+            str(ROOT / "palimpsest_ai" / "c" / "palimpsest_cli.c"),
+            "-lm",
+        ]
+    )
+
+
+def native_talk(exe: Path, plm: Path, args: argparse.Namespace) -> None:
+    proc = subprocess.run(
+        [
+            str(exe),
+            "talk",
+            str(plm),
+            "--text",
+            args.talk,
+            "--max-new",
+            str(args.max_new),
+            "--temperature",
+            str(args.temperature),
+            "--top-k",
+            str(args.top_k),
+            "--top-p",
+            str(args.top_p),
+            "--seed",
+            str(args.seed),
+        ],
+        capture_output=True,
+        timeout=120,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"native talk failed:\n{proc.stderr.decode('utf-8', 'replace')}")
+    print("native talk output:")
+    print(proc.stdout.decode("utf-8", errors="replace"))
+
+
+def run_plm_mode(args: argparse.Namespace, compiler: str) -> int:
+    plm = Path(args.plm)
+    if not plm.is_file():
+        print(f"model file not found: {plm}", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="pal-native-") as tmp:
+        exe = Path(tmp) / ("palimpsest_cli.exe" if os.name == "nt" else "palimpsest_cli")
+        compile_native(compiler, exe)
+        info = run([str(exe), "info", str(plm)]).stdout
+        print(f"model: {plm} ({plm.stat().st_size / 1e6:.2f} MB)")
+        print("native info:")
+        for line in info.strip().splitlines():
+            print(f"  {line}")
+        if args.talk:
+            native_talk(exe, plm, args)
+        bench_tokens = args.tokens or ",".join(
+            str(b) for b in (args.talk or "The lamp was ").encode("utf-8")[:8]
+        )
+        bench = run(
+            [
+                str(exe),
+                "bench",
+                str(plm),
+                "--tokens",
+                bench_tokens,
+                "--steps",
+                str(args.steps),
+                "--warmup",
+                "16",
+            ]
+        ).stdout.strip()
+        print(f"native dev-CPU decode: {bench}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model-dir", help="a save_pretrained checkpoint directory")
+    ap.add_argument("--plm", help="run an existing PALMDL1 file (no Python parity step)")
     ap.add_argument("--tokens", help="comma-separated token ids (default: byte prompt)")
+    ap.add_argument("--talk", help="prompt text for native byte-tokenizer generation")
+    ap.add_argument("--temperature", type=float, default=0.8)
+    ap.add_argument("--top-k", type=int, default=40)
+    ap.add_argument("--top-p", type=float, default=0.95)
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--quantize", choices=("fp32", "int8"), default="fp32")
     ap.add_argument("--max-new", type=int, default=8)
     ap.add_argument("--steps", type=int, default=200, help="benchmark decode steps")
     ap.add_argument("--cc", help="C compiler (default: cc/gcc/clang on PATH)")
     args = ap.parse_args()
+    if args.plm and args.model_dir:
+        ap.error("use either --plm or --model-dir, not both")
 
     compiler = find_compiler(args.cc)
     if not compiler:
         print("No C compiler found (need cc, gcc, or clang).", file=sys.stderr)
         return 2
+
+    if args.plm:
+        return run_plm_mode(args, compiler)
 
     if args.model_dir:
         model = PalimpsestForCausalLM.from_pretrained(args.model_dir).eval()
@@ -112,18 +212,12 @@ def main() -> int:
         tmp_path = Path(tmp)
         plm = tmp_path / "model.plm"
         exe = tmp_path / ("palimpsest_cli.exe" if os.name == "nt" else "palimpsest_cli")
-        model.save_portable(plm)
-        build_cmd = [
-            compiler,
-            "-O3",
-            "-std=c11",
-            "-o",
-            str(exe),
-            str(ROOT / "palimpsest_ai" / "c" / "palimpsest.c"),
-            str(ROOT / "palimpsest_ai" / "c" / "palimpsest_cli.c"),
-            "-lm",
-        ]
-        run(build_cmd)
+        if args.quantize == "int8":
+            model.save_portable(plm, quantize="int8")
+            model = loads_portable(plm.read_bytes()).eval()
+        else:
+            model.save_portable(plm)
+        compile_native(compiler, exe)
         print(f"compiled: {os.path.basename(exe)} ({plm.stat().st_size / 1e6:.2f} MB model file)")
 
         info = run([str(exe), "info", str(plm)]).stdout
@@ -212,7 +306,7 @@ def main() -> int:
             f"{handoff.position_offset}, continuation max|diff|={handoff_diff:.2e}"
         )
 
-        # 4) native decode timing (single-thread scalar; not a phone benchmark)
+        # 4) native decode timing (single-thread compiled kernel; not a phone benchmark)
         bench = run(
             [
                 str(exe),
@@ -227,6 +321,8 @@ def main() -> int:
             ]
         ).stdout.strip()
         print(f"native dev-CPU decode: {bench}")
+        if args.talk:
+            native_talk(exe, plm, args)
 
     return 0
 

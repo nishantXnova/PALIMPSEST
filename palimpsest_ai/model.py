@@ -430,18 +430,20 @@ class PalimpsestForCausalLM(nn.Module):
         torch.save(self.state_dict(), os.path.join(save_directory, "model.pt"))
         return save_directory
 
-    def save_portable(self, path: str) -> str:
+    def save_portable(self, path: str, *, quantize: str | bool | None = None) -> str:
         """Export one self-contained ``PALMDL1`` file for the native C runtime.
 
-        Weights are stored as little-endian float32 with a JSON architecture
-        header and CRC32.  No pickle, PyTorch, or Python is needed to load it:
-        compile ``palimpsest_ai/c/palimpsest.c`` and run on CPU/Android.  Only
-        the Hebbian rule is supported by native runtime v1; delta rules raise
-        ``ValueError`` rather than exporting a file the runtime cannot execute.
+        Weights are stored with a JSON architecture header and CRC32.  By
+        default tensors are little-endian float32; pass ``quantize="int8"`` to
+        store 2-D matrices as per-row symmetric int8 (about 4x smaller).  No
+        pickle, PyTorch, or Python is needed to load it: compile
+        ``palimpsest_ai/c/palimpsest.c`` and run on CPU/Android.  The native
+        runtime executes the Hebbian, delta and gated-delta rules;
+        ``legacy-delta`` raises ``ValueError``.
         """
         from .portable import export_portable
 
-        return export_portable(self, path)
+        return export_portable(self, path, quantize=quantize)
 
     @classmethod
     def from_pretrained(

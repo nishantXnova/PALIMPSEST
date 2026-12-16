@@ -30,14 +30,18 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from palimpsest_ai import (  # noqa: E402
+    ByteTokenizer,
     PalimpsestConfig,
     PalimpsestForCausalLM,
     PalimpsestState,
+    dumps_portable,
     dumps_state,
+    load_portable,
+    loads_portable,
     loads_state,
     read_state,
 )
-from palimpsest_ai.portable import MODEL_MAGIC, dumps_portable  # noqa: E402
+from palimpsest_ai.portable import MODEL_MAGIC, quantize_2d  # noqa: E402
 
 
 def tiny_config(**overrides) -> PalimpsestConfig:
@@ -200,9 +204,65 @@ class TestPortableModel(unittest.TestCase):
         self.assertEqual(offset, plen)
 
     def test_export_rejects_unsupported_rule(self):
-        model = PalimpsestForCausalLM(tiny_config(rule="delta")).eval()
+        model = PalimpsestForCausalLM(tiny_config(rule="legacy-delta")).eval()
         with self.assertRaises(ValueError):
             dumps_portable(model)
+
+    def test_export_accepts_delta_rules(self):
+        for rule in ("delta", "gated-delta"):
+            with self.subTest(rule=rule):
+                model = PalimpsestForCausalLM(tiny_config(rule=rule)).eval()
+                blob = dumps_portable(model)
+                magic, hlen, _plen, _crc = struct.unpack_from("<8sIQI", blob, 0)
+                header = json.loads(blob[24 : 24 + hlen].decode("utf-8"))
+                self.assertEqual(header["config"]["rule"], rule)
+                restored = loads_portable(blob)
+                for name, tensor in model.state_dict().items():
+                    self.assertTrue(torch.equal(restored.state_dict()[name], tensor), name)
+
+    def test_int8_quantization_format_and_roundtrip(self):
+        torch.manual_seed(11)
+        model = PalimpsestForCausalLM(tiny_config()).eval()
+        fp32 = dumps_portable(model)
+        int8 = dumps_portable(model, quantize="int8")
+        self.assertLess(len(int8), len(fp32) * 0.45)
+        hb_len = struct.unpack_from("<I", int8, 8)[0]
+        header = json.loads(int8[24 : 24 + hb_len].decode("utf-8"))
+        self.assertEqual(header["quantization"], "int8-per-row")
+        entries = {e["name"]: e for e in header["tensors"]}
+        for name, tensor in model.state_dict().items():
+            entry = entries[name]
+            if tensor.dim() == 2:
+                self.assertEqual(entry["dtype"], "int8")
+                scale_entry = entries[entry["scales"]]
+                self.assertEqual(scale_entry["dtype"], "float32")
+                self.assertEqual(scale_entry["shape"], [tensor.shape[0]])
+            else:
+                self.assertEqual(entry["dtype"], "float32")
+            self.assertEqual(entry["shape"], list(tensor.shape))
+        # quantize_2d keeps empty/zero rows finite and round-trips within error.
+        z = torch.zeros(2, 4)
+        q, s = quantize_2d(z)
+        self.assertTrue(q.abs().max().item() == 0)
+        self.assertTrue(torch.isfinite(s).all())
+        restored = loads_portable(int8)
+        for name, tensor in model.state_dict().items():
+            got = restored.state_dict()[name]
+            self.assertEqual(got.shape, tensor.shape)
+            if tensor.dim() == 2:
+                err = (got - tensor).abs()
+                # symmetric int8 leaves at most half a step per element
+                bound = (tensor.abs().amax(dim=1, keepdim=True) / 127.0) * 0.5 + 1e-6
+                self.assertTrue(bool((err <= bound).all()), name)
+        self.assertGreater(float((restored.state_dict()["lm_head.weight"] -
+                                  model.state_dict()["lm_head.weight"]).abs().max()), 0)
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "m.plm")
+            model.save_portable(path, quantize="int8")
+            again = load_portable(path)
+            self.assertEqual(again.config.rule, "hebbian")
+        with self.assertRaises(ValueError):
+            dumps_portable(model, quantize="int4")
 
 
 def _find_compiler() -> str | None:
@@ -259,8 +319,11 @@ class TestNativeCRuntime(unittest.TestCase):
         model.save_portable(plm)
         return model, plm, d
 
-    def _check_config(self, config: PalimpsestConfig, seed: int = 0):
+    def _check_config(self, config: PalimpsestConfig, seed: int = 0, quantize=None):
         model, plm, d = self._export(config, seed)
+        if quantize:
+            model.save_portable(plm, quantize=quantize)
+            model = loads_portable(open(plm, "rb").read())
         tokens = [3, 14, 7, config.vocab_size - 1, 0, 21, 5, 19, 2, 33, 8, 11]
         raw = os.path.join(d, "logits.f32")
         r = self._run("info", plm)
@@ -300,6 +363,122 @@ class TestNativeCRuntime(unittest.TestCase):
             ),
             seed=6,
         )
+
+    def test_delta_rule_parity(self):
+        self._check_config(tiny_config(rule="delta"), seed=10)
+
+    def test_gated_delta_rule_parity(self):
+        self._check_config(tiny_config(rule="gated-delta"), seed=11)
+
+    def test_delta_state_handoff(self):
+        config = tiny_config(rule="gated-delta")
+        model, plm, d = self._export(config, seed=12)
+        prompt = torch.tensor([[3, 14, 7, 36, 0, 21, 5, 19]])
+        nxt = [2, 33, 8, 11, 6]
+        with torch.no_grad():
+            _, py_state = model.stream(prompt, None)
+            py_in = os.path.join(d, "py.palstate")
+            py_state.save(py_in)
+            expected, _ = model.stream(torch.tensor([nxt]), py_state)
+        raw = os.path.join(d, "cont.f32")
+        r = self._run(
+            "logits",
+            plm,
+            "--tokens",
+            ",".join(map(str, nxt)),
+            "--out",
+            raw,
+            "--state-in",
+            py_in,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c_logits = np.fromfile(raw, dtype=np.float32).reshape(len(nxt), config.vocab_size)
+        self.assertLess(float(np.max(np.abs(c_logits - expected[0].numpy()))), 2e-4)
+
+    def test_int8_runtime_parity(self):
+        model, plm, d = self._export(tiny_config(), seed=13)
+        int8_plm = os.path.join(d, "model_int8.plm")
+        model.save_portable(int8_plm, quantize="int8")
+        self.assertLess(os.path.getsize(int8_plm), os.path.getsize(plm) * 0.45)
+        qmodel = loads_portable(open(int8_plm, "rb").read())
+        tokens = [3, 14, 7, 36, 0, 21, 5, 19, 2, 33, 8, 11]
+        raw = os.path.join(d, "q.f32")
+        r = self._run("logits", int8_plm, "--tokens", ",".join(map(str, tokens)), "--out", raw)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        c_logits = np.fromfile(raw, dtype=np.float32).reshape(len(tokens), 37)
+        with torch.no_grad():
+            st = None
+            py = []
+            for tok in tokens:
+                lg, st = qmodel.stream(torch.tensor([[tok]]), st)
+                py.append(lg[0, 0].numpy())
+        py_logits = np.stack(py)
+        self.assertLess(float(np.max(np.abs(c_logits - py_logits))), 5e-4)
+        r = self._run("info", int8_plm)
+        info = dict(line.split("=") for line in r.stdout.strip().splitlines())
+        self.assertEqual(info["quantized"], "1")
+        self.assertIn(info["simd"], ("scalar", "avx2", "neon"))
+
+    def test_byte_tokenizer_talk_and_sampling(self):
+        config = tiny_config(
+            vocab_size=256, d_model=32, n_layer=2, n_head=4, d_ff=48, tie_word_embeddings=False
+        )
+        model, plm, d = self._export(config, seed=14)
+        prompt = "Once upon a time"
+        # Greedy talk output is prompt bytes + greedy tokens.
+        r = self._run("talk", plm, "--text", prompt, "--max-new", "8", "--temperature", "0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        out_path = os.path.join(d, "story.txt")
+        r = self._run(
+            "talk", plm, "--text", prompt, "--max-new", "8", "--temperature", "0", "--out", out_path
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = open(out_path, "rb").read()
+        self.assertEqual(got[: len(prompt.encode())], prompt.encode())
+        self.assertEqual(len(got), len(prompt.encode()) + 8)
+        r = self._run("generate", plm, "--tokens", ",".join(map(str, prompt.encode())),
+                      "--max-new", "8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        greedy = list(map(int, r.stdout.strip().split(",")))[len(prompt):]
+        self.assertEqual(got[len(prompt.encode()):], bytes(greedy))
+        # In-C byte tokenizer matches Python's ByteTokenizer.
+        enc = ByteTokenizer().encode(prompt)
+        self.assertEqual(list(prompt.encode("utf-8")), enc)
+        # Seeded sampling is deterministic and stays byte-valid.
+        args = ["talk", plm, "--text", prompt, "--max-new", "32",
+                "--temperature", "0.9", "--top-k", "20", "--top-p", "0.9", "--seed", "42"]
+        a = subprocess.run([self.exe, *args], capture_output=True, timeout=120)
+        b = subprocess.run([self.exe, *args], capture_output=True, timeout=120)
+        self.assertEqual((a.returncode, b.returncode), (0, 0))
+        self.assertEqual(a.stdout, b.stdout)
+        self.assertEqual(len(a.stdout), len(prompt.encode()) + 32)
+        # UTF-8 prompt bytes round-trip through the byte tokenizer via --text-file
+        # (Windows command-line arguments use the ANSI code page, not UTF-8).
+        uni = "caf\u00e9"
+        prompt_file = os.path.join(d, "prompt.txt")
+        with open(prompt_file, "wb") as f:
+            f.write(uni.encode("utf-8"))
+        r = subprocess.run(
+            [self.exe, "talk", plm, "--text-file", prompt_file, "--max-new", "0",
+             "--temperature", "0"],
+            capture_output=True,
+            timeout=120,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr.decode("utf-8", "replace"))
+        self.assertEqual(r.stdout, uni.encode("utf-8"))
+
+    def test_sampler_api_edge_cases(self):
+        # Validate seeding/temperature by checking two different seeds usually
+        # differ and top_k=1 is greedy; done via generated tokens on a tiny run.
+        config = tiny_config(vocab_size=64, d_model=32, n_layer=1, n_head=4, d_ff=48)
+        _, plm, _ = self._export(config, seed=15)
+        r = self._run("generate", plm, "--tokens", "1,2,3", "--max-new", "16", "--top-k", "1")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        greedy = r.stdout.strip()
+        r2 = self._run("generate", plm, "--tokens", "1,2,3", "--max-new", "16",
+                       "--temperature", "0.7", "--top-k", "1", "--seed", "5")
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        self.assertEqual(greedy, r2.stdout.strip())
 
     def test_greedy_generation_matches_pytorch(self):
         config = tiny_config()

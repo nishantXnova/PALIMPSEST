@@ -158,17 +158,23 @@ precision), the 7.3M model holds **390.0 KiB** after **1,048,576** tokens, and
 peak allocation is **0.15 GiB**. At batch 1, T=1,024, it measures ~12K tok/s
 forward and ~14K tok/s streamed on that card.
 
-**Native CPU runtime (v1, Hebbian only).** The repository also ships a
-dependency-free C11 runtime (`palimpsest_ai/c/`) that runs exported `PALMDL1`
-models with constant-memory `PALSTS1` state, no Python/PyTorch/pickle. On a
-desktop i7-13650HX (single-thread, scalar, random untrained weights) it matches
-PyTorch fp32 logits within `3.4e-6` max abs diff and identical greedy tokens for
-the 7.3M default config, runs that config at a median **240.9 tok/s** decode
-(3×300 steps, logits included), and hand-offs state both ways within
-`~2e-6` logits. This is a runtime/format readiness result, **not** a phone
-benchmark, a trained-model quality result, or a speed comparison to attention.
-The runtime is batch-1, fp32, scalar, single-thread, and rejects delta rules;
-see [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md) and
+**Native CPU runtime (portability result, not a model-quality result).** The
+repository also ships a dependency-free C11 runtime (`palimpsest_ai/c/`) that
+runs exported `PALMDL1` models with constant-memory `PALSTS1` state, no
+Python/PyTorch/pickle. It executes the Hebbian, delta and gated-delta rules
+(`legacy-delta` is rejected), stores weights as fp32 or per-row int8 (~4x
+smaller), selects scalar / AVX2 / NEON kernels at compile time, and includes an
+in-C byte tokenizer and greedy/temperature/top-k/top-p sampler. On a desktop
+i7-13650HX with random untrained weights it matches PyTorch fp32 logits within
+fp32 rounding (100% argmax agreement, identical greedy tokens) and hand-offs
+state both ways within `~2e-5` continuation logits. The bundled
+463,892-parameter byte-level TinyStories demo is a small single-seed model
+(see [`models/palimpsest-tiny-stories/README.md`](../models/palimpsest-tiny-stories/README.md));
+its text output demonstrates the end-to-end runtime, not frontier quality.
+NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` and a Wear OS
+x86_64 emulator run are recorded; **no physical-phone timing** is claimed, and
+JNI/APK packaging remains future work. Format details, measured desktop and
+emulator numbers, and limits are in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md) and
 [`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md).
 
 ## Environmental note

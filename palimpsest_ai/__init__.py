@@ -24,7 +24,7 @@ from .model import (
     PalimpsestModelOutput,
     PalimpsestState,
 )
-from .portable import export_portable
+from .portable import dumps_portable, export_portable, load_portable, loads_portable
 from .state_io import (
     dumps_state,
     load_state,
@@ -49,8 +49,11 @@ __all__ = [
     "ByteTokenizer",
     "chunk_delta",
     "scan_delta",
+    "dumps_portable",
     "dumps_state",
     "export_portable",
+    "load_portable",
+    "loads_portable",
     "load_state",
     "loads_state",
     "read_state",
