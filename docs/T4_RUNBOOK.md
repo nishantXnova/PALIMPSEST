@@ -17,6 +17,8 @@ download. The measured-phases toggles default off: `RUN_SPEED=1 RUN_KERNEL=1`
 re-runs speed/memory, `RUN_SELECTOR=1` re-runs the failed frozen stage-2
 baseline, and `RUN_100M=1` runs the ~96.6M equal-FLOPs preset. Overrides live
 at the top of `scripts/t4_session.sh`.
+The default joint-selector run was first executed on 2026-12-16 (seed 0,
+`evidence/t4_2026-12-16/`): 1.00 at 256 → 1,048,576 tokens with no role labels.
 The manual version follows, step by step.
 
 Everything below is copy-paste in Colab with a **Tesla T4** runtime. All commands
@@ -58,12 +60,21 @@ the wins. These phases are already measured — skip them on a re-run.
 
 ## 2. Selector without the supervisor (20–40 min for one seed) — wall #5
 
-**Status: measured, and it fails.** The seed-0 run is in
+**Frozen stage-2 baseline: measured, and it fails.** The seed-0 run is in
 `evidence/t4_2026-12-14/`. The fp16 fix is confirmed — the gate moves — but the
 task-loss mask reaches only **0.659** oracle agreement and recall collapses
 past 4K (1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 / 1K / 4K /
 16K / 64K). Do not repeat this exact command expecting a win; it is the
-baseline for the next variant.
+baseline for the joint variant below.
+
+**Joint selector: measured positive, seed 0 (2026-12-16).**
+`evidence/t4_2026-12-16/` ran the joint command below and reached **1.00 at
+256 / 512 / 1K / 4K / 16K / 64K / 256K / 1,048,576 tokens** with no role labels,
+a 448 KB state, 20,363 steps, 57,645 tok/s, 1,109 MB train peak and 237–238 MB
+eval peak (23 min). The selector is unfrozen at step 5,090; `sel nv` falls from
+0.953 to ~0.01 while `sel v` stays 1.000, oracle agreement 0.62 → 1.00.
+Retention stays pinned (`--no-forget`). That is one seed: seeds 1–2 are the
+replication step. Raw log: `evidence/t4_2026-12-16/joint.log`.
 
 > **Why it failed.** Two measured causes. (1) Mask accuracy: 300 steps reach
 > 0.659 agreement with the token-role oracle, against 1.0000 for the supervised
@@ -130,8 +141,8 @@ task-loss stage-2 fit is still 0.25 at 1K / 0.03 at 4K; the threshold sweep is
 a measured negative and not needed. This is 119K CPU, not 10M T4 — do not quote
 it as a 10M result.
 
-The first paid T4 joint run, same seed and preset as the failed baseline so the
-comparison is clean (~40 min; no stage 2, no dense arms):
+The paid T4 joint run used seed 0 and the same preset as the failed baseline so
+the comparison is clean (~23 min measured; no stage 2, no dense arms):
 
 ```bash
 !python longdoc_qa.py --preset t4 --fp16 --equal-flops --k-curriculum \
@@ -145,10 +156,12 @@ comparison is clean (~40 min; no stage 2, no dense arms):
 ```
 
 Watch the `sel v / nv / acc` columns in the step log: the gate should separate
-within the first ~1–2K steps after `joint selector unfrozen`. Success condition
-is learning a gate that holds recall past 4K; only run the full length sweep
-after the gate separates. If `sel nv` stays flat or the task does not train,
-stop and paste the log — do not extend the run.
+within the first ~1–2K steps after `joint selector unfrozen`. On the 2026-12-16
+seed-0 run it separated by step 5,200 and held at `sel v 1.000 / nv ~0.01`.
+Success condition is learning a gate that holds recall past 4K; only run the
+full length sweep after the gate separates. If `sel nv` stays flat or the task
+does not train, stop and paste the log — do not extend the run. After seed 0
+holds, run seeds 1–2 with `JOINT_SEEDS=1,2`.
 
 ## 3. What to paste back
 
@@ -160,9 +173,10 @@ Paste the three logs (or the tail of each). The numbers to extract:
 | `runs/kernel.log` | scan / chunked / Triton / SDPA tok/s |
 | `runs/selector.log` | selector value/non-value gate, filler write, accuracy at every length, peak MB, wall clock |
 
-The 2026-12-13 speed and kernel logs are in `evidence/t4_2026-12-13/`, and the
-2026-12-14 selector re-run is in `evidence/t4_2026-12-14/`. A new run should
-paste the same three logs so the tables stay reproducible.
+The 2026-12-13 speed and kernel logs are in `evidence/t4_2026-12-13/`, the
+2026-12-14 frozen-selector re-run is in `evidence/t4_2026-12-14/`, and the
+2026-12-16 10M joint-selector run is in `evidence/t4_2026-12-16/`. A new run
+should paste the same logs so the tables stay reproducible.
 
 ## What not to run yet
 
@@ -185,12 +199,14 @@ separate output path, e.g. add `--window 64` to an existing command and report
 it as a distinct arm; its carried state grows by `2*W*d` fp32 values per layer
 (already included in the harness `state_kb`).
 
-The joint-selector path is implemented and CPU-smoked (`--joint-selector` +
-`--selector-shared` + `--straight-through-selector`): on the 119K CPU smoke it
-reaches 1.00 ± 0.00 at 64K over 3 seeds with no role labels and no
-`--no-forget` through 64K, versus 0.88 at 4K for the first per-head soft joint
-run and 0.03 at 4K for the frozen task-loss stage-2 fit. A seed-0 long-range
-follow-up with learned retention fades past 256K (0.06 at 1M); `--no-forget`
-restores 1.00 through 1M, so the 10M command keeps the pin. The 10M T4 run in
-section 2 is the next paid step; do not burn T4 time on another stage-2
-retrofit.
+The joint-selector path is implemented and measured on T4 at seed 0
+(`evidence/t4_2026-12-16/`: 1.00 at 256 → 1,048,576 tokens, one seed,
+`--no-forget` retained; the 3-seed 1M table still uses the supervised
+selector). The 119K CPU smoke behind it (`--joint-selector` +
+`--selector-shared` + `--straight-through-selector`) reaches 1.00 ± 0.00 at 64K
+over 3 seeds with no role labels and no `--no-forget` through 64K, versus 0.88
+at 4K for the first per-head soft joint run and 0.03 at 4K for the frozen
+task-loss stage-2 fit. A seed-0 long-range CPU follow-up with learned retention
+fades past 256K (0.06 at 1M); `--no-forget` restores 1.00 through 1M, so the
+10M command keeps the pin. Next: seeds 1–2 of that joint run, then the 100M
+preset. Do not burn T4 time on another stage-2 retrofit.

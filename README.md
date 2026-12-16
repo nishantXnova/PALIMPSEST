@@ -203,6 +203,9 @@ This is a **research preview**, not a benchmark win.
   steps, 3 seeds. It measures degradation outside the training window.
 - The 1M-token result is **exact-match recall on a synthetic task** with a
   supervised token-role selector and a key curriculum. It is not free-form QA.
+  A one-seed 10M T4 run of the joint selector drops the role labels and also
+  reaches 1.00 through 1M (retention pinned); the 3-seed table stays the
+  supervised-selector run.
 - The delta rule is an **overwrite fix, not a capacity win**; the capacity law is
   about `d` associations in a `d`-dimensional state.
 - The linear arm is **slower per token** and needs more training memory than the
@@ -293,6 +296,7 @@ publication scale.
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |
+| `evidence/t4_2026-12-16/` | raw T4 log for the 10M joint-selector run (no role labels, seed 0) |
 | `evidence/native_runtime_2026-12-15/` | desktop-CPU C runtime parity, hand-off and throughput JSON |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
@@ -465,7 +469,7 @@ concrete status. None is spun:
 |---|---|---|
 | short-context speed / training memory / fp16 | measured T4 table (`evidence/t4_2026-12-13/`); exact fp16-safe read projection and write-gate dtype | **open**: the fast step is 9% slower and 54 MB lighter; wins are 1M ingest (1.99×) and the fused kernel (129–160×); the chunk algebra stays fp32 because the unnormalised read overflows fp16 |
 | fixed-state capacity | capacity law measured (`capacity_frontier.py`), delta-rule overwrite fix, opt-in exact local-window hybrid (`--window W`) | **real limit** for arbitrary exact retention; fixed state cannot be lossless for unbounded T. `--window W` adds causal softmax over the last W tokens to the state read (zero new parameters, exact full/stream/ingest and padded-row parity in `tests/test_window_hybrid.py`) so local tokens are exact and only the unbounded tail is lossy; default off, not yet trained at scale |
-| unsupervised write policy / free-form QA | `--joint-selector` + `--selector-shared` + `--straight-through-selector`: shared token-role gate trained with a hard forward mask (STE) on the recall loss plus a label-free mean-write penalty; no role labels, and no `--no-forget` needed through 64K in the CPU run | **CPU win, T4 pending**: 119K smoke, 3 seeds, gate separation 0.993–1.000, **1.00 ± 0.00 at 64K** (0.98 ± 0.03 at 16K, 0.99 ± 0.01 at 32K) vs 0.02 ± 0.01 at 64K for the per-head soft joint gate; frozen stage-2 task-loss 0.25 at 1K / 0.03 at 4K. A seed-0 long-range CPU follow-up with learned retention holds to 128K, then dips (0.97 at 256K, 0.88 at 512K) and collapses at 1M (0.06); adding `--no-forget` restores 1.00 through 1M. 10M T4 joint run not executed; 1M headline still uses the supervised selector. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
+| unsupervised write policy / free-form QA | `--joint-selector` + `--selector-shared` + `--straight-through-selector`: shared token-role gate trained with a hard forward mask (STE) on the recall loss plus a label-free mean-write penalty; no role labels. Also run at the full 10M shape on a Colab T4 (seed 0, one seed; `evidence/t4_2026-12-16/`), keeping `--no-forget` | **10M positive, 1 seed**: CPU smoke (119K, 3 seeds) 1.00 ± 0.00 at 64K and gate separation 0.993–1.000; the 10M T4 joint arm reaches **1.00 at 256 → 1,048,576 tokens** with a 448 KB state (20,363 steps, 57,645 tok/s, 1,109 MB train / 238 MB eval peak). The frozen stage-2 task-loss fit remains a measured negative (0.659 agreement, collapse past 4K), the 3-seed 1M headline still uses the supervised selector, and the T4 joint result is single-seed with retention pinned. Free-form natural-language QA remains open: the long-doc task is synthetic one-token exact-match, not open-ended generation |
 | scale | `--preset 100m`: ~96.6M-param matched linear/dense arms, 1M lens, CPU-smoked (`evidence/preset_smokes_2026-12-15/`) | **not trained on a T4 yet**; the 50 GPU-hour ask and one-cell runner (`RUN_100M=1`) are ready |
 | padded batches | `LM.forward_padded(x, lengths)` and `forward_stream(..., lengths=...)` mask the write, freeze retention and hold `prev` at the last valid token on pads; parity tests for both arms | **closed and tested** (`tests/test_padded_batch.py`) for right-padded batches |
 
@@ -645,14 +649,14 @@ python kernel_bench.py --model --gpu --amp   # fast vs legacy, head mask, ingest
 python kernel_bench.py --gpu                 # scan vs chunked vs Triton vs SDPA
 ```
 
-## The selector: learnable in a controlled task, still supervised at 10M
+## The selector: learned in a controlled task and at 10M (one seed, T4)
 
-The one caveat that mattered most: the long-document result used a **supervised
-token-role selector** to decide which tokens enter the state. `learned_selector.py`
-deletes it and asks whether the write mask is learnable from the task loss. It
-is, on a controlled recall task. It is not yet at 10M: the T4 re-run below
-reaches only 0.659 oracle agreement and collapses past 4K, so the 1M result
-still uses the supervisor.
+The 3-seed long-document headline uses a **supervised token-role selector** to
+decide which tokens enter the state. `learned_selector.py` deletes it and asks
+whether the write mask is learnable from the task loss. It is, on a controlled
+recall task; and a jointly trained selector reaches 10M / 1M on a T4 with no
+role labels in a single seed (below). The 3-seed 1M table still uses the
+supervised selector.
 
 The task is streaming associative recall with frozen random keys and one-hot
 values — there is no learned value projection that can quietly zero out
@@ -698,10 +702,8 @@ oracle, against 1.0000 for the supervised fit, and still collapses past 4K
 (1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 / 1K / 4K / 16K / 64K).
 Calibration filler is 2,048 tokens, so the loss never rewards retaining a fact
 across 4K–1M, and the frozen model was co-adapted to a perfect mask.
-"Unsupervised at 10M" is a **measured negative** for the frozen stage-2 fit,
-not pending: the 1M result still uses the supervised selector, and a stage-2
-retrofit is not the path. The CPU joint recipe below is the next candidate,
-still unmeasured at 10M.
+"Unsupervised at 10M" from the frozen stage-2 fit is a **measured negative**;
+the joint recipe below was then trained at 10M and succeeded in one seed.
 
 A 119K CPU probe narrows this down. On the same frozen model, a BCE-fitted mask
 is 1.00 at every length through 4K, while the task-loss mask reaches 0.423
@@ -721,11 +723,21 @@ and 512K (0.88), and collapses at 1M (0.06), matching the carrying head's
 ~419K-token horizon; adding `--no-forget` to the same seed restores 1.00 through
 1M (32 samples per length). So the 1M recall of this recipe still relies on the
 retention pin. The frozen stage-2 task-loss fit remains 0.25 at 1K / 0.03 at
-4K, and the held-out threshold sweep was a measured negative. This is a 119K CPU
-recipe, not a scale result: the 10M T4 joint run has not been executed yet, and
-the 1M headline still uses the supervised selector. Evidence:
-`evidence/cpu_joint_selector_2026-12-15/` and
-`evidence/cpu_joint_shared_2026-12-15/`.
+4K, and the held-out threshold sweep was a measured negative.
+
+**At 10M on a T4 (seed 0, one seed; `evidence/t4_2026-12-16/`).** The same
+shared + straight-through joint recipe was run at the full 10M shape on a Colab
+Tesla T4 (`torch 2.14.1+cu130`, commit `7b7cc08`, 20,363 equal-FLOPs steps,
+1,377 s wall clock, `--no-forget` kept for the 1M range, no dense arms). The
+selector has no role labels; after unfreezing at step 5,090 its training-batch
+separation moves from `sel v 0.911 / nv 0.457` to `v 1.000 / nv ~0.01` (oracle
+agreement 0.62 → 1.00). The arm scores **1.00 at 256, 512, 1K, 4K, 16K, 64K,
+256K and 1,048,576 tokens** with a 448 KB state (9,819,769 params): 57,645
+tok/s training at 1,109 MB peak, eval peak 237–238 MB and 61.6K–135.3K tok/s,
+retention gates pinned at 1 (`--no-forget`), filler write 0.0000. This is a
+one-seed 10M result, not a replacement for the 3-seed table. Evidence:
+`evidence/cpu_joint_selector_2026-12-15/`,
+`evidence/cpu_joint_shared_2026-12-15/`, `evidence/t4_2026-12-16/`.
 
 ## Long-document QA: the decisive 10M-vs-50M protocol
 
@@ -859,6 +871,14 @@ been re-run on this commit; the Palimpsest row reproduces at `1.00 ± 0.00`.
 Training took 1,052 / 1,113 / 1,081 s for seeds 0–2 (~17–19 min each, ~54 min
 for the three), and the selector's non-value output stayed at `6e-6`–`1e-5`
 with measured filler write `0.0000` at every layer on every seed.
+
+**No-supervisor follow-up (seed 0, one seed, T4, 2026-12-16).** Replacing the
+supervised stage-2 fit with joint training of a shared straight-through
+selector (label-free mean-write penalty, no role labels) reproduces **1.00 at
+every length from 256 to 1,048,576 tokens** on the 10M arm with a 448 KB state.
+It keeps `--no-forget`, so retention stays pinned at 1. Logs are in
+`evidence/t4_2026-12-16/`; see the selector section above for the trajectory
+and the one-seed caveat.
 
 The learned gates had said why accuracy decayed: layer 0 settled at `g≈0.97`
 per token, so a fact written early faded long before the query. Raising the

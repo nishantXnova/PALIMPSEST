@@ -507,12 +507,34 @@ on the `--no-forget` pin, the same caveat as the 10M headline (which is why the
 T4 runner keeps it).
 
 This is a mechanism and recipe result at **119K parameters, 8 facts, CPU** (not
-a scale result and not the 10M/1M headline). The 10M T4 joint run is now the
-one-cell default in `scripts/t4_session.sh` and has **not** been executed yet;
-the shipped 1M headline still uses the supervised token-role selector, which
-remains the recipe behind that T4 result. Evidence:
+a scale result). The 10M T4 joint run is now the one-cell default in
+`scripts/t4_session.sh`, and its first seed is recorded in the next subsection;
+the 3-seed 1M headline still uses the supervised token-role selector, which
+remains the recipe behind that table. Evidence:
 `evidence/cpu_joint_shared_2026-12-15/` (canonical run, ablations, README) and
 `evidence/cpu_joint_selector_2026-12-15/` (first per-head run and sweep).
+
+#### T4 joint training at 10M: no role labels, 1.00 through 1M (1 seed)
+
+The same shared + straight-through joint recipe was run at the full 10M shape on
+a Colab **Tesla T4** for seed 0 (`evidence/t4_2026-12-16/`, commit `7b7cc08`,
+`torch 2.14.1+cu130`, 1,377 s wall clock, 20,363 equal-FLOPs steps,
+`--no-forget` kept for the 1M range, no dense arms). With no token-role labels,
+the selector separates value from non-value tokens on the training batch once
+unfrozen at step 5,090 (`sel v` 0.911 → 1.000, `sel nv` 0.457 → ~0.01, oracle
+agreement 0.62 → 1.00), and the arm scores **1.00 at every evaluated length from
+256 to 1,048,576 tokens**:
+
+| arm | params | state | 256 | 512 | 1K | 4K | 16K | 64K | 256K | 1M |
+|---|---|---|---|---|---|---|---|---|---|---|
+| palimpsest10 joint (1 seed) | 9,819,769 | 448 KB | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+Training 57,645 tok/s at 1,109 MB peak; eval peak 237–238 MB and 61.6K–135.3K
+tok/s; retention pinned to 1 (`--no-forget`), filler write 0.0000. This moves
+the 10M unsupervised write policy from a measured negative (the frozen stage-2
+fit) to a positive **one-seed** result. It does not retroactively change the
+3-seed table above (still the supervised selector), and learned retention at 1M
+still relies on the `--no-forget` pin.
 
 ### Padded batches and the ~100M preset (CPU-tested; no new GPU claims)
 
@@ -1043,6 +1065,12 @@ not a learned decay horizon.
   calibration horizon: 1.00 / 0.97 / 0.84 / 0.44 / 0.09 / 0.00 at 256 / 512 /
   1K / 4K / 16K / 64K, against the supervised selector's 1.00 to 1M. The cause
   is mask accuracy plus a 2,048-token calibration horizon, not arithmetic.
+* the **joint selector at 10M works, one seed**: shared token-role gate +
+  straight-through hard mask trained on the recall loss with a label-free mean
+  write-rate penalty, no role labels (`evidence/t4_2026-12-16/`, T4, 20,363
+  steps, 57,645 tok/s, 1,109 MB train / 238 MB eval peak). It scores **1.00 at
+  256 / 512 / 1K / 4K / 16K / 64K / 256K / 1M** with a 448 KB state (9,819,769
+  params), retention pinned by `--no-forget`, filler write 0.0000.
 
 **Verified locally (NumPy, CPU, reproducible):**
 
@@ -1075,14 +1103,9 @@ not a learned decay horizon.
 
 * a dense arm trained at long filler lengths, so the length comparison is
   in-distribution rather than extrapolated from 256 tokens
-* an unsupervised write policy at 10M. The frozen stage-2 task-loss attempts
-  are nulls: the fp16 bug is fixed, but short-filler calibration reaches 0.659
-  mask agreement and collapses past 4K. A 119K probe shows a BCE mask is 1.00
-  through 4K while the task-loss mask reaches 0.548 after 600 steps, so that
-  failure is gate optimization, not capacity. On the 119K CPU smoke, joint
-  training with a shared gate + straight-through hard mask reaches 1.00 ± 0.00
-  at 64K (3 seeds, no role labels, no `--no-forget`); the 10M T4 joint run is
-  the remaining step.
+* more seeds of the unsupervised joint selector at 10M on a T4 (seed 0 is
+  1.00 through 1M; the 3-seed headline still uses the supervised selector) and
+  the `100m` preset, which is CPU-smoked but not yet trained on a T4
 * runs at publication scale; the shipped models are 7–10M parameters
 
 ## The one experiment that decided it

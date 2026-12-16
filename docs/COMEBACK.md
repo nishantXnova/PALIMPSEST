@@ -20,7 +20,7 @@ ecosystem — all engineering, none of them information-theoretic.
 | 2 | **Ecosystem is absent** | No `transformers` integration, no vLLM/SGLang serving, no GGUF, no fused inference kernel | Critical | If it cannot be loaded, served, and batched, it does not exist to practitioners. |
 | 3 | **Short-context throughput** | Measured on a T4 at `d=448`, B=16, T=1,024: fast **46,078** vs legacy **50,836 tok/s** — the fuse is **~9% slower**. The Triton forward is 1.73–1.78M tok/s (129–160× scan) and 1M state-only ingest is 1.99× at `C=128` | High | The fast path did **not** close this. At the lengths where most tokens live, the model-level step is slower; the wins are ingest and the kernel, not training throughput. |
 | 4 | **Training memory** | Measured T4 peaks: **2,636 MB** fast / **2,690 MB** legacy at B=16, T=1,024; **4,832 MB** at the long-doc shape (dense 10M: 603 MB). Head mask: 2,629 vs 2,634 MB | High | The fast path saves ~54 MB and the scored head saves ~5 MB — both noise. Fitting a T4 was never the issue; the linear arm still costs several times dense's activations. |
-| 5 | **Write policy was supervised** | A token-role selector, deployed as a hard mask. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). At 10M the frozen task-loss fit **fails twice**: the first run was an fp16-saturation null (gate frozen at 1.0 for 300 steps); after the fp32 fix the re-run moves the gate but reaches only **0.659** oracle agreement and collapses past 4K (0.44 at 4K, 0.09 at 16K, 0.00 at 64K). On the 119K CPU smoke, joint training with a shared gate + straight-through hard mask reaches **1.00 ± 0.00 at 64K** (3 seeds, no role labels, no `--no-forget` through 64K; a seed-0 long follow-up fades past 256K unless the pin is added) | High | The 1M run still uses the supervisor. The bug is fixed; the 10M joint run is still pending; CPU recipe is a win through 64K, not a 10M result. |
+| 5 | **Write policy is label-free only in a one-seed run** | A token-role selector, deployed as a hard mask, carried the 3-seed 1M headline. A learned per-token gate matches the oracle on a controlled recall task (`learned_selector.py`). At 10M the frozen task-loss fit **fails twice** (all-write null from an fp16 bug; then 0.659 oracle agreement, collapse past 4K). Joint training with a shared gate + straight-through hard mask reaches **1.00 ± 0.00 at 64K** on the 119K CPU smoke (3 seeds, no role labels) and, in one seed at 10M on a T4, **1.00 at 256 → 1,048,576 tokens** with no role labels (`evidence/t4_2026-12-16/`) | Medium–High | The 10M T4 run is **seed 0 only** and keeps `--no-forget`; the 3-seed 1M table still uses the supervised selector. The role labels are gone at 10M in one seed; the error bar is not. |
 | 6 | **Exact copy is impossible** | A fixed state is a lossy compressor; no induction-head equivalent | High | Verbatim tasks (copy a passage, follow a long instruction) are where attention still wins outright. |
 | 7 | **Real-text evidence is thin** | Byte-level TinyStories, 8K tokens, 8M parameters | High | "Does not collapse to 8× training length" is not "matches a transformer at scale." |
 | 8 | **Retention is pinned, not learned** | Under `--no-forget` the gates sit at 1.0. On the 119K CPU joint smoke, learned retention (no `--no-forget`, gates 0.976–1.000) matches the pinned run to 64K. A seed-0 long follow-up holds to 128K with learned retention, then fades (0.97 at 256K, 0.88 at 512K, 0.06 at 1M); adding `--no-forget` restores 1.00 through 1M | Medium | The 1M long-range win is still carried by the mask and the pin; the CPU smoke shows the pin is not required only through 64K. |
@@ -310,8 +310,13 @@ long-range CPU follow-up with learned retention holds through 128K, dips at
 256K (0.97) and 512K (0.88), and collapses at 1M (0.06) — close to the carrying
 head's ~419K-token horizon; adding `--no-forget` restores 1.00 through 1M (32
 samples/length). So this CPU recipe removes the role labels and needs no
-retention pin only through 64K. It is not the 10M/1M headline; the T4 joint run
-is pending and the 1M result still uses the supervised selector.
+retention pin only through 64K. The seed-0 **10M T4 joint run** (2026-12-16,
+`evidence/t4_2026-12-16/`) closes the scale question for one seed: with no role
+labels, retention pinned by `--no-forget`, it reaches **1.00 at 256 → 1M tokens**
+(9,819,769 params, 448 KB state, 20,363 equal-FLOPs steps, 57,645 tok/s
+training at 1,109 MB peak, 237–238 MB eval peak). The 3-seed 1M headline still
+uses the supervised selector; this is a one-seed 10M positive, not a new error
+bar.
 
 ### What this does and does not prove
 
@@ -329,13 +334,12 @@ is pending and the 1M result still uses the supervised selector.
   a heuristic, and learning it is the next experiment.
 - It does not prove the training step is faster on a T4; measured, it is ~9%
   slower at B=16/T=1024, and peak training memory is unchanged.
-- It does not yet prove the 1M long-document run can drop the supervisor: at
-  10M the frozen task-loss gate reaches 0.659 oracle agreement and collapses
-  past 4K (0.44 / 0.09 / 0.00 at 4K / 16K / 64K). The joint CPU recipe reaches
-  1.00 at 64K on 119K, but has not been run at 10M.
+- The supervisor is not needed at 10M in one seed: the joint selector with no
+  role labels reaches 1.00 through 1M on a T4, but with `--no-forget` and only
+  seed 0; the 3-seed table and the retention pin caveat stand.
 - It does not make the state exact at long range. Nothing can at this state
   size; the register is a bounded exception, not a cure.
 
-Next artifacts to build: the 10M joint-selector T4 run (one-cell runner
-default), the 100M equal-FLOPs run, and a real-text long-context benchmark.
+Next artifacts to build: seeds 1–2 of the 10M joint-selector T4 run, the 100M
+equal-FLOPs run, and a real-text long-context benchmark.
 
