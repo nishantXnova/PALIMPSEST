@@ -1,0 +1,272 @@
+{
+  "config": {
+    "preset": "t4",
+    "arms": "palimpsest10",
+    "steps": 4000,
+    "batch": 16,
+    "lr": 0.001,
+    "dense_lr": 0.0003,
+    "lr_warmup_frac": 0.0,
+    "window": 0,
+    "chunk": 128,
+    "stream_chunk": 8192,
+    "ingest_chunk": 128,
+    "dense_max_len": 16384,
+    "eval_batch": 8,
+    "eval_batches": 4,
+    "lens": [
+      256,
+      512,
+      1024,
+      4096,
+      16384,
+      65536,
+      262144,
+      1048576
+    ],
+    "n_facts": 0,
+    "k": 0,
+    "fv": 0,
+    "f_train": 0,
+    "m_queries": 0,
+    "random_f": false,
+    "f_curriculum": false,
+    "ramp_random": false,
+    "ramp_frac": 0.2,
+    "n_curriculum": true,
+    "n_ramp_frac": 0.5,
+    "k_curriculum": true,
+    "k_floor": 8,
+    "k_ramp_frac": 0.6666666666666666,
+    "f_staircase": false,
+    "layers": 0,
+    "auto_curriculum": true,
+    "max_len": 1200000,
+    "gate_bias": 10.0,
+    "write_bias": 0.0,
+    "filler_write_penalty": 0.0,
+    "filler_write_target": 0.02,
+    "filler_write_warmup": 0.3,
+    "retention_penalty": 0.0,
+    "retention_warmup": 0.3,
+    "hard_write_mask": false,
+    "gate_calib_steps": 0,
+    "gate_calib_filler": 128,
+    "gate_calib_lr": 0.1,
+    "gate_calib_objective": "bce",
+    "joint_selector": true,
+    "joint_selector_lr": 0.03,
+    "joint_selector_warmup": 0.25,
+    "joint_selector_bias": 3.0,
+    "selector_write_penalty": 0.1,
+    "selector_write_warmup": 0.25,
+    "deploy_hard_selector": true,
+    "straight_through_selector": true,
+    "selector_shared": true,
+    "selector_threshold_sweep": false,
+    "selector_threshold_batches": 4,
+    "selector_threshold_filler": 0,
+    "no_forget": true,
+    "equal_flops": true,
+    "fp16": true,
+    "seeds": "0",
+    "log_every": 100,
+    "debug_nan": false,
+    "out": "runs/t4_joint_selector_seed0.json",
+    "md": "",
+    "save": "",
+    "K": 64,
+    "FV": 32,
+    "N": 32,
+    "F_train": 256,
+    "M": 4
+  },
+  "results": [
+    {
+      "arm": "palimpsest10",
+      "kind": "linear",
+      "seed": 0,
+      "d": 448,
+      "h": 7,
+      "layers": 4,
+      "dff": 1792,
+      "params": 9819769,
+      "state_kb": 448.0,
+      "steps": 20363,
+      "T_train": 327,
+      "tokens": 59374928,
+      "lr": 0.001,
+      "ingest_chunk": 128,
+      "train_loss": 0.04733433946967125,
+      "skipped_steps": 0,
+      "train_s": 1030.0041422843933,
+      "train_peak_mb": 1108.62336,
+      "train_tok_s": 57645.32933655528,
+      "train_eval": {
+        "status": "ok",
+        "acc": 1.0,
+        "peak_mb": 237.027328,
+        "tok_s": 78432.88693249154,
+        "sec": 0.1309654712677002
+      },
+      "evals": [
+        {
+          "L": 256,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.023232,
+          "tok_s": 61618.22300730063,
+          "sec": 0.13294768333435059
+        },
+        {
+          "L": 512,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.039616,
+          "tok_s": 84026.91123672856,
+          "sec": 0.19498515129089355
+        },
+        {
+          "L": 1024,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.072384,
+          "tok_s": 100486.8307232928,
+          "sec": 0.3260924816131592
+        },
+        {
+          "L": 4096,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.268992,
+          "tok_s": 129958.32486566388,
+          "sec": 1.0085694789886475
+        },
+        {
+          "L": 16384,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.535232,
+          "tok_s": 135259.81638517257,
+          "sec": 3.876154899597168
+        },
+        {
+          "L": 65536,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.535232,
+          "tok_s": 129534.9723380079,
+          "sec": 16.189851760864258
+        },
+        {
+          "L": 262144,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.535232,
+          "tok_s": 132732.48509215942,
+          "sec": 63.19935917854309
+        },
+        {
+          "L": 1048576,
+          "status": "ok",
+          "acc": 1.0,
+          "peak_mb": 237.535232,
+          "tok_s": 132819.09245214867,
+          "sec": 252.63259506225586
+        }
+      ],
+      "save_path": "",
+      "retention": [
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 1.9431648979661986e-05,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 1.984144728339743e-05,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 1.3507406038115732e-05,
+          "horizon_tokens": 999999999.9999999
+        },
+        {
+          "gate_mean": 1.0,
+          "gate_min": 1.0,
+          "gate_max": 1.0,
+          "filler_write_mean": 1.8773031115415506e-05,
+          "horizon_tokens": 999999999.9999999
+        }
+      ],
+      "calibration": {
+        "kind": "joint",
+        "steps": 20363,
+        "selector_lr": 0.03,
+        "warmup_frac": 0.25,
+        "write_penalty": 0.1,
+        "ste": true,
+        "shared": true,
+        "hard": true
+      }
+    }
+  ],
+  "summary": {
+    "palimpsest10": {
+      "params": 9819769,
+      "state_kb": 448.0,
+      "lr": 0.001,
+      "seeds": 1,
+      "acc": {
+        "256": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "512": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "1024": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "4096": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "16384": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "65536": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "262144": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        },
+        "1048576": {
+          "mean": 1.0,
+          "std": 0.0,
+          "n": 1
+        }
+      }
+    }
+  },
+  "markdown": "| arm | params | state | 256 tok | 512 tok | 1,024 tok | 4,096 tok | 16,384 tok | 65,536 tok | 262,144 tok | 1,048,576 tok |\n|---|---|---|---|---|---|---|---|---|---|---|\n| palimpsest10 | 9,819,769 | 448 KB | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |"
+}

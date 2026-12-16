@@ -530,7 +530,8 @@ agreement 0.62 → 1.00), and the arm scores **1.00 at every evaluated length fr
 | palimpsest10 joint (1 seed) | 9,819,769 | 448 KB | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
 
 Training 57,645 tok/s at 1,109 MB peak; eval peak 237–238 MB and 61.6K–135.3K
-tok/s; retention pinned to 1 (`--no-forget`), filler write 0.0000. This moves
+tok/s; retention pinned to 1 (`--no-forget`), filler write 0.0000 as logged
+(per-layer JSON `1.4e-5`–`2.0e-5`). This moves
 the 10M unsupervised write policy from a measured negative (the frozen stage-2
 fit) to a positive **one-seed** result. It does not retroactively change the
 3-seed table above (still the supervised selector), and learned retention at 1M
@@ -1070,7 +1071,8 @@ not a learned decay horizon.
   write-rate penalty, no role labels (`evidence/t4_2026-12-16/`, T4, 20,363
   steps, 57,645 tok/s, 1,109 MB train / 238 MB eval peak). It scores **1.00 at
   256 / 512 / 1K / 4K / 16K / 64K / 256K / 1M** with a 448 KB state (9,819,769
-  params), retention pinned by `--no-forget`, filler write 0.0000.
+  params), retention pinned by `--no-forget`, filler write 0.0000 as logged
+  (per-layer JSON `1.4e-5`–`2.0e-5`), `skipped_steps=0`.
 
 **Verified locally (NumPy, CPU, reproducible):**
 

@@ -734,7 +734,8 @@ separation moves from `sel v 0.911 / nv 0.457` to `v 1.000 / nv ~0.01` (oracle
 agreement 0.62 → 1.00). The arm scores **1.00 at 256, 512, 1K, 4K, 16K, 64K,
 256K and 1,048,576 tokens** with a 448 KB state (9,819,769 params): 57,645
 tok/s training at 1,109 MB peak, eval peak 237–238 MB and 61.6K–135.3K tok/s,
-retention gates pinned at 1 (`--no-forget`), filler write 0.0000. This is a
+retention gates pinned at 1 (`--no-forget`), filler write 0.0000 as logged
+(per-layer JSON `1.4e-5`–`2.0e-5`). This is a
 one-seed 10M result, not a replacement for the 3-seed table. Evidence:
 `evidence/cpu_joint_selector_2026-12-15/`,
 `evidence/cpu_joint_shared_2026-12-15/`, `evidence/t4_2026-12-16/`.

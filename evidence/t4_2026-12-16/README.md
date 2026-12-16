@@ -8,8 +8,9 @@ of it, and `session_status.txt` is the script's status line.
 | file | what it is |
 |---|---|
 | `session_console.log` | full Colab cell output: GPU gate, clone, deps, joint phase, summary, archive |
-| `joint.log` | the `longdoc_qa.py` phase log (same content as `runs/joint.log`) |
+| `joint.log` | the `longdoc_qa.py` phase log (same content as `runs/joint.log` in the archive, LF-identical) |
 | `session_status.txt` | exit code and wall clock (`joint 0 1377`) |
+| `t4_joint_selector_seed0.json` | structured results from `runs/t4_joint_selector_seed0.json` (copied verbatim from `/content/palimpsest_t4_results.zip`, sha256 `9df136da…3b3e9`) |
 
 Session wall clock: **1,377 s (23 min)**, one seed (`0`). Runtime:
 `torch 2.14.1+cu130`, **Tesla T4** (15.6 GB reported by torch; 14.6 GiB in
@@ -62,7 +63,10 @@ Selector training-batch trajectory (unfrozen at step 5090 = 0.25 x 20363):
 
 Training summary from the log: `57,645 tok/s`, `peak 1109 MB`, `1030s`;
 retention gates at every layer mean 1.000000 (`--no-forget`), filler write
-0.0000; train-length accuracy at 321 tokens 1.0.
+0.0000 as logged; train-length accuracy at 321 tokens 1.0. The JSON confirms
+`skipped_steps=0`, 59,374,928 tokens, `train_s=1030.004`, `train_peak_mb=1108.62`,
+`train_tok_s=57645.33`, `train_loss=0.0473`, and per-layer `filler_write_mean`
+of `1.35e-5`–`1.98e-5` (prints as `0.0000` at four decimals).
 
 Exact-match accuracy vs streamed document length (one seed; 32 eval samples per
 length as configured by the preset):
@@ -85,7 +89,6 @@ lengths.
   not free-form QA; no dense comparator arms were run in this session.
 - Retention is pinned by `--no-forget`; the 119K CPU follow-up shows learned
   retention fades past 256K, so the pin is doing the long-range retention work.
-- The structured `runs/t4_joint_selector_seed0.json` and the archive
-  `/content/palimpsest_t4_results.zip` were written in the Colab filesystem;
-  they are not in this directory yet (only the console paste, `joint.log`, and
-  `session_status.txt`).
+- The JSON `config` confirms no stage-2 calibration (`gate_calib_steps=0`) and
+  the joint flags (`joint_selector`, `selector_shared`, `straight_through_selector`,
+  `deploy_hard_selector`, `no_forget`, `equal_flops`, `k_curriculum`).
