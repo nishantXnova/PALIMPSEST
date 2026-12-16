@@ -172,9 +172,12 @@ state both ways within `~2e-5` continuation logits. The bundled
 (see [`models/palimpsest-tiny-stories/README.md`](../models/palimpsest-tiny-stories/README.md));
 its text output demonstrates the end-to-end runtime, not frontier quality.
 NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` and a Wear OS
-x86_64 emulator run are recorded; **no physical-phone timing** is claimed, and
-JNI/APK packaging remains future work. Format details, measured desktop and
-emulator numbers, and limits are in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md) and
+x86_64 emulator run are recorded, plus one physical-phone measurement (OnePlus
+N10 over USB: the 464k demo ran at median 7,021.7 tok/s fp32 / 6,038.0 tok/s
+int8, 3×1,000 steps). There is no multi-phone, sustained thermal/battery, or
+general-purpose quality claim; JNI/APK packaging remains future work. Format
+details, measured desktop, emulator and phone numbers, and limits are in
+[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md) and
 [`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md).
 
 ## Environmental note

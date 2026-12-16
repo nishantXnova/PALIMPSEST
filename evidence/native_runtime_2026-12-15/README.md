@@ -1,14 +1,15 @@
 # Native CPU runtime evidence - 2026-12-15
 
 Measured parity, quantization, SIMD, fast-weight rules, the bundled talkable
-demo model, and Android emulator execution for the dependency-free C11 runtime
+demo model, and Android execution for the dependency-free C11 runtime
 in [`palimpsest_ai/c/`](../../palimpsest_ai/c/). This is a **runtime/format
-correctness and desktop-CPU baseline** record plus an **Android emulator**
-sanity check. It is **not** a phone benchmark and **not** a comparison with
-dense attention.
+correctness and desktop-CPU baseline** record, plus an **Android emulator**
+sanity check and a **physical OnePlus N10 phone** measurement. It is **not** a
+comparison with dense attention and not a multi-device phone benchmark.
 
 - Raw desktop results: [`results.json`](results.json)
-- Raw Android emulator results: [`emulator.json`](emulator.json)
+- Raw Wear OS emulator results: [`emulator.json`](emulator.json)
+- Raw physical-phone results: [`phone.json`](phone.json)
 - Re-run desktop: `python examples/bench_native_runtime.py --out evidence/native_runtime_2026-12-15/results.json`
 - Bundled demo model card: [`models/palimpsest-tiny-stories/README.md`](../../models/palimpsest-tiny-stories/README.md)
 - Docs: [`docs/NATIVE_RUNTIME.md`](../../docs/NATIVE_RUNTIME.md)
@@ -92,11 +93,58 @@ C against the PyTorch `stream()` path.
   and limits are documented in the model card. It is not a general-purpose
   model.
 
-## Android emulator results (not a phone)
+## Physical phone results (measured)
 
-No physical Android phone was attached to the machine used for this record, so
-the Android timings below are from a locally booted **Wear OS x86_64
-emulator**, not a phone. Provenance:
+A physical **OnePlus N10 (BE2029)** (`OnePlusN10`, Android 11 / API 30,
+fingerprint `OnePlus/OnePlusN10/OnePlusN10:11/RKQ1.201217.002/2311081432:user/release-keys`,
+`arm64-v8a`, Qualcomm Snapdragon 690 "lito", 8 cores, 6 GB RAM) was connected
+over USB and driven with `adb` from the same Windows host. The binary is the
+same NDK r27c `arm64-v8a` build used in the emulator below (SHA-256 in
+`phone.json`); `info` reports `simd=neon`, `quantized=1`, `tokenizer=byte`,
+`state_bytes=33792`. The phone was USB-powered at 64% battery and 19.6 °C
+battery temperature before and after this short run (thermal status 0); no
+sustained thermal or battery-drain test was performed.
+
+| Binary | Device | SIMD | Model | 3 runs (tok/s) | Median (tok/s) |
+|---|---|---|---|---|---|
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model.plm` (fp32) | 7,021.7, 6,860.8, 7,298.2 | **7,021.7** |
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model-int8.plm` (int8) | 6,038.0, 6,046.4, 6,022.3 | **6,038.0** |
+
+Protocol: 1,000 steps after 64 warm-up steps, logits included, same tokens for
+every run, single-thread CLI, interleaved fp32/int8 runs, file loading
+excluded. On this phone the C logits match the desktop C build within
+`1.34e-5` (int8 and fp32) and PyTorch within `1.14e-5` (int8) / `1.53e-5`
+(fp32), all with 100% argmax agreement on the 13-token prompt. Greedy
+`generate` (24 tokens) matches the desktop C output; sampled `talk` outputs
+(200 new bytes, seeds 1 and 2, int8) are byte-identical to the emulator C
+outputs. For the tiny 464k demo model, int8 was ~14% slower than fp32 on the
+phone, consistent with weight-only dequantization overhead dominating a model
+this small on NEON; fp32 is the faster choice for this model.
+
+Commands used on the phone (reproducible on any `adb`-enabled arm64 Android
+phone with this binary and models):
+
+```bash
+adb shell mkdir -p /data/local/tmp/palimpsest
+adb push build/android/palimpsest_cli_arm64-v8a /data/local/tmp/palimpsest/
+adb push models/palimpsest-tiny-stories/model.plm /data/local/tmp/palimpsest/
+adb push models/palimpsest-tiny-stories/model-int8.plm /data/local/tmp/palimpsest/
+adb push prompt.txt /data/local/tmp/palimpsest/
+adb shell 'cd /data/local/tmp/palimpsest && chmod 755 palimpsest_cli_arm64-v8a && \
+  ./palimpsest_cli_arm64-v8a info model-int8.plm && \
+  ./palimpsest_cli_arm64-v8a bench model-int8.plm \
+      --tokens 84,104,101,32,108,97,109,112 --steps 1000 --warmup 64 && \
+  ./palimpsest_cli_arm64-v8a talk model-int8.plm --text-file prompt.txt \
+      --max-new 200 --temperature 0.8 --top-k 40 --top-p 0.95 --seed 1 \
+      --out talk.txt'
+adb pull /data/local/tmp/palimpsest/talk.txt .
+```
+
+## Android emulator results (not the phone)
+
+Before the physical phone was connected, Android runtime execution was
+sanity-checked in a locally booted **Wear OS x86_64 emulator**. These rows are
+emulator-only and separate from the phone results above. Provenance:
 
 - AVD: `Wear_OS_Small_Round`, image
   `system-images/android-37.0/android-wear-signed/x86_64`, Android 17 (API 37),
@@ -155,23 +203,20 @@ adb shell 'cd /data/local/tmp && chmod 755 palimpsest_cli_* && \
 # talk with --text-file prompt.txt --out talk.txt (raw bytes), pulled via adb
 ```
 
-### On a real phone
+### Phone commands (run on the OnePlus N10)
 
-No real-phone timing is included here. To measure your own phone, install
-Termux or push the `arm64-v8a` binary:
-
-```bash
-adb push build/android/palimpsest_cli_arm64-v8a /data/local/tmp/
-adb push models/palimpsest-tiny-stories/model-int8.plm /data/local/tmp/
-adb shell 'cd /data/local/tmp && chmod 755 palimpsest_cli_arm64-v8a && \
-    ./palimpsest_cli_arm64-v8a bench model-int8.plm \
-        --tokens 84,104,101,32,108,97,109,112 --steps 1000 --warmup 64'
-```
+The exact commands from the physical-phone section above were executed on the
+OnePlus N10 over USB and produced `phone.json`. The same steps work on other
+`adb`-enabled arm64 Android phones (or build in Termux with the `cc` command
+above); device-specific numbers are not assumed. On a phone, use
+`--text-file` for non-ASCII prompts and `--out` for raw UTF-8 output.
 
 ## What this does **not** support
 
-- **No real phone/Android device measurement** was made; only the Wear OS
-  x86_64 emulator above. No battery, thermal, or sustained-load measurement.
+- **Phone coverage is one device:** physical-phone timing is from one OnePlus
+  N10 over USB for the bundled 464k demo model, not a multi-phone/SoC
+  comparison. There was no sustained thermal or battery-drain test, and no
+  larger-model phone timing. Emulator rows are separate from phone numbers.
 - **No runtime CPU dispatch, batching, threads, or int8 GEMM**: AVX2/NEON are
   compile-time choices, inference is batch-1 single-thread, and int8 weights
   are dequantized to fp32 inside matvec. No int4/activation quantization.

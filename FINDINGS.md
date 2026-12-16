@@ -1123,10 +1123,14 @@ logits. The bundled 463,892-parameter byte-level TinyStories demo (a tiny
 single-seed model, see its
 [model card](models/palimpsest-tiny-stories/README.md)) matches PyTorch within
 `~2e-5` and produces text through the in-C tokenizer/sampler (`talk`).
-NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` ran in a Wear OS
-x86_64 **emulator**; those timings are not phone measurements. This is a
-portability/parity and desktop-baseline result only: **no physical-phone
-timing, no general-purpose quality claim, and no dense-attention comparison**.
-See [`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md),
+NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` were sanity-checked
+in a Wear OS x86_64 emulator and then measured on a physical **OnePlus N10**
+phone over USB (`arm64-v8a`, NEON): for the bundled 464k demo, 3×1,000 steps
+gave median **7,021.7 tok/s** fp32 and **6,038.0 tok/s** int8, with phone
+logits within `1.5e-5` of PyTorch and identical greedily decoded tokens. This
+is a portability/parity, desktop-baseline and single-phone runtime result
+only: **no multi-phone or sustained battery/thermal claim, no general-purpose
+quality claim, and no dense-attention comparison**. See
+[`docs/NATIVE_RUNTIME.md`](docs/NATIVE_RUNTIME.md),
 [`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md),
 and [`tests/test_native_runtime.py`](tests/test_native_runtime.py).

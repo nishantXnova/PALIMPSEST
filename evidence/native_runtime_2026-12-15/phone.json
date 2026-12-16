@@ -1,0 +1,300 @@
+{
+  "measured_at": "2026-12-16T12:18:26.841833+00:00",
+  "device_label": "physical OnePlus N10 (BE2029) over USB",
+  "provenance": {
+    "connection": "USB (adb)",
+    "manufacturer": "OnePlus",
+    "model": "BE2029",
+    "device": "OnePlusN10",
+    "android_release": "11",
+    "api_level": 30,
+    "fingerprint": "OnePlus/OnePlusN10/OnePlusN10:11/RKQ1.201217.002/2311081432:user/release-keys",
+    "display_id": "BE2029_15_231108",
+    "board_platform": "lito",
+    "hardware": "qcom",
+    "soc": "Qualcomm Snapdragon 690 (lito)",
+    "kernel": "Linux localhost 4.19.125-perf+ #1 SMP PREEMPT Wed Nov 8 16:44:45 CST 2023 aarch64",
+    "abi": "arm64-v8a",
+    "cpu_aarch64": true,
+    "native_bridge": "0",
+    "cpu_count": 8,
+    "cpuinfo_features": "fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp",
+    "mem_total_kb": 5524352,
+    "power": "USB powered (not battery discharge)",
+    "battery_before": {
+      "level_percent": 64,
+      "temperature_tenths_c": 196,
+      "status": "charging",
+      "thermal_status": 0
+    },
+    "battery_after": {
+      "level_percent": 64,
+      "temperature_tenths_c": 196,
+      "status": "charging",
+      "thermal_status": 0
+    },
+    "note": "Physical Android phone over USB, adb shell, single CLI run. Battery stayed at 64% and 19.6 C on USB power during this short test; no sustained thermal/battery-drain measurement."
+  },
+  "binary": {
+    "path": "build/android/palimpsest_cli_arm64-v8a",
+    "sha256": "a1650fd4c46705201e5ec7bf0d0c19362953044d29a91bed4e244893ed8beee3",
+    "bytes": 55824,
+    "simd": "neon",
+    "ndk": "r27c",
+    "target": "aarch64-linux-android24",
+    "flags": "-O3 -std=c11 -Wall -Wextra -Wpedantic -Werror",
+    "link": "-lm",
+    "same_binary_as_emulator_arm64": true
+  },
+  "model_files": {
+    "model.plm": {
+      "sha256": "6d13dd9e4f02d1af1a0333ce57d8c2eb4393b294902f685b975cb407faa4879b",
+      "bytes": 1860368
+    },
+    "model-int8.plm": {
+      "sha256": "a377ef29b5c5e9fa2fd5bf606d167470d814a53a07396f8e39e2edf4f652c03c",
+      "bytes": 490856
+    }
+  },
+  "info_output": "vocab_size=256 d_model=128 n_layer=2 n_head=4 d_ff=512 parameters=463892 state_bytes=33792 rule=hebbian tokenizer=byte quantized=1 simd=neon",
+  "bench_protocol": {
+    "tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112
+    ],
+    "steps": 1000,
+    "warmup": 64,
+    "runs_per_config": 3,
+    "note": "logits included, single-thread CLI, file loading excluded; interleaved fp32/int8 runs"
+  },
+  "bench": [
+    {
+      "model": "model.plm",
+      "precision": "fp32",
+      "runs": [
+        {
+          "model": "model.plm",
+          "precision": "fp32",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.142416,
+          "tokens_per_second": 7021.68,
+          "state_bytes": 33792
+        },
+        {
+          "model": "model.plm",
+          "precision": "fp32",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 0.145755,
+          "tokens_per_second": 6860.84,
+          "state_bytes": 33792
+        },
+        {
+          "model": "model.plm",
+          "precision": "fp32",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 0.137021,
+          "tokens_per_second": 7298.15,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 7021.68,
+      "min_tokens_per_second": 6860.84,
+      "max_tokens_per_second": 7298.15
+    },
+    {
+      "model": "model-int8.plm",
+      "precision": "int8",
+      "runs": [
+        {
+          "model": "model-int8.plm",
+          "precision": "int8",
+          "run": 1,
+          "steps": 1000,
+          "seconds": 0.165619,
+          "tokens_per_second": 6037.95,
+          "state_bytes": 33792
+        },
+        {
+          "model": "model-int8.plm",
+          "precision": "int8",
+          "run": 2,
+          "steps": 1000,
+          "seconds": 0.165387,
+          "tokens_per_second": 6046.44,
+          "state_bytes": 33792
+        },
+        {
+          "model": "model-int8.plm",
+          "precision": "int8",
+          "run": 3,
+          "steps": 1000,
+          "seconds": 0.16605,
+          "tokens_per_second": 6022.29,
+          "state_bytes": 33792
+        }
+      ],
+      "median_tokens_per_second": 6037.95,
+      "min_tokens_per_second": 6022.29,
+      "max_tokens_per_second": 6046.44
+    }
+  ],
+  "generate": {
+    "prompt_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112
+    ],
+    "max_new": 24,
+    "seed": 1,
+    "int8_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112,
+      32,
+      97,
+      110,
+      100,
+      32,
+      115,
+      97,
+      105,
+      100,
+      44,
+      32,
+      34,
+      73,
+      32,
+      119,
+      105,
+      108,
+      108,
+      32,
+      104,
+      101,
+      108,
+      112,
+      32
+    ],
+    "int8_text": "The lamp and said, \"I will help ",
+    "fp32_tokens": [
+      84,
+      104,
+      101,
+      32,
+      108,
+      97,
+      109,
+      112,
+      32,
+      97,
+      110,
+      100,
+      32,
+      115,
+      97,
+      105,
+      100,
+      44,
+      32,
+      34,
+      73,
+      32,
+      119,
+      105,
+      108,
+      108,
+      32,
+      104,
+      101,
+      108,
+      112,
+      32
+    ],
+    "identical": true
+  },
+  "greedy_generation_matches_desktop_c": true,
+  "logits_tokens": [
+    84,
+    104,
+    101,
+    32,
+    108,
+    97,
+    109,
+    112,
+    32,
+    111,
+    110,
+    99,
+    101
+  ],
+  "logits_parity": {
+    "int8_phone_vs_desktop_c": {
+      "max_abs_diff": 1.33514404296875e-05,
+      "mean_abs_diff": 2.945120513686561e-06,
+      "argmax_agreement": 1.0
+    },
+    "fp32_phone_vs_desktop_c": {
+      "max_abs_diff": 1.33514404296875e-05,
+      "mean_abs_diff": 2.644717596922419e-06,
+      "argmax_agreement": 1.0
+    },
+    "int8_phone_vs_pytorch": {
+      "max_abs_diff": 1.1444091796875e-05,
+      "mean_abs_diff": 2.6110415092261974e-06,
+      "argmax_agreement": 1.0
+    },
+    "fp32_phone_vs_pytorch": {
+      "max_abs_diff": 1.52587890625e-05,
+      "mean_abs_diff": 2.0288969153625658e-06,
+      "argmax_agreement": 1.0
+    }
+  },
+  "talk": {
+    "model_int8": "model-int8.plm",
+    "model_fp32": "model.plm",
+    "prompt": "Once upon a time",
+    "max_new": 200,
+    "temperature": 0.8,
+    "top_k": 40,
+    "top_p": 0.95,
+    "outputs": {
+      "seed1_int8": {
+        "file": "talk_phone_seed1.txt",
+        "bytes": 216,
+        "text": "Once upon a time, there was a great time.\nTim wanted to be nice looked at Tom and Spot were playing with Tom. Mia like the friends, the moment and started to sail and said, \"I had a big boy in the box. \nThe little mo"
+      },
+      "seed2_int8": {
+        "file": "talk_phone_seed2.txt",
+        "bytes": 216,
+        "text": "Once upon a time, there was a fairy to play with the string and happy. He had so much fun together.\n<|endoftext|>\n\nOnce upon a time, there was a pretty feeling hair with many card. Sue felt sad.\nTom was happy to the "
+      },
+      "seed1_fp32": {
+        "file": "talk_phone_fp32_seed1.txt",
+        "bytes": 216,
+        "text": "Once upon a time, there was a great time.\nTim wanted to clean he did not know what I don't know what it was in the water. He was shiny and things. They were always remembered her friends where they had done to the ki"
+      }
+    },
+    "seed1_int8_matches_emulator_x86_64": true,
+    "seed2_int8_matches_emulator_x86_64": true
+  }
+}

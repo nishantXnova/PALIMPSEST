@@ -189,7 +189,10 @@ samples and exact parity/speed checks are in
   parity prompts and keeps output very close, but sampled continuations can
   differ from fp32 because small logit changes alter the sample. The fp32
   `model.plm` is the reference version.
-- **No phone timing attached:** this model is the payload used by the desktop
-  and Wear OS emulator checks in
-  [`evidence/native_runtime_2026-12-15/`](../../evidence/native_runtime_2026-12-15/README.md);
+- **Device timing (bundled model):** this model is the payload used by the
+  desktop, Wear OS emulator and physical OnePlus N10 checks in
+  [`evidence/native_runtime_2026-12-15/`](../../evidence/native_runtime_2026-12-15/README.md).
+  On the OnePlus N10 (`arm64-v8a`, NEON, over USB) the native runtime ran at
+  median **7,021.7 tok/s** fp32 and **6,038.0 tok/s** int8 (3×1,000 steps,
+  USB-powered short run). That is one phone, not a general phone benchmark;
   emulator timings are not phone benchmarks.

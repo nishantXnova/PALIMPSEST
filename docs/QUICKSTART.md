@@ -125,11 +125,12 @@ recurrence for Hebbian, delta, and gated-delta within fp32 rounding (`~1e-6`
 logits in tests), and `PALSTS1` state moves both ways between Python and C.
 
 Android cross-compiles are tested with NDK r27c for `arm64-v8a` (NEON) and
-`x86_64` (scalar), and a Wear OS x86_64 emulator run is recorded in the
-evidence (no real-phone timing claimed). The bundled demo is a small
-464k-parameter byte model trained on TinyStories, not a frontier LLM. Formats,
-measured desktop and emulator numbers, Android/Termux instructions, and limits
-are in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
+`x86_64` (scalar); Android runs are recorded from a Wear OS x86_64 emulator
+and a physical OnePlus N10 over USB (demo model median 7,021.7 tok/s fp32,
+6,038.0 tok/s int8, 3×1,000 steps; one phone only). The bundled demo is a
+small 464k-parameter byte model trained on TinyStories, not a frontier LLM.
+Formats, measured desktop/emulator/phone numbers, Android/Termux
+instructions, and limits are in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md).
 
 ## Train
 

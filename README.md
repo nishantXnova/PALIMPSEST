@@ -128,10 +128,12 @@ The native runtime is a dependency-free, batch-1 C11 path: Hebbian, delta and
 gated-delta rules; fp32 or per-row int8 weights; scalar / AVX2 / NEON kernels;
 in-C byte tokenizer; greedy, temperature, top-k and top-p sampling;
 constant-memory `PALSTS1` state that round-trips with `PalimpsestState`.
-It cross-compiles for Android (`arm64-v8a` NEON, `x86_64`) and runs in a Wear OS
-emulator; no real-phone timing is claimed. Treat the bundled 464k-parameter
+It cross-compiles for Android (`arm64-v8a` NEON, `x86_64`), runs in a Wear OS
+emulator, and has been measured on a physical OnePlus N10 over USB (demo
+model: median 7,021.7 tok/s fp32, 6,038.0 tok/s int8, 3×1,000 steps; one
+phone, not a general phone benchmark). Treat the bundled 464k-parameter
 demo as a small talkable byte model, not a frontier LLM. Measured parity,
-quantization, SIMD and emulator numbers are in
+quantization, SIMD, emulator and phone numbers are in
 [`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md).
 
 Train on a text file with the included CLI:

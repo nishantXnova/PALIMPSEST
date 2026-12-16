@@ -247,18 +247,45 @@ cd /data/local/tmp && chmod 755 palimpsest_cli_arm64-v8a
 ./palimpsest_cli_arm64-v8a talk model-int8.plm --text-file prompt.txt --max-new 200
 ```
 
+### Physical phone (measured)
+
+A physical **OnePlus N10 (BE2029)** was connected over USB (`adb`, no root):
+Android 11 / API 30, `arm64-v8a`, Qualcomm Snapdragon 690 (`lito`, 8 cores),
+6 GB RAM, kernel `4.19.125-perf+`. The binary is the same NDK r27c
+`arm64-v8a` build used in the emulator below (`info` reports `simd=neon`,
+`quantized=1`, `tokenizer=byte`, `state_bytes=33792`). Raw data and exact
+device properties:
+[`evidence/native_runtime_2026-12-15/phone.json`](../evidence/native_runtime_2026-12-15/phone.json).
+
+| Binary | Device | SIMD | Model | 3 runs (tok/s) | Median (tok/s) |
+|---|---|---|---|---|---|
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model.plm` (fp32) | 7,021.7, 6,860.8, 7,298.2 | **7,021.7** |
+| `palimpsest_cli_arm64-v8a` | OnePlus N10 (physical, USB) | NEON | `model-int8.plm` (int8) | 6,038.0, 6,046.4, 6,022.3 | **6,038.0** |
+
+Same protocol as the emulator rows (1,000 steps after 64 warm-up, logits
+included, single-thread CLI, same tokens, interleaved fp32/int8 runs). On this
+phone logits match the desktop C build within `1.34e-5` (int8 and fp32, 100%
+argmax agreement) and PyTorch within `1.14e-5` (int8) / `1.53e-5` (fp32) with
+100% argmax agreement; greedy tokens and sampled `talk` outputs (seeds 1 and 2)
+match the desktop/emulator C runs. For the tiny 464k demo model, int8 was
+~14% slower than fp32 on the phone (weight-only dequantization overhead
+dominates a model this small on NEON); fp32 is the faster option for this
+model. The phone was on USB power at 64% battery and 19.6 °C battery
+temperature before and after the short run; no sustained thermal or
+discharge test was performed.
+
 ### Emulator timing (not a phone)
 
-No physical Android phone was attached for this record, so the Android runtime
-numbers below come from a locally booted **Wear OS x86_64 emulator**
-(`Wear_OS_Small_Round` AVD, Android 17 / API 37, `sdk_gwear_x86_64`, emulator
-36.6.11 with WHPX, `-no-snapshot -no-window -gpu swiftshader_indirect`, host
-i7-13650HX). The `x86_64` binary runs natively in the emulator; the
-`arm64-v8a` binary runs through the emulator's ARM translation layer, which is
-not the same as a real ARM phone CPU. Treat these as **emulator sanity checks
-for runtime execution and relative behaviour**, not as phone timings.
+The Android runtime was first sanity-checked in a locally booted **Wear OS
+x86_64 emulator** (`Wear_OS_Small_Round` AVD, Android 17 / API 37,
+`sdk_gwear_x86_64`, emulator 36.6.11 with WHPX, `-no-snapshot -no-window
+-gpu swiftshader_indirect`, host i7-13650HX). The `x86_64` binary runs natively
+in the emulator; the `arm64-v8a` binary runs through the emulator's ARM
+translation layer, which is not the same as a real ARM phone CPU. Treat these
+as **emulator sanity checks for runtime execution and relative behaviour**,
+not as phone timings.
 
-Raw data, exact commands and talk transcripts:
+Raw data, exact commands and talk transcripts for both Android environments:
 [`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md).
 
 | Binary | Guest ABI (how it ran) | SIMD | Model | 3 runs (tok/s) | Median (tok/s) |
@@ -339,10 +366,10 @@ Notes on the table:
 
 ## Limits and what is not claimed
 
-- **Real-phone timing:** not measured. Android results are from a Wear OS
-  x86_64 emulator (arm64 through emulation translation); real-device timing,
-  memory and battery use remain future work. Termux/phone instructions above
-  are provided but were not executed on a physical phone here.
+- **Phone coverage:** physical-phone timing is from one OnePlus N10 over USB
+  for the bundled 464k demo model (above). It is not a multi-phone or SoC
+  comparison, has no sustained thermal/battery-drain test, and larger models
+  were not timed on the phone. The emulator rows are separate.
 - **SIMD dispatch:** AVX2/NEON are selected at compile time, not by runtime CPU
   detection. A single generic x86-64 binary is scalar; build with `-mavx2` on
   AVX2 hosts.

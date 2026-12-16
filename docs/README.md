@@ -6,7 +6,8 @@
 - [Native CPU runtime](NATIVE_RUNTIME.md) - dependency-free C11 inference
   (Hebbian/delta/gated-delta, fp32/int8, scalar/AVX2/NEON, in-C byte
   tokenizer + sampler), zero-pickle `PALMDL1` / `PALSTS1` formats, bundled
-  TinyStories demo, Android cross-build/emulator evidence, and limits.
+  TinyStories demo, Android cross-build, emulator and physical OnePlus N10
+  evidence, and limits.
 - [Architecture](ARCHITECTURE.md) — the state, the read and write rules, the
   chunked kernel, the recurrent-depth variant, and the parameter accounting.
 - [Findings](../FINDINGS.md) — full results, caveats, and negative results.
