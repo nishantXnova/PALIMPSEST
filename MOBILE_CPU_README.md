@@ -823,4 +823,3 @@ CPUs and Android devices.
 
 **The memory contract is the idea. The runtime is the proof that it can leave
 the lab.**
-
