@@ -1,11 +1,14 @@
-# Palimpsest — Mobile / CPU Runtime README
+# Palimpsest — Mobile / CPU Runtime
 
-**Run Palimpsest without Python, PyTorch, pickle, or a third-party library at
-inference time.** This is the standalone guide to the dependency-free C11
-runtime and its mobile/CPU path: one C source file plus a header, a terminal
-CLI, portable single-file models (`PALMDL1`) and streaming state (`PALSTS1`),
-desktop builds, Android NDK builds, Termux and `adb` usage, and the measured
-results on desktop CPU, a Wear OS emulator and one physical Android phone.
+**A 463,892-parameter language model. A 33 KiB recurrent state. One Android
+phone. No Python. No PyTorch. No pickle. No KV cache. No state that grows with
+context length.**
+
+This is the standalone guide to the dependency-free C11 runtime and its
+mobile/CPU path: one C source file plus a header, a terminal CLI, portable
+single-file models (`PALMDL1`) and streaming state (`PALSTS1`), desktop builds,
+Android NDK builds, Termux and `adb` usage, and the measured results on desktop
+CPU, a Wear OS emulator and one physical Android phone.
 
 - **Repository:** <https://github.com/nishantXnova/PALIMPSEST>
 - **Site:** <https://palimpsest.nishantpaudel.me>
@@ -23,6 +26,8 @@ results on desktop CPU, a Wear OS emulator and one physical Android phone.
 
 1. [What this is](#1-what-this-is)
 2. [At a glance](#2-at-a-glance)
+   1. [Why this is different](#21-why-this-is-different)
+   2. [The larger context, kept separate](#22-the-larger-context-kept-separate)
 3. [How the runtime works](#3-how-the-runtime-works)
 4. [Portable formats](#4-portable-formats)
 5. [Quick start on desktop CPU](#5-quick-start-on-desktop-cpu)
@@ -71,6 +76,13 @@ path. The Palimpsest architecture and training semantics were not altered.
 
 ## 2. At a glance
 
+**33 KiB** recurrent state · **0.49 MB** int8 model · **7,021.7 tok/s** on a
+phone · **100%** argmax agreement · **0** third-party runtime dependencies
+
+Measured on the bundled 463,892-parameter demo model on a physical OnePlus N10
+over USB (3 x 1,000 steps after 64 warm-up). It is a tiny model and a
+single-phone result, not a general model-quality or phone benchmark.
+
 | | |
 |---|---|
 | Runtime | Dependency-free C11, single-thread, batch size 1 |
@@ -101,6 +113,43 @@ and caveats in [Measured results](#10-measured-results)):
 - **Wear OS x86_64 emulator (sanity check only):** median 1,378.0 tok/s fp32
   and 811.1 tok/s int8 on the native x86_64 binary; the arm64 binary runs via
   ARM translation and is not a phone measurement.
+
+### 2.1 Why this is different
+
+A 464k model that fits on a phone is not, by itself, a breakthrough. The
+**memory contract** is the part worth looking at.
+
+Most deployed transformer inference keeps a KV cache that grows with every
+token. Palimpsest keeps a fixed fast-weight state. For the bundled demo, the
+runtime allocates **33,792 bytes** of recurrent state; for the 7.3M default
+config it allocates **399,360 bytes**. The allocation is identical at token 1
+and token 1,000,000. There is no cache to page, no context window to truncate,
+and no per-token state allocation.
+
+The C runtime allocates that state once, reuses it for every token, and exposes
+it as a portable `PALSTS1` file that Python can load and continue. There is no
+Python interpreter, PyTorch wheel, pickle deserializer or third-party library
+in the inference loop: just C11, `libm` and the model file.
+
+That does **not** make the model smarter than a transformer. It gives it a
+different memory contract: fixed state instead of a growing cache. Whether that
+contract wins on real workloads is an empirical question, and this README does
+not pretend otherwise.
+
+### 2.2 The larger context, kept separate
+
+The mobile runtime is not where Palimpsest's long-context claims are measured.
+Separately, a **9,819,769-parameter** Palimpsest arm reaches **1.00 exact-match
+recall at 256 / 512 / 1K / 4K / 16K / 64K / 256K / 1,048,576 tokens** in a
+Colab **Tesla T4** experiment (synthetic 32-fact recall, seed 0, joint selector
+with no token-role labels, retention pinned with `--no-forget`;
+[`evidence/t4_2026-12-16/`](evidence/t4_2026-12-16/README.md)). That is a GPU
+research result, not a phone result. This README does **not** claim 1M-token
+recall on a phone.
+
+The point of this mobile/CPU path is to make the same fixed-state architecture
+runnable on ordinary hardware without the Python stack. The long-context
+evidence and the mobile runtime are related, but they are separate claims.
 
 ## 3. How the runtime works
 
@@ -712,6 +761,26 @@ bundled int8 model through native `talk`.
   dequantized during fp32 matvec; quality beyond the recorded logit/argmax
   checks has not been evaluated on larger models.
 
+### The honest bar for "global breakthrough"
+
+The measurements above are real, reproducible and unusual. They are **not**,
+by themselves, a global breakthrough, and this README will not label them one.
+That label would require evidence this repository does not yet have:
+
+- independent replication of the long-context result across seeds, hardware and
+  implementations;
+- a real-text long-context benchmark on real documents, not only synthetic
+  associative recall;
+- a mobile app or JNI package running real user workloads, not only a CLI
+  benchmark;
+- external comparisons against strong baselines on quality, latency and memory;
+- outside users, failures and time. A breakthrough is earned by surviving those,
+  not by an adjective in a README.
+
+What exists today is a working fixed-state runtime, a measured memory contract,
+and raw evidence that others can check. That is the foundation. The claim can
+grow when the evidence does.
+
 ## 14. Files and further reading
 
 | Path | What it contains |
@@ -751,3 +820,7 @@ remain labelled separately.
 Apache-2.0. Copyright 2026 Nishant Paudel. Palimpsest is a research preview;
 this runtime is a portability path for running the same fixed-state models on
 CPUs and Android devices.
+
+**The memory contract is the idea. The runtime is the proof that it can leave
+the lab.**
+
