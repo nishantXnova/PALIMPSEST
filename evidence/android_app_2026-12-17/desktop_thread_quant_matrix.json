@@ -1,0 +1,508 @@
+{
+  "host": {
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "python": "3.11.15",
+    "compiler": "gcc (Rev5, Built by MSYS2 project) 16.1.0"
+  },
+  "note": "Desktop host, NOT a phone or emulator. Wear OS emulator was shut down before this run. Binary x86_64 AVX2 (GCC 16.1.0 -O3 -std=c11 -mavx2 -mfma) unless marked scalar. Protocol: 8 tokens 1..8, 2000 timed steps after 128 warm-up, logits per step, 3 consecutive reps; median of 3. Threads via runtime worker pool (default 1 thread).",
+  "commands": [
+    "./palimpsest_cli bench models/palimpsest-tiny-stories/model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads T --quant-mode MODE (3 runs per cell)",
+    "./palimpsest_cli bench models/palimpsest-tiny-stories/model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads T (3 runs per cell)",
+    "build/palimpsest_cli_avx2_new.exe and build/palimpsest_cli_new.exe (GCC 16.1.0, -O3 -std=c11 -mavx2 -mfma and plain -O3)"
+  ],
+  "model_sha256": {
+    "model-int8.plm": "a377ef29b5c5e9fa2fd5bf606d167470d814a53a07396f8e39e2edf4f652c03c",
+    "model.plm": "6d13dd9e4f02d1af1a0333ce57d8c2eb4393b294902f685b975cb407faa4879b"
+  },
+  "info_default": {
+    "int8": {
+      "vocab_size": "256",
+      "d_model": "128",
+      "n_layer": "2",
+      "n_head": "4",
+      "d_ff": "512",
+      "parameters": "463892",
+      "state_bytes": "33792",
+      "rule": "hebbian",
+      "tokenizer": "byte",
+      "quantized": "1",
+      "simd": "avx2",
+      "kernel": "avx2",
+      "cpu_features": "3",
+      "threads": "1",
+      "quant_mode": "exact",
+      "resident_bytes": "482976"
+    },
+    "fp32": {
+      "vocab_size": "256",
+      "d_model": "128",
+      "n_layer": "2",
+      "n_head": "4",
+      "d_ff": "512",
+      "parameters": "463892",
+      "state_bytes": "33792",
+      "rule": "hebbian",
+      "tokenizer": "byte",
+      "quantized": "0",
+      "simd": "avx2",
+      "kernel": "avx2",
+      "cpu_features": "3",
+      "threads": "1",
+      "quant_mode": "exact",
+      "resident_bytes": "1855568"
+    }
+  },
+  "bench": [
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact",
+      "threads": 1,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "1",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        26950.51,
+        26737.68,
+        26964.17
+      ],
+      "median_tokens_per_second": 26950.51,
+      "min": 26737.68,
+      "max": 26964.17
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact",
+      "threads": 2,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "2",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        35718.43,
+        35118.22,
+        31634.26
+      ],
+      "median_tokens_per_second": 35118.22,
+      "min": 31634.26,
+      "max": 35718.43
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact",
+      "threads": 4,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "4",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        35188.28,
+        41204.91,
+        34232.74
+      ],
+      "median_tokens_per_second": 35188.28,
+      "min": 34232.74,
+      "max": 41204.91
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact",
+      "threads": 8,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "8",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        19076.82,
+        20057.24,
+        16067.63
+      ],
+      "median_tokens_per_second": 19076.82,
+      "min": 16067.63,
+      "max": 20057.24
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "dequant",
+      "threads": 1,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "1",
+        "quant_mode": "dequant",
+        "resident_bytes": "2328224",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        21921.39,
+        22152.12,
+        22575.2
+      ],
+      "median_tokens_per_second": 22152.12,
+      "min": 21921.39,
+      "max": 22575.2
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "dequant",
+      "threads": 2,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "2",
+        "quant_mode": "dequant",
+        "resident_bytes": "2328224",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        37722.4,
+        37037.86,
+        34915.96
+      ],
+      "median_tokens_per_second": 37037.86,
+      "min": 34915.96,
+      "max": 37722.4
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "dequant",
+      "threads": 4,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "4",
+        "quant_mode": "dequant",
+        "resident_bytes": "2328224",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        38322.91,
+        34604.41,
+        33752.71
+      ],
+      "median_tokens_per_second": 34604.41,
+      "min": 33752.71,
+      "max": 38322.91
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "dequant",
+      "threads": 8,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "8",
+        "quant_mode": "dequant",
+        "resident_bytes": "2328224",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        15939.04,
+        23742.73,
+        15876.61
+      ],
+      "median_tokens_per_second": 15939.04,
+      "min": 15876.61,
+      "max": 23742.73
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "fast",
+      "threads": 1,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "1",
+        "quant_mode": "fast",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        52952.64,
+        44730.52,
+        48823.6
+      ],
+      "median_tokens_per_second": 48823.6,
+      "min": 44730.52,
+      "max": 52952.64
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "fast",
+      "threads": 2,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "2",
+        "quant_mode": "fast",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        44974.34,
+        33959.72,
+        48593.7
+      ],
+      "median_tokens_per_second": 44974.34,
+      "min": 33959.72,
+      "max": 48593.7
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "fast",
+      "threads": 4,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "4",
+        "quant_mode": "fast",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        35655.33,
+        56903.21,
+        46838.85
+      ],
+      "median_tokens_per_second": 46838.85,
+      "min": 35655.33,
+      "max": 56903.21
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "fast",
+      "threads": 8,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "8",
+        "quant_mode": "fast",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        15898.96,
+        23993.44,
+        22560.3
+      ],
+      "median_tokens_per_second": 22560.3,
+      "min": 15898.96,
+      "max": 23993.44
+    },
+    {
+      "model": "model.plm",
+      "quant_mode": "fp32",
+      "threads": 1,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "1",
+        "quant_mode": "exact",
+        "resident_bytes": "1855568",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        22185.0,
+        17800.47,
+        22067.16
+      ],
+      "median_tokens_per_second": 22067.16,
+      "min": 17800.47,
+      "max": 22185.0
+    },
+    {
+      "model": "model.plm",
+      "quant_mode": "fp32",
+      "threads": 2,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "2",
+        "quant_mode": "exact",
+        "resident_bytes": "1855568",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        36911.81,
+        35094.0,
+        34975.74
+      ],
+      "median_tokens_per_second": 35094.0,
+      "min": 34975.74,
+      "max": 36911.81
+    },
+    {
+      "model": "model.plm",
+      "quant_mode": "fp32",
+      "threads": 4,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "4",
+        "quant_mode": "exact",
+        "resident_bytes": "1855568",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        32349.69,
+        33523.47,
+        31891.11
+      ],
+      "median_tokens_per_second": 32349.69,
+      "min": 31891.11,
+      "max": 33523.47
+    },
+    {
+      "model": "model.plm",
+      "quant_mode": "fp32",
+      "threads": 8,
+      "meta": {
+        "kernel": "avx2",
+        "threads": "8",
+        "quant_mode": "exact",
+        "resident_bytes": "1855568",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        14760.49,
+        15731.63,
+        13640.26
+      ],
+      "median_tokens_per_second": 14760.49,
+      "min": 13640.26,
+      "max": 15731.63
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact (scalar build)",
+      "threads": 1,
+      "meta": {
+        "kernel": "scalar",
+        "threads": "1",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        4371.91,
+        4367.9,
+        4431.78
+      ],
+      "median_tokens_per_second": 4371.91,
+      "min": 4367.9,
+      "max": 4431.78
+    },
+    {
+      "model": "model-int8.plm",
+      "quant_mode": "exact (scalar build)",
+      "threads": 4,
+      "meta": {
+        "kernel": "scalar",
+        "threads": "4",
+        "quant_mode": "exact",
+        "resident_bytes": "482976",
+        "state_bytes": "33792"
+      },
+      "steps": [
+        2000,
+        2000,
+        2000
+      ],
+      "tokens_per_second_runs": [
+        7992.26,
+        9931.13,
+        9692.74
+      ],
+      "median_tokens_per_second": 9692.74,
+      "min": 7992.26,
+      "max": 9931.13
+    }
+  ]
+}

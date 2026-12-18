@@ -8,10 +8,15 @@
  * Python/PyTorch package, so a session can move between training and an
  * edge/native process.
  *
- * Build: cc -O3 -std=c11 -c palimpsest.c -lm
- * Optional SIMD: compile with -mavx2 on x86-64, or with an AArch64/ARMv8
- * target (NEON is automatic for arm64-v8a Android).  `pal_simd_name()` reports
- * which kernel was compiled in; the files are otherwise identical.
+ * Build: cc -O3 -std=c11 -pthread palimpsest.c ... -lm   (POSIX; link
+ * -pthread for the optional worker pool).  Compile with -mavx2 on x86-64 for
+ * AVX2, or with an AArch64/ARMv8 target (NEON is automatic for arm64-v8a
+ * Android; NEON dot-product instructions are detected at runtime via
+ * HWCAP2_ASIMDDP and reached only when present).  `pal_simd_name()`,
+ * `pal_kernel_name()` and `pal_cpu_features()` report what is active.
+ * Runtime threads (PAL_THREADS / pal_set_threads) and int8 compute modes
+ * (PAL_QUANT / pal_model_set_quant_mode) are opt-in; defaults keep output
+ * and measurements unchanged (1 thread, PAL_QUANT_EXACT).
  * License: Apache-2.0 (same as the rest of Palimpsest).
  */
 #ifndef PALIMPSEST_H
@@ -47,6 +52,44 @@ size_t pal_model_state_bytes(const PalModel *model);
 const char *pal_model_rule_name(const PalModel *model);
 const char *pal_model_tokenizer_name(const PalModel *model);
 int pal_model_quantized(const PalModel *model);
+
+/* --- Threads, kernels and quantized compute modes ------------------------- */
+
+/* Worker threads used by the matrix-vector kernels.  Batch size is still 1;
+ * rows are independent, so output is bit-identical for any thread count.
+ * `threads == 0` picks an automatic count (online CPUs, capped at 8).
+ * Returns the count now in effect (always >= 1).  Call before inference and
+ * do not race it against pal_step() on the same model. */
+int pal_set_threads(int threads);
+int pal_get_threads(void);
+
+/* Capability flags reported by pal_cpu_features(). */
+enum {
+    PAL_CPU_SIMD = 1 << 0,     /* AVX2 (x86-64) or NEON (AArch64/ARM) */
+    PAL_CPU_DOTPROD = 1 << 1   /* fast int8 x int8 dot product available */
+};
+int pal_cpu_features(void);
+/* Matrix kernel actually compiled/running, e.g. "avx2", "neon+dotprod",
+ * "neon" or "scalar".  `pal_simd_name()` stays the 3-way SIMD name. */
+const char *pal_kernel_name(void);
+
+/* Compute modes for int8-quantized models (PALMDL1 weights stored as int8):
+ *   PAL_QUANT_EXACT   (default) fp32 matvec, weights widened row by row
+ *   PAL_QUANT_DEQUANT fp32 matvec on weights widened once at load; faster,
+ *                     resident memory grows from 1 to 4 bytes per weight
+ *   PAL_QUANT_FAST    int8 weights x int8 activations (per-vector scale)
+ *                     dot product; fastest where PAL_CPU_DOTPROD is set,
+ *                     logits are approximate (see docs/NATIVE_RUNTIME.md)
+ * Modes only affect the model they are set on; fp32 models are unchanged. */
+enum { PAL_QUANT_EXACT = 0, PAL_QUANT_DEQUANT = 1, PAL_QUANT_FAST = 2 };
+int pal_model_set_quant_mode(PalModel *model, int mode);
+int pal_model_quant_mode(const PalModel *model);
+const char *pal_quant_mode_name(int mode);
+/* Resident bytes of weight storage (fp32 + int8 + dequantized copies). */
+size_t pal_model_resident_bytes(const PalModel *model);
+/* Stop the worker pool (e.g. before unloading the library); inference keeps
+ * working single-threaded afterwards. */
+void pal_shutdown(void);
 
 /* Per-stream state.  Allocate once, reuse across tokens; memory is constant. */
 PalState *pal_state_new(const PalModel *model);

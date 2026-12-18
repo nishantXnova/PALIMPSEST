@@ -76,6 +76,7 @@ def compile_native(compiler: str, out_path: Path) -> None:
             compiler,
             "-O3",
             "-std=c11",
+            *(["-pthread"] if os.name != "nt" else []),
             "-o",
             str(out_path),
             str(ROOT / "palimpsest_ai" / "c" / "palimpsest.c"),

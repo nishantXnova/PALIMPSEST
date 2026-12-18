@@ -178,22 +178,32 @@ repository also ships a dependency-free C11 runtime (`palimpsest_ai/c/`) that
 runs exported `PALMDL1` models with constant-memory `PALSTS1` state, no
 Python/PyTorch/pickle. It executes the Hebbian, delta and gated-delta rules
 (`legacy-delta` is rejected), stores weights as fp32 or per-row int8 (~4x
-smaller), selects scalar / AVX2 / NEON kernels at compile time, and includes an
-in-C byte tokenizer and greedy/temperature/top-k/top-p sampler. On a desktop
-i7-13650HX with random untrained weights it matches PyTorch fp32 logits within
-fp32 rounding (100% argmax agreement, identical greedy tokens) and hand-offs
-state both ways within `~2e-5` continuation logits. The bundled
-463,892-parameter byte-level TinyStories demo is a small single-seed model
-(see [`models/palimpsest-tiny-stories/README.md`](../models/palimpsest-tiny-stories/README.md));
+smaller), and includes an in-C byte tokenizer and greedy/temperature/top-k/
+top-p sampler. SIMD is compile-time AVX2 on x86-64 and baseline NEON on
+AArch64 (with a runtime-gated `HWCAP2_ASIMDDP` dot-product kernel that has not
+run on hardware here). Defaults remain one thread and exact fp32-equivalent
+math; opt-in worker-pool threads and `dequant`/approximate `fast` int8 modes
+were added in December 2026. On a desktop i7-13650HX with random untrained
+weights the C runtime matches PyTorch fp32 logits within fp32 rounding (100%
+argmax agreement, identical greedy tokens) and hand-offs state both ways
+within `~2e-5` continuation logits. The bundled 463,892-parameter byte-level
+TinyStories demo is a small single-seed model (see
+[`models/palimpsest-tiny-stories/README.md`](../models/palimpsest-tiny-stories/README.md));
 its text output demonstrates the end-to-end runtime, not frontier quality.
-NDK r27c cross-builds for `arm64-v8a` (NEON) and `x86_64` and a Wear OS
-x86_64 emulator run are recorded, plus one physical-phone measurement (OnePlus
-N10 over USB: the 464k demo ran at median 7,021.7 tok/s fp32 / 6,038.0 tok/s
-int8, 3×1,000 steps). There is no multi-phone, sustained thermal/battery, or
-general-purpose quality claim; JNI/APK packaging remains future work. Format
-details, measured desktop, emulator and phone numbers, and limits are in
-[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md) and
-[`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md).
+NDK r27c cross-builds are recorded, along with a Wear OS x86_64 emulator run
+of the AVX2 CLI (median 26,950.5 tok/s desktop vs 7,464.5–19,111.9 tok/s
+emulator, 1 thread; emulator-only and noisy), a JNI bridge and a debug-signed
+Wear OS APK exercised on that emulator (no physical phone has run the APK yet),
+and one physical-phone measurement of the earlier single-thread `arm64-v8a`
+CLI (OnePlus N10 over USB: the 464k demo ran at median 7,021.7 tok/s fp32 /
+6,038.0 tok/s int8, 3×1,000 steps). There is no multi-phone, sustained
+thermal/battery, or general-purpose quality claim; the approximate `fast` mode
+had 100% argmax agreement on five prompts but diverged in greedy text on 3 of
+5. Format details, measured desktop/emulator/phone numbers and limits are in
+[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md),
+[`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md)
+and
+[`evidence/android_app_2026-12-17/`](../evidence/android_app_2026-12-17/README.md).
 
 ## Environmental note
 

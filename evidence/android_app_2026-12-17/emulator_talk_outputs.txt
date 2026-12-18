@@ -1,0 +1,23 @@
+== mode=exact threads=1 ==
+Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to
+
+== mode=exact threads=2 ==
+Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to
+
+== mode=dequant threads=1 ==
+Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to
+
+== mode=dequant threads=2 ==
+Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to
+
+== mode=fast threads=1 ==
+Once upon a time, there was a little girl named Lily. She was so happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy t
+
+== mode=fast threads=2 ==
+Once upon a time, there was a little girl named Lily. She was so happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy t
+
+== logits exact: rc output '' ==
+
+== logits dequant: rc output '' ==
+
+== logits fast: rc output '' ==

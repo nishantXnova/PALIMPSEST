@@ -115,11 +115,13 @@ state.save("session.palstate")                      # portable PALSTS1 (zero pic
 ```
 
 ```bash
-cc -O3 -std=c11 palimpsest_ai/c/palimpsest.c \
+cc -O3 -std=c11 -pthread palimpsest_ai/c/palimpsest.c \
    palimpsest_ai/c/palimpsest_cli.c -lm -o palimpsest_cli
 # bundled trained 464k byte-level TinyStories demo (see models/palimpsest-tiny-stories/)
 ./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
     --text "Once upon a time" --max-new 200 --seed 1
+./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
+    --text "Once upon a time" --max-new 200 --threads 2 --quant-mode fast
 ./palimpsest_cli logits model.plm --tokens 84,104,101 --out logits.f32
 python examples/native_runtime.py         # compile, parity vs PyTorch, timing
 ```
@@ -128,13 +130,28 @@ The native runtime is a dependency-free, batch-1 C11 path: Hebbian, delta and
 gated-delta rules; fp32 or per-row int8 weights; scalar / AVX2 / NEON kernels;
 in-C byte tokenizer; greedy, temperature, top-k and top-p sampling;
 constant-memory `PALSTS1` state that round-trips with `PalimpsestState`.
-It cross-compiles for Android (`arm64-v8a` NEON, `x86_64`), runs in a Wear OS
-emulator, and has been measured on a physical OnePlus N10 over USB (demo
-model: median 7,021.7 tok/s fp32, 6,038.0 tok/s int8, 3×1,000 steps; one
-phone, not a general phone benchmark). Treat the bundled 464k-parameter
-demo as a small talkable byte model, not a frontier LLM. Measured parity,
-quantization, SIMD, emulator and phone numbers are in
-[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md).
+Optional features added on 2026-12-17 are opt-in, so defaults (one thread,
+`exact` math) and earlier measurements are unchanged: a reusable worker pool
+(`--threads` / `PAL_THREADS`, bit-identical output across thread counts),
+`dequant` and approximate int8 x int8 `fast` compute modes (`--quant-mode` /
+`PAL_QUANT`) for int8 models, runtime `HWCAP2_ASIMDDP` gating of the AArch64
+NEON dot-product kernel, and a JNI bridge plus a Wear OS APK
+(`android/PalimpsestApp/`, offline `build_apk.py`, no Gradle/AndroidX) that ran
+on an x86_64 Wear OS emulator only. That emulator also ran the AVX2 CLI:
+median 7,464.5 tok/s int8 `exact`, 8,480.9 `dequant` and 19,111.9 `fast` at 1
+thread (2 threads helped every mode; 4 threads was slower there); emulator
+in-app bench medians were 19,004.9 / 21,954.5 / 18,593.0 tok/s at 1/2/4
+threads (`fast`), with large variance. `fast` is approximate (100% argmax
+agreement on five prompts but greedy text diverges on 3 of 5; see the evidence
+README). No physical phone has run the new APK or options yet. Separately, the
+same NDK r27c `arm64-v8a` NEON CLI build was measured on a physical OnePlus N10
+over USB in the earlier 2026-12-15 run (demo model: median 7,021.7 tok/s fp32,
+6,038.0 tok/s int8, 3×1,000 steps; one phone, not a general phone benchmark).
+Treat the bundled 464k-parameter demo as a small talkable byte model, not a
+frontier LLM. Measured parity, quantization, SIMD, emulator, APK and phone
+numbers and caveats are in
+[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md)
+and [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md).
 
 Train on a text file with the included CLI:
 
@@ -163,8 +180,10 @@ Engineering traits, all tested:
 - **Portable.** Plain PyTorch, no custom CUDA extension; CPU, CUDA, and Apple
   MPS; fp32, bf16, fp16 weights, and AMP. A dependency-free C11 CPU runtime
   runs exported `PALMDL1` models (Hebbian, delta, gated-delta; fp32 or int8;
-  scalar/AVX2/NEON) with text-in/text-out byte generation (`talk`) and
-  interoperable `PALSTS1` state (`tests/test_native_runtime.py`).
+  scalar/AVX2/NEON; optional worker-pool threads and exact/dequant/fast int8
+  modes) with text-in/text-out byte generation (`talk`), interoperable
+  `PALSTS1` state, a JNI bridge and a Wear OS APK (`tests/test_native_runtime.py`,
+  [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md)).
 - **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
   returns one, so it can replace the long-range slot in a pre-norm block
   ([example](examples/hybrid_layer.py)); `save_pretrained` / `from_pretrained`
@@ -293,7 +312,7 @@ publication scale.
 | `docs/MODEL_CARD.md` | intended use, measured evidence, honest limits |
 | `docs/ARCHITECTURE.md` | architecture, math, parameter accounting |
 | `docs/NATIVE_RUNTIME.md` | dependency-free C11 CPU runtime, formats, measured parity/limits |
-| `MOBILE_CPU_README.md` | standalone mobile/CPU runtime guide: formats, builds, Android, CLI/API, measured results |
+| `MOBILE_CPU_README.md` | standalone mobile/CPU runtime guide: formats, builds, Android, CLI/API, threads/quant modes, APK/JNI, measured results |
 | `docs/COMEBACK.md` | failure map, measured headroom, 90-day replacement plan |
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |

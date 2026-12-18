@@ -1,0 +1,139 @@
+{
+  "cli": "build/palimpsest_cli_avx2_new.exe",
+  "model": "models/palimpsest-tiny-stories/model-int8.plm",
+  "model_sha256": "a377ef29b5c5e9fa2fd5bf606d167470d814a53a07396f8e39e2edf4f652c03c",
+  "host_cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+  "note": "Desktop x86_64 AVX2 (GCC 16.1.0, -O3 -std=c11 -mavx2 -mfma), greedy = --temperature 0, 200 new bytes; prompts tokenized by in-C byte tokenizer.",
+  "logits": [
+    {
+      "prompt": "Once upon a time",
+      "positions": 16,
+      "dequant_vs_exact_max_abs": 6.67572021484375e-06,
+      "dequant_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_max_abs": 0.26700878143310547,
+      "fast_vs_exact_mean_abs": 0.08790597319602966,
+      "fast_vs_exact_logit_corr": 0.9998662384289281,
+      "fast_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_top1_prob_agreement": 0.0021490175276994705,
+      "fast_vs_exact_tv_distance_mean": 0.002458323957398534,
+      "exact_threads_1_vs_2_bit_identical": true,
+      "fast_threads_1_vs_2_bit_identical": true
+    },
+    {
+      "prompt": "Once upon a time, there was a little girl",
+      "positions": 41,
+      "dequant_vs_exact_max_abs": 9.5367431640625e-06,
+      "dequant_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_max_abs": 0.26700878143310547,
+      "fast_vs_exact_mean_abs": 0.08123745024204254,
+      "fast_vs_exact_logit_corr": 0.9998812339396236,
+      "fast_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_top1_prob_agreement": 0.0021065850742161274,
+      "fast_vs_exact_tv_distance_mean": 0.0024385584983974695,
+      "exact_threads_1_vs_2_bit_identical": true,
+      "fast_threads_1_vs_2_bit_identical": true
+    },
+    {
+      "prompt": "Lily and Tim went to the park",
+      "positions": 29,
+      "dequant_vs_exact_max_abs": 9.5367431640625e-06,
+      "dequant_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_max_abs": 0.34803009033203125,
+      "fast_vs_exact_mean_abs": 0.06934957951307297,
+      "fast_vs_exact_logit_corr": 0.9998867631183641,
+      "fast_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_top1_prob_agreement": 0.003162337699905038,
+      "fast_vs_exact_tv_distance_mean": 0.004721203353255987,
+      "exact_threads_1_vs_2_bit_identical": true,
+      "fast_threads_1_vs_2_bit_identical": true
+    },
+    {
+      "prompt": "The little dog saw a big red ball",
+      "positions": 33,
+      "dequant_vs_exact_max_abs": 9.5367431640625e-06,
+      "dequant_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_max_abs": 0.2187786102294922,
+      "fast_vs_exact_mean_abs": 0.058592937886714935,
+      "fast_vs_exact_logit_corr": 0.9999196561308089,
+      "fast_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_top1_prob_agreement": 0.004555571358650923,
+      "fast_vs_exact_tv_distance_mean": 0.005988121964037418,
+      "exact_threads_1_vs_2_bit_identical": true,
+      "fast_threads_1_vs_2_bit_identical": true
+    },
+    {
+      "prompt": "One day, a boy found a shiny key",
+      "positions": 32,
+      "dequant_vs_exact_max_abs": 7.62939453125e-06,
+      "dequant_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_max_abs": 0.19699382781982422,
+      "fast_vs_exact_mean_abs": 0.0463278666138649,
+      "fast_vs_exact_logit_corr": 0.9999455334734915,
+      "fast_vs_exact_argmax_agreement": 1.0,
+      "fast_vs_exact_top1_prob_agreement": 0.0064756120555102825,
+      "fast_vs_exact_tv_distance_mean": 0.007689810357987881,
+      "exact_threads_1_vs_2_bit_identical": true,
+      "fast_threads_1_vs_2_bit_identical": true
+    }
+  ],
+  "greedy": [
+    {
+      "prompt": "Once upon a time",
+      "max_new": 200,
+      "exact_eq_dequant": true,
+      "fast_common_prefix_bytes": 54,
+      "fast_common_prefix_fraction": 0.25,
+      "fast_full_equal": false,
+      "fast_bytes_file": "Once upon a time, there was a little girl named Lily. She was so happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy t",
+      "exact_bytes_file": "Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to"
+    },
+    {
+      "prompt": "Once upon a time, there was a little girl",
+      "max_new": 200,
+      "exact_eq_dequant": true,
+      "fast_common_prefix_bytes": 54,
+      "fast_common_prefix_fraction": 0.22406639004149378,
+      "fast_full_equal": false,
+      "fast_bytes_file": "Once upon a time, there was a little girl named Lily. She was so happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They w",
+      "exact_bytes_file": "Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They we"
+    },
+    {
+      "prompt": "Lily and Tim went to the park",
+      "max_new": 200,
+      "exact_eq_dequant": true,
+      "fast_common_prefix_bytes": 229,
+      "fast_common_prefix_fraction": 1.0,
+      "fast_full_equal": true,
+      "fast_bytes_file": "",
+      "exact_bytes_file": "Lily and Tim went to the park with his friends. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. T"
+    },
+    {
+      "prompt": "The little dog saw a big red ball",
+      "max_new": 200,
+      "exact_eq_dequant": true,
+      "fast_common_prefix_bytes": 38,
+      "fast_common_prefix_fraction": 0.1630901287553648,
+      "fast_full_equal": false,
+      "fast_bytes_file": "The little dog saw a big red ball. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to",
+      "exact_bytes_file": "The little dog saw a big red ball. The bird was so happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were ha"
+    },
+    {
+      "prompt": "One day, a boy found a shiny key",
+      "max_new": 200,
+      "exact_eq_dequant": true,
+      "fast_common_prefix_bytes": 232,
+      "fast_common_prefix_fraction": 1.0,
+      "fast_full_equal": true,
+      "fast_bytes_file": "",
+      "exact_bytes_file": "One day, a boy found a shiny key and said, \"I will help you for help. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to"
+    }
+  ],
+  "env_checks": {
+    "no_flags_default_equals_exact": true,
+    "PAL_QUANT_fast_no_flags_equals_flag_fast": true,
+    "PAL_QUANT_fast_no_flags_differs_from_exact": true,
+    "explicit_exact_flag_wins_over_PAL_QUANT_fast": true,
+    "PAL_THREADS_2_no_flag_bit_identical_to_flag_2": true,
+    "explicit_threads_1_flag_wins_over_PAL_THREADS_2": true
+  }
+}

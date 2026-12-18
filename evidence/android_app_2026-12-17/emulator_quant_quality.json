@@ -1,0 +1,14 @@
+{
+  "file": "emulator_logits_{exact,dequant,fast}.f32",
+  "command": "./cli_avx2 logits model-int8.plm --text \"Once upon a time, there was a little girl\" --out lg_MODE.f32 --quant-mode MODE --threads 1",
+  "positions": 41,
+  "vocab": 256,
+  "dequant_vs_exact_max_abs": 9.5367431640625e-06,
+  "fast_vs_exact_max_abs": 0.26700878143310547,
+  "fast_vs_exact_mean_abs": 0.08123745024204254,
+  "fast_vs_exact_logit_corr": 0.9998812339396236,
+  "fast_vs_exact_argmax_agreement": 1.0,
+  "dequant_vs_exact_argmax_agreement": 1.0,
+  "fast_threads_1_talk_equals_threads_2_talk": true,
+  "note": "Wear OS x86_64 emulator, x86_64 AVX2 binary. talks saved in emulator_talk_outputs.txt; thread 1 and 2 greedy text identical for all three modes."
+}

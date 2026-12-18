@@ -1,0 +1,9 @@
+mode=exact threads=1 rc=0 stderr=
+mode=exact threads=2 rc=0 stderr=
+mode=exact threads 1 vs 2 out files: IDENTICAL
+mode=dequant threads=1 rc=0 stderr=
+mode=dequant threads=2 rc=0 stderr=
+mode=dequant threads 1 vs 2 out files: IDENTICAL
+mode=fast threads=1 rc=0 stderr=
+mode=fast threads=2 rc=0 stderr=
+mode=fast threads 1 vs 2 out files: IDENTICAL

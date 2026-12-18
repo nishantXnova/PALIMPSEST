@@ -5,11 +5,13 @@ PyTorch, pickle, or a third-party library. It exists so the same model weights
 and the same fixed-size streaming state can run on a desktop CPU, a phone
 (Termux or an NDK-built JNI library), or an Android emulator.
 
-This is a **portable CPU reference runtime with SIMD and int8 weights**, not a
-claim that Palimpsest replaces a phone assistant. It adds no model quality;
-the bundled TinyStories demo is a tiny 464k-parameter byte model. Read
+This is a **portable CPU reference runtime with SIMD, optional worker threads
+and int8 compute modes**, not a claim that Palimpsest replaces a phone
+assistant. It adds no model quality; the bundled TinyStories demo is a tiny
+464k-parameter byte model. Read
 [Limits and what is not claimed](#limits-and-what-is-not-claimed) before
-quoting a number.
+quoting a number. Defaults are unchanged from the first runtime: one thread
+and fp32-equivalent (`exact`) math.
 
 ## What exists
 
@@ -34,22 +36,49 @@ quoting a number.
   - loads `PALMDL1`, runs per-token inference at batch size 1 for Hebbian,
     delta and gated-delta, and loads/saves `PALSTS1`. State memory is fixed:
     `n_layer * n_head * (head_dim^2 + head_dim) * 4` bytes.
-  - matrix-vector kernels are selected at compile time: `-mavx2` on x86-64
-    (`pal_simd_name()` reports `"avx2"`), NEON on AArch64/ARMv8 (automatic for
-    `arm64-v8a` Android, reports `"neon"`), otherwise portable scalar loops
-    (`"scalar"`). There is no runtime CPU-feature dispatch yet.
+  - matrix-vector kernels: compile-time AVX2 on x86-64 (`-mavx2`, reports
+    `"avx2"`), NEON on AArch64/ARMv8 (automatic for `arm64-v8a` Android,
+    reports `"neon"`), otherwise portable scalar loops (`"scalar"`). NEON
+    dot-product instructions (`sdot`) are compiled behind
+    `__attribute__((target("+dotprod")))` and called only after a runtime
+    `HWCAP2_ASIMDDP` check (`pal_kernel_name()` then reports
+    `"neon+dotprod"`). AVX2 is a build flag, not detected at runtime.
+  - optional worker pool: `pal_set_threads(n)` / `pal_get_threads()` (or
+    `--threads N` / `PAL_THREADS`), default 1, `0` = auto (online CPUs capped
+    at 8, max 16). Parallelises independent row ranges of the larger matvecs
+    (threshold 8,192 multiply-adds); output is bit-identical for any thread
+    count. `pal_shutdown()` stops the pool.
+  - int8 compute modes for int8 models: `PAL_QUANT_EXACT` (default; each int8
+    row widened while computing fp32 matvec), `PAL_QUANT_DEQUANT` (widened
+    to an fp32 copy once at load; resident memory ~1 + 4 bytes per weight) and
+    `PAL_QUANT_FAST` (int8 weights x int8 activations with per-vector scales;
+    AVX2 `maddubs`/`sign` or NEON dotprod required; approximate logits).
+    Select with `pal_model_set_quant_mode()` / `--quant-mode` / `PAL_QUANT`.
+  - vectorised GELU and int8 activation quantization in the AVX2/NEON paths;
+    parity tests still pass at fp32-rounding tolerance.
   - an in-C byte tokenizer (`pal_byte_tokenize`) maps UTF-8/raw bytes to token
     ids 0..255, matching `palimpsest_ai.ByteTokenizer`.
   - `pal_sample` implements greedy argmax, temperature, top-k and top-p
     sampling with a deterministic xorshift64* generator.
 - **CLI** (`palimpsest_ai/c/palimpsest_cli.c`) - `info`, `logits`, `generate`,
   `talk` (text prompt -> text completion with the in-C byte tokenizer and
-  sampler), and `bench`.
+  sampler), and `bench`; all accept `--threads N` and int8 models accept
+  `--quant-mode exact|dequant|fast`. `info` and `bench` report kernel, CPU
+  feature bits, thread count, quant mode and resident bytes.
+- **JNI and Android app** (`palimpsest_ai/c/palimpsest_jni.c`,
+  `android/PalimpsestApp/`) - a small plain-framework Wear OS app
+  (`me.nishantpaudel.palimpsest`, minSdk 26 / targetSdk 34) that loads the
+  bundled int8 demo asset and offers prompt input, GENERATE/BENCH/CLR,
+  thread chips (1/2/4/8), quant-mode chips and a benchmark table. Built
+  offline by `android/PalimpsestApp/build_apk.py` (NDK clang, `javac`, `d8`,
+  `aapt2`, Python zipfile, `zipalign`, `apksigner`); measured on a Wear OS
+  x86_64 emulator only, not on a physical phone.
 - **Parity tests** (`tests/test_native_runtime.py`) - Python/C logits, greedy
   generation, two-way state hand-off, corrupted-file rejection, delta and
   gated-delta parity, delta state hand-off, int8 format/round-trip/C parity,
   byte tokenizer/talk/sampling determinism, UTF-8 `--text-file`, sampler edge
-  cases, and `legacy-delta` rejection.
+  cases, `legacy-delta` rejection, optional threads/quant modes and residency,
+  environment overrides, and a thread-pool restart stress test.
 
 ## Formats
 
@@ -78,9 +107,12 @@ carry `name`, `layer`, `slot` (`S` or `prev`), `dtype`, `shape`, `offset`,
 
 Quantization is symmetric per output row: `scale = max|row| / 127` (or 1 for
 an all-zero row), `q = round(row / scale)` clamped to `[-127, 127]`, stored
-int8, dequantized as `q * scale` during matvec (or embedding lookup). It is
-weight-only; it is not fused integer GEMM, and `AVX2`/`NEON` int8 kernels still
-convert to fp32 inside the inner loop.
+int8, dequantized as `q * scale` during matvec (or embedding lookup). The file
+format is unchanged by the 2026-12-17 compute modes: `exact` widens int8 rows
+to fp32 in the kernel, `dequant` keeps a one-time widened fp32 copy in RAM,
+and `fast` runs int8 x int8 dot-product instructions with per-vector activation
+scales (approximate logits; only on AVX2 or NEON dotprod builds). Batch size
+remains 1, so this is a dot-product GEMV kernel, not a fused int8 GEMM.
 
 Readers validate magic, lengths, CRC32, tensor shapes, contiguity, scales and
 required tensors. The C parser is deliberately minimal: it expects the plain
@@ -100,12 +132,13 @@ model.save_portable("model-int8.plm", quantize="int8")  # ~4x smaller
 ```
 
 ```bash
-cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+# portable build (scalar); on POSIX -pthread links the worker pool
+cc -O3 -std=c11 -pthread -Wall -Wextra -Wpedantic -Werror \
    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
    -lm -o palimpsest_cli
 
-# optional fast path on x86-64
-cc -O3 -mavx2 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+# optional AVX2 build on x86-64 (enables fast int8 dot-product kernels too)
+cc -O3 -mavx2 -std=c11 -pthread -Wall -Wextra -Wpedantic -Werror \
    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
    -lm -o palimpsest_cli_avx2
 ```
@@ -200,25 +233,32 @@ model card in that directory records sample transcripts and limits.
 
 ## Android builds
 
-The runtime is one C11 translation unit plus a header, using only the C
-standard library and `libm`. It was cross-compiled with Android NDK r27c and
-strict flags for two ABIs:
+The runtime is one C11 translation unit plus a header and optionally one JNI
+bridge translation unit, using only the C standard library, `libm` and the
+platform thread API (Win32 threads on Windows, pthreads on POSIX/Android).
+It was cross-compiled with Android NDK r27c and strict flags for two ABIs:
 
 ```bash
 NDK=$HOME/android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/bin
-$NDK/aarch64-linux-android24-clang -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+# arm64-v8a: baseline NEON; dotprod is runtime-gated on HWCAP2_ASIMDDP
+$NDK/aarch64-linux-android26-clang -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
     palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c -lm \
-    -o build/android/palimpsest_cli_arm64-v8a
-$NDK/x86_64-linux-android24-clang -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+    -o build/android/palimpsest_cli_arm64
+# x86_64: AVX2 for the emulator image (omit -mavx2 for a portable build)
+$NDK/x86_64-linux-android26-clang -O3 -mavx2 -std=c11 -Wall -Wextra -Wpedantic -Werror \
     palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c -lm \
-    -o build/android/palimpsest_cli_x86_64
+    -o build/android/palimpsest_cli_x86_64_avx2
 ```
 
-On Windows the NDK wrappers are `aarch64-linux-android24-clang.cmd` and
-`x86_64-linux-android24-clang.cmd`. Both builds are ELF64 PIE executables with
+On Windows the NDK wrappers are `aarch64-linux-android26-clang.cmd` and
+`x86_64-linux-android26-clang.cmd`. The builds are ELF64 PIE executables with
 only `libc`/`libm`/`libdl` dependencies. The `arm64-v8a` build compiles the
-NEON kernels (`pal_simd_name()` reports `"neon"`, and the disassembly contains
-`fmla` vector instructions).
+NEON kernels (`pal_simd_name()` reports `"neon"`) plus a dot-product kernel
+that is entered only when `HWCAP2_ASIMDDP` is set; the NDK arm64 object
+contains `sdot` instructions, but that branch has not run on physical ARM
+hardware or in the x86_64 emulator's ARM translation layer, which does not
+advertise dotprod. The `x86_64` AVX2 build reports `kernel=avx2` and
+`cpu_features=3`; the plain `x86_64` build is scalar.
 
 ### On a phone with Termux
 
@@ -226,8 +266,8 @@ The CLI is a plain terminal binary, so the simplest phone install is Termux
 (or `adb push` to `/data/local/tmp` and run it from a shell):
 
 ```bash
-pkg install clang make            # in Termux
-cc -O3 -std=c11 -Wall -Wextra -Wpedantic -Werror \
+pkg install clang make
+cc -O3 -std=c11 -pthread -Wall -Wextra -Wpedantic -Werror \
    palimpsest_ai/c/palimpsest.c palimpsest_ai/c/palimpsest_cli.c \
    -lm -o palimpsest_cli
 ./palimpsest_cli talk models/palimpsest-tiny-stories/model-int8.plm \
@@ -274,7 +314,7 @@ model. The phone was on USB power at 64% battery and 19.6 °C battery
 temperature before and after the short run; no sustained thermal or
 discharge test was performed.
 
-### Emulator timing (not a phone)
+### Emulator timing baseline, 2026-12-15 (not a phone)
 
 The Android runtime was first sanity-checked in a locally booted **Wear OS
 x86_64 emulator** (`Wear_OS_Small_Round` AVD, Android 17 / API 37,
@@ -295,18 +335,114 @@ Raw data, exact commands and talk transcripts for both Android environments:
 | palimpsest_cli_arm64-v8a | arm64-v8a via ARM translation | NEON | model.plm (fp32) | 1040.3, 1185.8, 1583.9 | 1,185.8 |
 | palimpsest_cli_arm64-v8a | arm64-v8a via ARM translation | NEON | model-int8.plm (int8) | 1050.7, 1220.4, 1197.2 | 1,197.2 |
 
-Protocol: 1,000 steps after 64 warm-up steps, logits included, same tokens for every run, single-thread CLI. The emulator ran on a WHPX-accelerated host; run-to-run spread is large, so treat the median as a rough emulator sanity number only, not a phone or sustained-performance result.
+Protocol: 1,000 steps after 64 warm-up steps, logits included, same tokens for every run, single-thread CLI. The emulator ran on a WHPX-accelerated host; run-to-run spread is large, so treat the median as a rough emulator sanity number only, not a phone or sustained-performance result. This baseline predates the optional worker pool and int8 compute modes; it used the scalar x86_64 CLI build. The 2026-12-17 AVX2 build and the thread/quant-mode matrix are below.
 
-### JNI / APK status
+### Threads, int8 compute modes and APK/JNI, 2026-12-17 (measured, emulator-only for Android)
 
-The CLI is a terminal tool, not an APK or JNI library. The same `pal_model_*`,
-`pal_state_*`, `pal_step`, `pal_sample` and `pal_byte_tokenize` API can be
-called from JNI or a Termux process, but JNI glue, an Android project and an
-APK are not included yet. Model weights are loaded from a file path into RAM;
-the bundled int8 demo is ~0.49 MB on disk, while the 7.3M fp32 default config
-is ~29.2 MB (or ~7.4 MB int8).
+Raw evidence, commands and caveats:
+[`evidence/android_app_2026-12-17/`](../evidence/android_app_2026-12-17/README.md).
+Defaults remain one thread and `exact` math, so the 2026-12-15 parity and phone
+results above still describe the default path. The new options:
 
-## Measured on this machine (desktop CPU)
+- **Threads:** `--threads N` / `PAL_THREADS=N` / `pal_set_threads(n)`; default
+  1, `0` = auto (online CPUs capped at 8, max 16 workers). Row ranges of large
+  matvecs run on a reusable worker pool; results are bit-identical for any
+  thread count. A C stress harness cycles 2/4/3/2/1 threads between steps and
+  checks both stability and identical logits.
+- **Int8 compute modes:** `--quant-mode exact|dequant|fast` / `PAL_QUANT` /
+  `pal_model_set_quant_mode()`: `exact` (default), `dequant` (one-time fp32
+  copy at load; ~4.8x resident weight memory for the demo), `fast` (int8 x
+  int8 dot product with per-vector activation scales; needs AVX2 `maddubs`/
+  `sign` or NEON dotprod and is approximate). Explicit CLI flags override
+  environment variables.
+- **Kernels:** AVX2 is compile-time (`-mavx2`); NEON is baseline on AArch64
+  with a dotprod (`sdot`) kernel gated at runtime on `HWCAP2_ASIMDDP`. GELU
+  and int8 activation quantization are vectorised in the AVX2/NEON paths;
+  parity tests still pass at fp32-rounding tolerance.
+
+**Desktop (i7-13650HX, MSYS2 GCC 16.1.0 `-O3 -std=c11 -mavx2 -mfma`;
+emulator shut down before this run; `model-int8.plm` unless noted).** Protocol:
+tokens `1..8`, 2,000 timed steps after 128 warm-up, logits included, 3 runs
+per cell, median shown; full runs are in `desktop_thread_quant_matrix.json`.
+
+| Model / mode (AVX2 build) | 1 thread | 2 threads | 4 threads | 8 threads |
+|---|---:|---:|---:|---:|
+| int8 `exact` | **26,950.5** | 35,118.2 | **35,188.3** | 19,076.8 |
+| int8 `dequant` | **22,152.1** | **37,037.9** | 34,604.4 | 15,939.0 |
+| int8 `fast` (approx.) | **48,823.6** | 44,974.3 | 46,838.8 | 22,560.3 |
+| fp32 `model.plm` | **22,067.2** | 35,094.0 | **32,349.7** | 14,760.5 |
+| scalar build, int8 `exact` | **4,371.9** | — | **9,692.7** | — |
+
+On this host and tiny demo: single-thread `fast` is 1.81x `exact` and 11.2x
+the scalar build; 2–4 threads helped exact/dequant/fp32 medians (~1.3–1.7x)
+but did not improve the already-fast `fast` path in this run; 8 threads was
+slower everywhere. `dequant` was not faster than `exact` single-threaded.
+Quality of `fast` on the desktop (five prompts, 16–41 positions each,
+`desktop_quant_quality.json`): vs `exact`, max abs logit difference
+0.197–0.348, mean abs 0.046–0.088, Pearson r 0.99987–0.99995, 100% argmax
+agreement, mean total-variation distance 0.0024–0.0077; `dequant` matches
+`exact` within ≤9.54e-06. Greedy 200-byte `talk` output: `exact` = `dequant`
+byte-identical on all five prompts; `fast` byte-identical to `exact` on 2 of 5
+and first differs after 5–38 generated bytes on the other 3. `fast` is
+approximate, not a parity mode.
+
+**Wear OS x86_64 emulator CLI matrix (not a phone; noisy).** Same AVD as the
+baseline above (`Wear_OS_Small_Round`, API 37, x86_64, 4 emulated vCPUs; host
+`/proc/cpuinfo` exposes AVX2). `cli_avx2` used 2,000 steps after 128 warm-up
+and 3 runs per cell; arm64 used 500/64; scalar used one run per thread count.
+
+| Guest binary / model / mode | 1 thread (median) | 2 threads (median) | 4 threads (median) |
+|---|---:|---:|---:|
+| x86_64 AVX2, int8 `exact` | 7,464.5 | **11,618.8** | 3,608.4 |
+| x86_64 AVX2, int8 `dequant` | 8,480.9 | **12,903.5** | 6,779.1 |
+| x86_64 AVX2, int8 `fast` | 19,111.9 | **20,405.4** | 6,538.9 |
+| x86_64 AVX2, `model.plm` fp32 | 7,979.2 | **10,892.6** | 3,920.2 |
+| x86_64 scalar, int8 `exact` | 1,739.4 | — | 1,585.0 |
+| arm64-v8a translated NEON, int8 `exact` | 3,287.9 | **4,971.9** | — |
+
+Run-to-run spread is large (for example `fast` 2 threads: 16.9k–23.4k). On
+this emulator 2 threads improved every mode over 1 thread (+7% to +56%), while
+4 threads was slower than 1 in every x86_64 AVX2 cell — likely QEMU/TCG vCPU
+scheduling overhead on 4 emulated CPUs; do not generalize this to phones. The
+arm64 binary ran via ARM translation without `HWCAP2_ASIMDDP`, so it reports
+`kernel=neon`; the NEON dotprod branch has not run in the emulator or on
+hardware. Emulator logits (`emulator_quant_quality.json`) show `dequant` vs
+`exact` max abs 9.54e-06, `fast` vs `exact` max abs 0.267 / r 0.99988 / 100%
+argmax; emulator `talk` is byte-identical between threads 1 and 2 for every
+mode, and `fast` diverges from `exact` text after a few words.
+
+**JNI and Android APK.** `palimpsest_ai/c/palimpsest_jni.c` bridges the C API
+to `me.nishantpaudel.palimpsest.Pal` (load/free, model info, state reset/
+position, tokenize, generate with stats, bench, threads, quant mode, kernel
+and features). `android/PalimpsestApp/` is a plain-framework Wear OS app (no
+Gradle, AndroidX or network): prompt field, GENERATE / BENCH / CLR, output
+card with stats, THREADS chips 1/2/4/8, QUANT MODE chips exact/dequant/fast,
+benchmark table and model line. `python android/PalimpsestApp/build_apk.py`
+builds and signs it offline with NDK r27c, JDK 17 `javac`, `d8`, `aapt2`,
+Python `zipfile`, `zipalign` and `apksigner`; the result is
+`build/android/apk/palimpsest-1.0-debug.apk` (582,251 bytes, minSdk 26,
+targetSdk 34, debug-signed; `arm64-v8a` baseline NEON + `x86_64` with
+`-mavx2` for the emulator; `PAL_X86_64_BASELINE=1` drops AVX2).
+
+Installed and exercised on the same emulator. In-app `PalBench` runs
+(`fast`, AVX2, 1,500 timed steps after 64 warm-up, 3 runs, except the first
+adaptive probe): 1 thread **19,004.9 tok/s** (19,004.9 / 19,482.4 / 18,876.9),
+2 threads **21,954.5** (19,410.8 / 21,954.5 / 23,364.7), 4 threads **18,593.0**
+(18,593.0 / 18,844.9 / 18,385.8); an earlier probe-sized run (1,011 steps)
+logged 13,961.9 for 1 thread and 9,540.9 for 2 threads, showing how noisy the
+emulator is. In-app 240-token generations logged 12,227.4 tok/s (`fast`, 1
+thread, 20.5 ms) and 7,237.5 tok/s (`exact`, 4 threads, 80.1 ms). These are
+emulator-only, UI-overheaded numbers, not phone or sustained-performance
+results and not directly comparable to the CLI matrix. Screenshots and
+logcat are in `evidence/android_app_2026-12-17/`.
+
+## Measured on this machine (desktop CPU, 2026-12-15 parity/timing table)
+
+This table is the original single-thread, scalar/AVX2, weight-only-int8 run
+recorded before the 2026-12-17 vectorised GELU, worker pool and int8 compute
+modes were added. Defaults (one thread, `exact` math) stay the same, and the
+parity tests still pass; the new thread/quant-mode/quality measurements are in
+the 2026-12-17 section above.
 
 Raw JSON: [`evidence/native_runtime_2026-12-15/results.json`](../evidence/native_runtime_2026-12-15/results.json)
 (re-run with `python examples/bench_native_runtime.py --out evidence/native_runtime_2026-12-15/results.json`).
@@ -350,40 +486,57 @@ Notes on the table:
   same quantized weights; the table also records the int8-vs-fp32 logit
   difference). The test suite separately checks token-by-token `stream()`
   parity and both directions of `PALSTS1` state transfer.
-- **Decode timing:** single-thread, logits projection and state update
-  included, no file loading, median of three 300-step runs after 32 warm-up
-  steps.
+- **Decode timing (2026-12-15):** single-thread, logits projection and state
+  update included, no file loading, median of three 300-step runs after 32
+  warm-up steps. The 2026-12-17 median table above used longer 2,000-step runs
+  on the same host after the kernel changes, so the absolute numbers differ.
 - **Rules:** delta and gated-delta run the exact per-token recurrence
   (`S <- a*S`, error-correcting write with normalized keys) and match PyTorch
   within fp32 rounding, just like Hebbian. `legacy-delta` is rejected.
-- **Int8:** quantized weights stay int8 in memory and dequantize into the
-  matvec inner loop; the file shrinks ~4x and logits stay close to fp32 with
-  100% argmax agreement in these runs. Speed varies by CPU/kernel: with AVX2
-  the larger default model is much faster on int8, while small models can be
-  memory/cache-noise bound.
+- **Int8:** the 2026-12-15 table used weight-only int8 widened inside the
+  matvec. Since 2026-12-17, `exact` remains the default and `dequant`/`fast`
+  are opt-in (`fast` uses int8 activations and is approximate); the file
+  format and ~4x file-size reduction are unchanged. Logit/argmax checks on the
+  new modes are recorded in `evidence/android_app_2026-12-17/`.
 - **SIMD:** AVX2 is a compile-time `-mavx2` build; NEON is compiled into the
-  `arm64-v8a` Android binary. All kernels pass the same parity thresholds.
+  `arm64-v8a` Android binary. AArch64 dotprod (`sdot`) is runtime-gated on
+  `HWCAP2_ASIMDDP`; AVX2 has no runtime fallback. The 2026-12-17 builds also
+  vectorise GELU and int8 activation quantization; all kernels pass the same
+  parity thresholds.
 
 ## Limits and what is not claimed
 
 - **Phone coverage:** physical-phone timing is from one OnePlus N10 over USB
-  for the bundled 464k demo model (above). It is not a multi-phone or SoC
-  comparison, has no sustained thermal/battery-drain test, and larger models
-  were not timed on the phone. The emulator rows are separate.
-- **SIMD dispatch:** AVX2/NEON are selected at compile time, not by runtime CPU
-  detection. A single generic x86-64 binary is scalar; build with `-mavx2` on
-  AVX2 hosts.
-- **Quantization scope:** symmetric per-row int8 weights with fp32 scales,
-  dequantized during fp32 matvec. Not int8 activations, not fused int8 GEMM,
-  not int4, and quality on larger models has not been evaluated beyond the
-  logit/argmax checks recorded here.
+  for the bundled 464k demo model (above, 2026-12-15 single-thread CLI). It is
+  not a multi-phone or SoC comparison, has no sustained thermal/battery-drain
+  test, and larger models were not timed on the phone. The emulator rows are
+  separate. **No physical phone has run the 2026-12-17 binary, thread pool,
+  int8 compute modes, JNI library or APK yet.**
+- **SIMD dispatch:** AVX2 is a compile-time choice (`-mavx2`; a generic
+  x86-64 binary is scalar). AArch64 NEON is baseline and NEON dotprod (`sdot`)
+  is selected at runtime via `HWCAP2_ASIMDDP`, but that branch has only been
+  compile/disassembly-checked — the local emulator's ARM translation does not
+  expose dotprod, so it has not executed on hardware or in emulation.
+- **Threads:** the worker pool parallelises independent row ranges of large
+  matvecs only, with bit-identical output across thread counts. Gains are
+  device/model dependent: on the desktop 8 threads was slower and `fast` did
+  not gain from threads; on the emulator 4 threads was slower than 1 while 2
+  threads helped. No phone thread-scaling or sustained-load measurement exists.
+- **Quantization scope:** symmetric per-row int8 weights with fp32 scales;
+  `exact` dequantizes during fp32 matvec; `dequant` keeps a widened fp32 copy;
+  `fast` (opt-in) uses int8 activations with per-vector scales and is
+  approximate. Batch remains 1, so there is no fused int8 GEMM, no int4, and
+  no quality evaluation on larger models. Quality evidence is limited to the
+  logit/argmax/greedy checks on five prompts of the tiny demo.
 - **Rules and precision:** Hebbian, delta and gated-delta are supported in C;
-  `legacy-delta` is rejected. Batch size 1, no padding, fp32 state/activations
-  only, no beam search. The chunked kernel and training remain in PyTorch.
+  `legacy-delta` is rejected. Batch size 1, no padding, fp32 state, no beam
+  search; `fast` uses int8 activations only inside its opt-in int8 compute
+  path. The chunked kernel and training remain in PyTorch.
 - **Tokenizer:** byte-level only in C (`vocab_size == 256`); there is no BPE or
   other subword tokenizer in the native runtime.
-- **Packaging:** terminal CLI/library API only; no APK, JNI wrapper, mobile UI
-  or battery/thermal work. No runtime thread parallelism.
+- **Packaging:** a debug-signed Wear OS APK and JNI bridge exist and ran on an
+  x86_64 emulator only. There is no release-signed store build, background
+  service, phone APK measurement, or battery/thermal power measurement.
 - **Quality:** the bundled demo is a 463,892-parameter byte-level TinyStories
   model (see its model card for loss and sample outputs); it is not a
   general-purpose or instruction-following assistant. Nothing here changes the
@@ -396,15 +549,20 @@ Notes on the table:
 ## Verify
 
 ```bash
-python tests/test_native_runtime.py -v
+python tests/test_native_runtime.py -v        # 22 tests + 2 subtests on this host
 python examples/native_runtime.py --steps 50
 python examples/bench_native_runtime.py --steps 30 --no-trained --no-avx2  # quick smoke
 python -m ruff check palimpsest_ai examples tests
+# optional: build the debug APK locally with NDK r27c + JDK 17 + build-tools 34
+python android/PalimpsestApp/build_apk.py
 ```
 
 The C compile/run tests skip automatically if no `cc`/`gcc`/`clang` is found.
 CI compiles with the strict flags, runs the tests, runs the parity/state demo,
-and runs the bundled int8 demo through the native `talk` path.
+and runs the bundled int8 demo through the native `talk` path. The tests now
+also cover thread-count bit-identity, quant modes and residency, `PAL_THREADS`/
+`PAL_QUANT` overrides, and a thread-pool restart stress harness. The APK build
+needs a local Android SDK/NDK/JDK and is not run in CI.
 
 ## License
 

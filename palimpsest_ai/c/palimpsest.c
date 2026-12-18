@@ -13,13 +13,17 @@
  *     S <- a * S; err = v - S prev; S <- S + w (err outer prev)
  *     y = S q; prev <- normalized current key
  *
- * Weight matrices may be fp32 or symmetric per-row int8 with fp32 scales;
- * matrix-vector kernels select AVX2, NEON, or scalar at compile time.
+ * Weight matrices may be fp32 or symmetric per-row int8 with fp32 scales.
+ * Matrix-vector kernels are scalar, AVX2 (-mavx2 on x86-64) or NEON
+ * (AArch64/ARMv8); NEON dot-product instructions are runtime-gated on
+ * HWCAP2_ASIMDDP.  Optional worker-pool row parallelism and int8 compute
+ * modes (exact / dequant / fast) are opt-in and default to one thread and
+ * exact fp32-equivalent math, so default outputs are unchanged.
  *
- * No Python, PyTorch, threads, or third-party libraries are required, so the
- * same file builds on desktop CPUs and with an Android NDK / Termux clang.
- * This is intentionally a reference-friendly edge runtime, not a tuned mobile
- * kernel; see docs/NATIVE_RUNTIME.md for measured parity and limits.
+ * No Python, PyTorch, or third-party libraries are required, so the same
+ * file builds on desktop CPUs and with an Android NDK / Termux clang.
+ * Without -mavx2 or an ARM target it builds as a portable scalar kernel;
+ * see docs/NATIVE_RUNTIME.md for measured parity, timing and limits.
  */
 #include "palimpsest.h"
 
@@ -28,9 +32,37 @@
 #include <limits.h>
 #include <math.h>
 #include <stdarg.h>
+#include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#define PAL_HAVE_THREADS 1
+#define PAL_HAVE_PTHREADS 0
+#elif defined(__unix__) || defined(__APPLE__) || defined(__ANDROID__)
+#include <pthread.h>
+#include <sched.h>
+#include <time.h>
+#include <unistd.h>
+#define PAL_HAVE_THREADS 1
+#define PAL_HAVE_PTHREADS 1
+#else
+#define PAL_HAVE_THREADS 0
+#define PAL_HAVE_PTHREADS 0
+#endif
+
+#if defined(__linux__) && (defined(__aarch64__) || defined(__arm__))
+#include <sys/auxv.h>
+#endif
 
 #if defined(__AVX2__)
 #include <immintrin.h>
@@ -61,9 +93,11 @@ typedef struct {
     int rows;
     int cols;
     int quantized;
+    int qmode;          /* PAL_QUANT_* for int8 matrices */
     const float *f;
     const int8_t *q;
     const float *scale;
+    const float *deq;   /* widened fp32 copy (PAL_QUANT_DEQUANT) */
 } PalMatrix;
 
 static char g_last_error[512];
@@ -557,8 +591,15 @@ struct PalModel {
     PalLayer *layers;
     float *fstorage;
     int8_t *qstorage;
+    size_t fstorage_floats;
+    size_t qstorage_bytes;
+    int quant_mode;
+    float *deqstorage;
+    size_t deqstorage_floats;
     size_t n_params;
 };
+
+static void pal_model_apply_env_mode(PalModel *model);
 
 static PalRawTensor *pal_raw_find(PalRawTensor *tensors, int count, const char *name) {
     for (int i = 0; i < count; i++) {
@@ -700,6 +741,8 @@ static int pal_materialize_model(PalModel *model, PalRawTensor *tensors, int nte
         n_params += elems;
     }
     model->n_params = n_params;
+    model->fstorage_floats = fcount;
+    model->qstorage_bytes = icount;
     return 0;
 }
 
@@ -730,6 +773,7 @@ void pal_model_free(PalModel *model) {
     free(model->layers);
     free(model->fstorage);
     free(model->qstorage);
+    free(model->deqstorage);
     free(model);
 }
 
@@ -1006,12 +1050,15 @@ PalModel *pal_model_load(const char *path) {
     pal_free_raws(tensors);
     free(header);
     free(file);
+    model->quant_mode = PAL_QUANT_EXACT;
+    pal_model_apply_env_mode(model);
     return model;
 
 fail:
     free(model->layers);
     free(model->fstorage);
     free(model->qstorage);
+    free(model->deqstorage);
     free(model);
     free(header);
     free(file);
@@ -1458,6 +1505,430 @@ PalState *pal_state_load(const PalModel *model, const char *path) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* CPU features, worker pool and quantized compute modes                     */
+/* ------------------------------------------------------------------------- */
+
+static inline void pal_cpu_relax(void) {
+#if PAL_HAVE_AVX2
+    _mm_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ __volatile__("yield" ::: "memory");
+#elif defined(_WIN32)
+    YieldProcessor();
+#else
+    __asm__ __volatile__("" ::: "memory");
+#endif
+}
+
+static void pal_thread_yield(void) {
+#if defined(_WIN32)
+    SwitchToThread();
+#elif PAL_HAVE_PTHREADS
+    sched_yield();
+#endif
+}
+
+static void pal_thread_sleep_us(int us) {
+#if defined(_WIN32)
+    Sleep((DWORD)((us + 999) / 1000));
+#elif PAL_HAVE_PTHREADS
+    struct timespec ts;
+    ts.tv_sec = (time_t)(us / 1000000);
+    ts.tv_nsec = (long)(us % 1000000) * 1000L;
+    nanosleep(&ts, NULL);
+#else
+    (void)us;
+#endif
+}
+
+static int g_cpu_features = -1;
+
+int pal_cpu_features(void) {
+    if (g_cpu_features < 0) {
+        int f = 0;
+#if PAL_HAVE_AVX2
+        /* AVX2 implies the 256-bit integer kernels (maddubs/psign/abs). */
+        f = PAL_CPU_SIMD | PAL_CPU_DOTPROD;
+#elif PAL_HAVE_NEON
+        f = PAL_CPU_SIMD;
+#if defined(__aarch64__) && defined(__linux__)
+        /* HWCAP2_ASIMDDP (bit 1): AArch64 int8 dot product instructions. */
+        unsigned long hwcap2 = getauxval(AT_HWCAP2);
+        if (hwcap2 & (1UL << 1)) f |= PAL_CPU_DOTPROD;
+#endif
+#endif
+        g_cpu_features = f;
+    }
+    return g_cpu_features;
+}
+
+const char *pal_kernel_name(void) {
+#if PAL_HAVE_AVX2
+    return "avx2";
+#elif PAL_HAVE_NEON
+    return (pal_cpu_features() & PAL_CPU_DOTPROD) ? "neon+dotprod" : "neon";
+#else
+    return "scalar";
+#endif
+}
+
+/* ---- Worker pool -------------------------------------------------------- */
+
+#define PAL_MAX_THREADS 16
+/* Below this many multiply-adds a matvec stays on the calling thread. */
+#define PAL_PARALLEL_MIN_WORK 8192
+
+typedef void (*PalRangeFn)(void *ctx, int begin, int end);
+
+static int g_threads = 0; /* 0 until resolved from PAL_THREADS / default 1 */
+
+static struct {
+    int started;
+    int nworkers;
+    _Atomic int generation;
+    _Atomic int pending;
+    _Atomic int quit;
+    PalRangeFn fn;
+    void *ctx;
+    int total;
+#if defined(_WIN32)
+    HANDLE handles[PAL_MAX_THREADS];
+#elif PAL_HAVE_PTHREADS
+    pthread_t threads[PAL_MAX_THREADS];
+#endif
+} g_pool;
+
+static int pal_auto_threads(void) {
+    int c = 1;
+#if defined(_WIN32)
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    c = (int)si.dwNumberOfProcessors;
+#elif PAL_HAVE_PTHREADS
+    long v = sysconf(_SC_NPROCESSORS_ONLN);
+    if (v > 0) c = (int)v;
+#endif
+    if (c < 1) c = 1;
+    if (c > 8) c = 8;
+    return c;
+}
+
+static int pal_clamp_threads(int n) {
+    if (n < 1) n = 1;
+    if (n > PAL_MAX_THREADS) n = PAL_MAX_THREADS;
+    return n;
+}
+
+/* Default is 1 thread unless PAL_THREADS is set (0 = automatic). */
+static int pal_threads_resolve(void) {
+    if (g_threads > 0) return g_threads;
+    int n = 1;
+    const char *env = getenv("PAL_THREADS");
+    if (env && *env) {
+        int v = atoi(env);
+        n = v <= 0 ? pal_auto_threads() : pal_clamp_threads(v);
+    }
+    g_threads = n;
+    return n;
+}
+
+int pal_get_threads(void) { return pal_threads_resolve(); }
+
+static void pal_pool_slice(int id, int nthreads, int total, int *begin, int *end) {
+    int chunk = (total + nthreads - 1) / nthreads;
+    if (chunk < 1) chunk = 1;
+    int b = id * chunk;
+    int e = b + chunk;
+    if (b > total) b = total;
+    if (e > total) e = total;
+    *begin = b;
+    *end = e;
+}
+
+static void pal_pool_stop(void);
+
+static
+#if defined(_WIN32)
+DWORD WINAPI
+#else
+void *
+#endif
+pal_pool_worker(void *arg) {
+    int id = (int)(intptr_t)arg;
+    int seen = 0;
+    unsigned idle = 0;
+    for (;;) {
+        if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) break;
+        int gen = atomic_load_explicit(&g_pool.generation, memory_order_acquire);
+        if (gen != seen) {
+            seen = gen;
+            /* Stop may race a sleeping worker; never run the previous job
+             * again (its ctx pointed into a caller stack frame). */
+            if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) break;
+            PalRangeFn fn = g_pool.fn;
+            void *ctx = g_pool.ctx;
+            int total = g_pool.total;
+            int n = g_pool.nworkers + 1;
+            int b, e;
+            pal_pool_slice(id, n, total, &b, &e);
+            if (fn && b < e) fn(ctx, b, e);
+            atomic_fetch_sub_explicit(&g_pool.pending, 1, memory_order_release);
+            idle = 0;
+            continue;
+        }
+        if (idle < 100000u) {
+            pal_cpu_relax();
+            idle++;
+        } else if (idle < 200000u) {
+            pal_thread_yield();
+            idle++;
+        } else {
+            pal_thread_sleep_us(50);
+        }
+    }
+#if defined(_WIN32)
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+static void pal_pool_start(int nthreads) {
+#if PAL_HAVE_THREADS
+    if (g_pool.started) pal_pool_stop();
+    atomic_store_explicit(&g_pool.quit, 0, memory_order_relaxed);
+    atomic_store_explicit(&g_pool.generation, 0, memory_order_relaxed);
+    atomic_store_explicit(&g_pool.pending, 0, memory_order_relaxed);
+    int want = nthreads - 1;
+    if (want > PAL_MAX_THREADS - 1) want = PAL_MAX_THREADS - 1;
+    if (want < 0) want = 0;
+    int created = 0;
+    for (int i = 0; i < want; i++) {
+#if defined(_WIN32)
+        HANDLE h = CreateThread(NULL, 0, pal_pool_worker,
+                                (void *)(intptr_t)(i + 1), 0, NULL);
+        if (!h) break;
+        g_pool.handles[i] = h;
+#else
+        if (pthread_create(&g_pool.threads[i], NULL, pal_pool_worker,
+                           (void *)(intptr_t)(i + 1)) != 0) {
+            break;
+        }
+#endif
+        created++;
+    }
+    g_pool.nworkers = created;
+    g_pool.started = 1;
+#else
+    (void)nthreads;
+    g_pool.nworkers = 0;
+    g_pool.started = 1;
+#endif
+}
+
+static void pal_pool_stop(void) {
+#if PAL_HAVE_THREADS
+    if (!g_pool.started) return;
+    atomic_store_explicit(&g_pool.quit, 1, memory_order_release);
+    /* Workers poll `quit` (spinning up to ~8 ms, then 50 us sleeps), so join
+     * needs no wake-up.  Do NOT bump `generation` here: that would make a
+     * worker that is between the quit check and the generation load re-run
+     * the previous job, whose ctx lived on the caller's stack. */
+    for (int i = 0; i < g_pool.nworkers; i++) {
+#if defined(_WIN32)
+        WaitForSingleObject(g_pool.handles[i], INFINITE);
+        CloseHandle(g_pool.handles[i]);
+#else
+        pthread_join(g_pool.threads[i], NULL);
+#endif
+    }
+    g_pool.nworkers = 0;
+    g_pool.started = 0;
+#endif
+}
+
+void pal_shutdown(void) { pal_pool_stop(); }
+
+int pal_set_threads(int threads) {
+    pal_clear_error();
+    int n = threads <= 0 ? pal_auto_threads() : pal_clamp_threads(threads);
+    if (g_pool.started) pal_pool_stop();
+    g_threads = n;
+    return n;
+}
+
+/* Run fn(ctx, range) across threads.  The caller always executes the first
+ * slice, so no work is lost if worker creation failed or was not started. */
+static void pal_parallel_for(int total, PalRangeFn fn, void *ctx) {
+    if (total <= 0) return;
+    int n = pal_threads_resolve();
+#if PAL_HAVE_THREADS
+    if (n > 1 && total >= 2) {
+        if (!g_pool.started) pal_pool_start(n);
+        int workers = g_pool.nworkers;
+        if (workers > 0) {
+            if (workers > n - 1) workers = n - 1;
+            int threads = workers + 1;
+            g_pool.fn = fn;
+            g_pool.ctx = ctx;
+            g_pool.total = total;
+            atomic_store_explicit(&g_pool.pending, workers, memory_order_relaxed);
+            atomic_fetch_add_explicit(&g_pool.generation, 1, memory_order_release);
+            int b, e;
+            pal_pool_slice(0, threads, total, &b, &e);
+            if (b < e) fn(ctx, b, e);
+            while (atomic_load_explicit(&g_pool.pending, memory_order_acquire) > 0) {
+                pal_cpu_relax();
+            }
+            return;
+        }
+    }
+#else
+    (void)n;
+#endif
+    fn(ctx, 0, total);
+}
+
+/* ---- Quantized compute modes -------------------------------------------- */
+
+static void pal_model_matrices(PalModel *model, PalMatrix ***out_list, int *out_count) {
+    int cap = 4 + 8 * (model->n_layer > 0 ? model->n_layer : 0);
+    PalMatrix **list = (PalMatrix **)malloc((size_t)cap * sizeof(*list));
+    if (!list) {
+        *out_list = NULL;
+        *out_count = 0;
+        return;
+    }
+    int n = 0;
+    list[n++] = &model->embed;
+    list[n++] = &model->pos_embed;
+    list[n++] = &model->sel_w;
+    list[n++] = &model->lm_head;
+    for (int l = 0; l < model->n_layer; l++) {
+        PalLayer *ly = &model->layers[l];
+        list[n++] = &ly->q_w;
+        list[n++] = &ly->k_w;
+        list[n++] = &ly->v_w;
+        list[n++] = &ly->o_w;
+        list[n++] = &ly->g_w;
+        list[n++] = &ly->w_w;
+        list[n++] = &ly->fc1_w;
+        list[n++] = &ly->fc2_w;
+    }
+    *out_list = list;
+    *out_count = n;
+}
+
+const char *pal_quant_mode_name(int mode) {
+    switch (mode) {
+        case PAL_QUANT_EXACT: return "exact";
+        case PAL_QUANT_DEQUANT: return "dequant";
+        case PAL_QUANT_FAST: return "fast";
+        default: return "unknown";
+    }
+}
+
+static int pal_dequantize_model(PalModel *model) {
+    if (model->deqstorage) return 0;
+    PalMatrix **list = NULL;
+    int count = 0;
+    pal_model_matrices(model, &list, &count);
+    if (!list) {
+        pal_errorf("out of memory listing matrices");
+        return -1;
+    }
+    size_t elems = 0;
+    for (int i = 0; i < count; i++) {
+        PalMatrix *W = list[i];
+        if (!W->quantized || W->rows <= 0 || W->cols <= 0) continue;
+        if ((size_t)W->rows > SIZE_MAX / (size_t)W->cols - elems) {
+            free(list);
+            pal_errorf("model too large to dequantize");
+            return -1;
+        }
+        elems += (size_t)W->rows * (size_t)W->cols;
+    }
+    float *buf = (float *)malloc((elems ? elems : 1) * sizeof(float));
+    if (!buf) {
+        free(list);
+        pal_errorf("out of memory dequantizing model");
+        return -1;
+    }
+    size_t off = 0;
+    for (int i = 0; i < count; i++) {
+        PalMatrix *W = list[i];
+        if (!W->quantized || W->rows <= 0 || W->cols <= 0) continue;
+        float *dst = buf + off;
+        for (int o = 0; o < W->rows; o++) {
+            const int8_t *row = W->q + (size_t)o * (size_t)W->cols;
+            float sc = W->scale[o];
+            float *d = dst + (size_t)o * (size_t)W->cols;
+            for (int i2 = 0; i2 < W->cols; i2++) d[i2] = (float)row[i2] * sc;
+        }
+        W->deq = dst;
+        off += (size_t)W->rows * (size_t)W->cols;
+    }
+    free(list);
+    model->deqstorage = buf;
+    model->deqstorage_floats = elems;
+    return 0;
+}
+
+int pal_model_set_quant_mode(PalModel *model, int mode) {
+    pal_clear_error();
+    if (!model) {
+        pal_errorf("model is NULL");
+        return -1;
+    }
+    if (mode != PAL_QUANT_EXACT && mode != PAL_QUANT_DEQUANT && mode != PAL_QUANT_FAST) {
+        pal_errorf("unknown quant mode %d", mode);
+        return -1;
+    }
+    if (mode == PAL_QUANT_FAST && !(pal_cpu_features() & PAL_CPU_DOTPROD)) {
+        pal_errorf("fast int8 mode needs AVX2 or NEON dot-product support (kernel %s)",
+                   pal_kernel_name());
+        return -1;
+    }
+    if (mode == PAL_QUANT_DEQUANT && model->quantized && !model->deqstorage) {
+        if (pal_dequantize_model(model) != 0) return -1;
+    }
+    PalMatrix **list = NULL;
+    int count = 0;
+    pal_model_matrices(model, &list, &count);
+    if (list) {
+        for (int i = 0; i < count; i++) list[i]->qmode = mode;
+        free(list);
+    }
+    model->quant_mode = mode;
+    return 0;
+}
+
+int pal_model_quant_mode(const PalModel *model) {
+    return model ? model->quant_mode : PAL_QUANT_EXACT;
+}
+
+size_t pal_model_resident_bytes(const PalModel *model) {
+    if (!model) return 0;
+    return model->fstorage_floats * sizeof(float) + model->qstorage_bytes +
+           model->deqstorage_floats * sizeof(float);
+}
+
+static void pal_model_apply_env_mode(PalModel *model) {
+    const char *env = getenv("PAL_QUANT");
+    if (!env || !*env) return;
+    int mode = -1;
+    if (strcmp(env, "exact") == 0) mode = PAL_QUANT_EXACT;
+    else if (strcmp(env, "dequant") == 0) mode = PAL_QUANT_DEQUANT;
+    else if (strcmp(env, "fast") == 0) mode = PAL_QUANT_FAST;
+    if (mode >= 0 && model->quantized) {
+        if (pal_model_set_quant_mode(model, mode) != 0) {
+            /* Environment asks for a mode this CPU cannot run; stay exact. */
+            model->quant_mode = PAL_QUANT_EXACT;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
 /* Inference                                                                 */
 /* ------------------------------------------------------------------------- */
 
@@ -1523,31 +1994,114 @@ static inline float pal_dot_f32(const float *a, const float *b, int n) {
     return acc;
 }
 
+#if !PAL_HAVE_AVX2
+static inline int32_t pal_dot_i8_scalar_q(const int8_t *a, const int8_t *b, int n) {
+    int32_t acc = 0;
+    for (int i = 0; i < n; i++) acc += (int32_t)a[i] * (int32_t)b[i];
+    return acc;
+}
+#endif
+
+/* int8 x int8 dot products (quantized-activation fast path). */
+
+#if PAL_HAVE_AVX2
+static inline int32_t pal_dot_i8q_avx2(const int8_t *a, const int8_t *b, int n) {
+    __m256i acc = _mm256_setzero_si256();
+    const __m256i ones = _mm256_set1_epi16(1);
+    int i = 0;
+    for (; i + 32 <= n; i += 32) {
+        __m256i va = _mm256_loadu_si256((const __m256i *)(const void *)(a + i));
+        __m256i vb = _mm256_loadu_si256((const __m256i *)(const void *)(b + i));
+        __m256i ax = _mm256_abs_epi8(vb);
+        __m256i sq = _mm256_sign_epi8(va, vb);
+        __m256i p16 = _mm256_maddubs_epi16(ax, sq);
+        acc = _mm256_add_epi32(acc, _mm256_madd_epi16(p16, ones));
+    }
+    __m128i s = _mm_add_epi32(_mm256_castsi256_si128(acc), _mm256_extracti128_si256(acc, 1));
+    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, _MM_SHUFFLE(1, 0, 3, 2)));
+    s = _mm_add_epi32(s, _mm_shuffle_epi32(s, _MM_SHUFFLE(2, 3, 0, 1)));
+    int32_t total = _mm_cvtsi128_si32(s);
+    for (; i < n; i++) total += (int32_t)a[i] * (int32_t)b[i];
+    return total;
+}
+#endif
+
+#if PAL_HAVE_NEON && defined(__aarch64__)
+/* AArch64 SDOT is optional (ARMv8.2-A); this function is compiled with the
+ * dot-product feature enabled and is only called after AT_HWCAP2 confirms it. */
+__attribute__((target("+dotprod")))
+static int32_t pal_dot_i8q_neon_dot(const int8_t *a, const int8_t *b, int n) {
+    int32x4_t acc0 = vdupq_n_s32(0);
+    int32x4_t acc1 = vdupq_n_s32(0);
+    int i = 0;
+    for (; i + 32 <= n; i += 32) {
+        acc0 = vdotq_s32(acc0, vld1q_s8(a + i), vld1q_s8(b + i));
+        acc1 = vdotq_s32(acc1, vld1q_s8(a + i + 16), vld1q_s8(b + i + 16));
+    }
+    for (; i + 16 <= n; i += 16) acc0 = vdotq_s32(acc0, vld1q_s8(a + i), vld1q_s8(b + i));
+    acc0 = vaddq_s32(acc0, acc1);
+    int32_t total = vaddvq_s32(acc0);
+    for (; i < n; i++) total += (int32_t)a[i] * (int32_t)b[i];
+    return total;
+}
+#endif
+
+static inline int32_t pal_dot_i8q(const int8_t *a, const int8_t *b, int n) {
+#if PAL_HAVE_AVX2
+    return pal_dot_i8q_avx2(a, b, n);
+#elif PAL_HAVE_NEON && defined(__aarch64__)
+    if (pal_cpu_features() & PAL_CPU_DOTPROD) return pal_dot_i8q_neon_dot(a, b, n);
+    return pal_dot_i8_scalar_q(a, b, n);
+#else
+    return pal_dot_i8_scalar_q(a, b, n);
+#endif
+}
+
+/* Exact mode: widen int8 weights to fp32 on the fly and dot with fp32 x. */
 static inline float pal_dot_i8(const int8_t *q, const float *x, int n) {
     int i = 0;
     float acc = 0.0f;
 #if PAL_HAVE_AVX2
-    __m256 vacc = _mm256_setzero_ps();
+    __m256 vacc0 = _mm256_setzero_ps();
+    __m256 vacc1 = _mm256_setzero_ps();
+    for (; i + 16 <= n; i += 16) {
+        __m128i bytes = _mm_loadu_si128((const __m128i *)(const void *)(q + i));
+        __m256 lo = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(bytes));
+        __m256 hi = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_srli_si128(bytes, 8)));
+        vacc0 = _mm256_add_ps(vacc0, _mm256_mul_ps(lo, _mm256_loadu_ps(x + i)));
+        vacc1 = _mm256_add_ps(vacc1, _mm256_mul_ps(hi, _mm256_loadu_ps(x + i + 8)));
+    }
+    vacc0 = _mm256_add_ps(vacc0, vacc1);
     for (; i + 8 <= n; i += 8) {
         __m128i bytes = _mm_loadl_epi64((const __m128i *)(const void *)(q + i));
         __m256 vf = _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(bytes));
-        vacc = _mm256_add_ps(vacc, _mm256_mul_ps(vf, _mm256_loadu_ps(x + i)));
+        vacc0 = _mm256_add_ps(vacc0, _mm256_mul_ps(vf, _mm256_loadu_ps(x + i)));
     }
-    acc = pal_hsum_avx2(vacc);
+    acc = pal_hsum_avx2(vacc0);
 #elif PAL_HAVE_NEON
-    float32x4_t vacc = vdupq_n_f32(0.0f);
+    float32x4_t vacc0 = vdupq_n_f32(0.0f);
+    float32x4_t vacc1 = vdupq_n_f32(0.0f);
+    for (; i + 16 <= n; i += 16) {
+        int16x8_t qa = vmovl_s8(vld1_s8(q + i));
+        int16x8_t qb = vmovl_s8(vld1_s8(q + i + 8));
+        vacc0 = vmlaq_f32(vacc0, vcvtq_f32_s32(vmovl_s16(vget_low_s16(qa))), vld1q_f32(x + i));
+        vacc1 = vmlaq_f32(vacc1, vcvtq_f32_s32(vmovl_s16(vget_high_s16(qa))), vld1q_f32(x + i + 4));
+        vacc0 = vmlaq_f32(vacc0, vcvtq_f32_s32(vmovl_s16(vget_low_s16(qb))), vld1q_f32(x + i + 8));
+        vacc1 = vmlaq_f32(vacc1, vcvtq_f32_s32(vmovl_s16(vget_high_s16(qb))), vld1q_f32(x + i + 12));
+    }
     for (; i + 8 <= n; i += 8) {
         int16x8_t q16 = vmovl_s8(vld1_s8(q + i));
         float32x4_t lo = vcvtq_f32_s32(vmovl_s16(vget_low_s16(q16)));
         float32x4_t hi = vcvtq_f32_s32(vmovl_s16(vget_high_s16(q16)));
-        vacc = vmlaq_f32(vacc, lo, vld1q_f32(x + i));
-        vacc = vmlaq_f32(vacc, hi, vld1q_f32(x + i + 4));
+        vacc0 = vmlaq_f32(vacc0, lo, vld1q_f32(x + i));
+        vacc1 = vmlaq_f32(vacc1, hi, vld1q_f32(x + i + 4));
     }
+    vacc0 = vaddq_f32(vacc0, vacc1);
 #if defined(__aarch64__)
-    acc = vaddvq_f32(vacc);
+    acc = vaddvq_f32(vacc0);
 #else
     float tmp[4];
-    vst1q_f32(tmp, vacc);
+    vst1q_f32(tmp, vacc0);
     acc = tmp[0] + tmp[1] + tmp[2] + tmp[3];
 #endif
 #endif
@@ -1555,22 +2109,157 @@ static inline float pal_dot_i8(const int8_t *q, const float *x, int n) {
     return acc;
 }
 
+#define PAL_QUANT_MAX_COLS 4096
+
+/* Symmetric per-vector quantization of an activation vector to int8. */
+static void pal_quantize_act(const float *x, int n, int8_t *q, float *out_scale) {
+    float amax = 0.0f;
+    int i = 0;
+#if PAL_HAVE_AVX2
+    {
+        __m256 vmax = _mm256_setzero_ps();
+        const __m256 sm = _mm256_set1_ps(-0.0f);
+        for (; i + 8 <= n; i += 8) {
+            vmax = _mm256_max_ps(vmax, _mm256_andnot_ps(sm, _mm256_loadu_ps(x + i)));
+        }
+        float tmp[8];
+        _mm256_storeu_ps(tmp, vmax);
+        for (int k = 0; k < 8; k++) if (tmp[k] > amax) amax = tmp[k];
+    }
+#elif PAL_HAVE_NEON
+    {
+        float32x4_t vmax = vdupq_n_f32(0.0f);
+        for (; i + 4 <= n; i += 4) vmax = vmaxq_f32(vmax, vabsq_f32(vld1q_f32(x + i)));
+        float tmp[4];
+        vst1q_f32(tmp, vmax);
+        for (int k = 0; k < 4; k++) if (tmp[k] > amax) amax = tmp[k];
+    }
+#endif
+    for (; i < n; i++) {
+        float a = fabsf(x[i]);
+        if (a > amax) amax = a;
+    }
+    if (!(amax > 0.0f)) {
+        memset(q, 0, (size_t)n);
+        *out_scale = 0.0f;
+        return;
+    }
+    float inv = 127.0f / amax;
+    i = 0;
+#if PAL_HAVE_AVX2
+    {
+        const __m256 vinv = _mm256_set1_ps(inv);
+        const __m256i vlo = _mm256_set1_epi32(-127);
+        const __m256i vhi = _mm256_set1_epi32(127);
+        for (; i + 8 <= n; i += 8) {
+            __m256i qi = _mm256_cvtps_epi32(_mm256_mul_ps(_mm256_loadu_ps(x + i), vinv));
+            qi = _mm256_min_epi32(_mm256_max_epi32(qi, vlo), vhi);
+            __m128i p16 = _mm_packs_epi32(_mm256_castsi256_si128(qi),
+                                          _mm256_extracti128_si256(qi, 1));
+            __m128i p8 = _mm_packs_epi16(p16, p16);
+            _mm_storel_epi64((__m128i *)(void *)(q + i), p8);
+        }
+    }
+#elif PAL_HAVE_NEON
+    {
+        const float32x4_t vinv = vdupq_n_f32(inv);
+        const int32x4_t vlo = vdupq_n_s32(-127);
+        const int32x4_t vhi = vdupq_n_s32(127);
+        for (; i + 8 <= n; i += 8) {
+            int32x4_t a = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(x + i), vinv));
+            int32x4_t b = vcvtnq_s32_f32(vmulq_f32(vld1q_f32(x + i + 4), vinv));
+            a = vmaxq_s32(vminq_s32(a, vhi), vlo);
+            b = vmaxq_s32(vminq_s32(b, vhi), vlo);
+            int16x8_t p16 = vcombine_s16(vmovn_s32(a), vmovn_s32(b));
+            vst1_s8(q + i, vmovn_s16(p16));
+        }
+    }
+#endif
+    for (; i < n; i++) {
+        float v = x[i] * inv;
+        int qi = (int)(v >= 0.0f ? v + 0.5f : v - 0.5f);
+        if (qi > 127) qi = 127;
+        if (qi < -127) qi = -127;
+        q[i] = (int8_t)qi;
+    }
+    *out_scale = amax / 127.0f;
+}
+
+typedef struct {
+    const PalMatrix *W;
+    const float *x;
+    const int8_t *xq;
+    const float *b;
+    float *y;
+    float xscale;
+    int kind; /* 0 fp32, 1 exact int8, 2 dequantized fp32, 3 fast int8 */
+} PalMatvecJob;
+
+static void pal_matvec_rows(void *vctx, int o0, int o1) {
+    PalMatvecJob *j = (PalMatvecJob *)vctx;
+    const PalMatrix *W = j->W;
+    const int cols = W->cols;
+    const float *b = j->b;
+    float *y = j->y;
+    switch (j->kind) {
+        case 0:
+            for (int o = o0; o < o1; o++) {
+                const float *row = W->f + (size_t)o * (size_t)cols;
+                y[o] = pal_dot_f32(row, j->x, cols) + (b ? b[o] : 0.0f);
+            }
+            break;
+        case 1:
+            for (int o = o0; o < o1; o++) {
+                const int8_t *row = W->q + (size_t)o * (size_t)cols;
+                y[o] = W->scale[o] * pal_dot_i8(row, j->x, cols) + (b ? b[o] : 0.0f);
+            }
+            break;
+        case 2:
+            for (int o = o0; o < o1; o++) {
+                const float *row = W->deq + (size_t)o * (size_t)cols;
+                y[o] = pal_dot_f32(row, j->x, cols) + (b ? b[o] : 0.0f);
+            }
+            break;
+        default:
+            for (int o = o0; o < o1; o++) {
+                const int8_t *row = W->q + (size_t)o * (size_t)cols;
+                int32_t d = pal_dot_i8q(row, j->xq, cols);
+                y[o] = (float)d * (W->scale[o] * j->xscale) + (b ? b[o] : 0.0f);
+            }
+            break;
+    }
+}
+
 /* y[o] = (W @ x)[o] + (b ? b[o] : 0), W is row-major [out_dim, in_dim]. */
 static void pal_matvec(const PalMatrix *W, const float *x, const float *b, float *y) {
     const int rows = W->rows;
     const int cols = W->cols;
+    if (rows <= 0) return;
+    PalMatvecJob j;
+    j.W = W;
+    j.x = x;
+    j.xq = NULL;
+    j.b = b;
+    j.y = y;
+    j.xscale = 1.0f;
+    int8_t xq[PAL_QUANT_MAX_COLS];
     if (!W->quantized) {
-        for (int o = 0; o < rows; o++) {
-            const float *row = W->f + (size_t)o * (size_t)cols;
-            float acc = pal_dot_f32(row, x, cols);
-            y[o] = acc + (b ? b[o] : 0.0f);
-        }
+        j.kind = 0;
+    } else if (W->qmode == PAL_QUANT_DEQUANT && W->deq) {
+        j.kind = 2;
+    } else if (W->qmode == PAL_QUANT_FAST && (pal_cpu_features() & PAL_CPU_DOTPROD) &&
+               rows >= 16 && cols > 0 && cols <= PAL_QUANT_MAX_COLS) {
+        j.kind = 3;
+        j.xq = xq;
+        pal_quantize_act(x, cols, xq, &j.xscale);
     } else {
-        for (int o = 0; o < rows; o++) {
-            const int8_t *row = W->q + (size_t)o * (size_t)cols;
-            float acc = W->scale[o] * pal_dot_i8(row, x, cols);
-            y[o] = acc + (b ? b[o] : 0.0f);
-        }
+        j.kind = 1;
+    }
+    if ((long long)rows * (long long)cols >= PAL_PARALLEL_MIN_WORK &&
+        pal_threads_resolve() > 1) {
+        pal_parallel_for(rows, pal_matvec_rows, &j);
+    } else {
+        pal_matvec_rows(&j, 0, rows);
     }
 }
 
@@ -1597,13 +2286,133 @@ static void pal_embed_add(const PalMatrix *W, int token, float *out) {
     }
 }
 
+/* GELU(x) = 0.5 x (1 + erf(x / sqrt(2))).
+ *
+ * erf is evaluated with the Abramowitz-Stegun 7.1.26 rational approximation
+ * (|error| < 1.5e-7) and a vectorized exp(-z^2), which keeps GELU within
+ * ~1e-6 of erff() while running fully in SIMD lanes.  The scalar path uses
+ * the same formula so every kernel agrees to float rounding. */
+static inline float pal_gelu_scalar(float v) {
+    float z = v * 0.70710678118654752440f;
+    float az = fabsf(z);
+    float t = 1.0f / (1.0f + 0.3275911f * az);
+    float poly = t * (0.254829592f +
+                      t * (-0.284496736f +
+                           t * (1.421413741f +
+                                t * (-1.453152027f + t * 1.061405429f))));
+    float q = poly * expf(-az * az);
+    return v >= 0.0f ? v * (1.0f - 0.5f * q) : v * (0.5f * q);
+}
+
+#if PAL_HAVE_AVX2
+/* exp(a) for a <= 0; degree-7 minimax-style Taylor on r = a - k ln2. */
+static inline __m256 pal_exp_neg_avx2(__m256 a) {
+    a = _mm256_max_ps(a, _mm256_set1_ps(-87.0f));
+    __m256 y = _mm256_mul_ps(a, _mm256_set1_ps(1.44269504088896341f));
+    __m256 kf = _mm256_round_ps(y, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    __m256 r = _mm256_sub_ps(a, _mm256_mul_ps(kf, _mm256_set1_ps(0.6931471805599453f)));
+    __m256 p = _mm256_set1_ps(1.0f / 5040.0f);
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f / 720.0f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f / 120.0f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f / 24.0f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f / 6.0f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(0.5f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f), _mm256_mul_ps(p, r));
+    p = _mm256_add_ps(_mm256_set1_ps(1.0f), _mm256_mul_ps(p, r));
+    __m256i k = _mm256_cvtps_epi32(kf);
+    __m256i bits = _mm256_slli_epi32(_mm256_add_epi32(k, _mm256_set1_epi32(127)), 23);
+    return _mm256_mul_ps(p, _mm256_castsi256_ps(bits));
+}
+
+static void pal_gelu_avx2(float *x, int n) {
+    const __m256 inv_sqrt2 = _mm256_set1_ps(0.70710678118654752440f);
+    const __m256 pcoef = _mm256_set1_ps(0.3275911f);
+    const __m256 a1 = _mm256_set1_ps(0.254829592f);
+    const __m256 a2 = _mm256_set1_ps(-0.284496736f);
+    const __m256 a3 = _mm256_set1_ps(1.421413741f);
+    const __m256 a4 = _mm256_set1_ps(-1.453152027f);
+    const __m256 a5 = _mm256_set1_ps(1.061405429f);
+    const __m256 one = _mm256_set1_ps(1.0f);
+    const __m256 half = _mm256_set1_ps(0.5f);
+    const __m256 signmask = _mm256_set1_ps(-0.0f);
+    const __m256 zero = _mm256_setzero_ps();
+    int i = 0;
+    for (; i + 8 <= n; i += 8) {
+        __m256 v = _mm256_loadu_ps(x + i);
+        __m256 z = _mm256_mul_ps(v, inv_sqrt2);
+        __m256 az = _mm256_andnot_ps(signmask, z);
+        __m256 t = _mm256_div_ps(one, _mm256_add_ps(one, _mm256_mul_ps(pcoef, az)));
+        __m256 poly = _mm256_add_ps(a4, _mm256_mul_ps(a5, t));
+        poly = _mm256_add_ps(a3, _mm256_mul_ps(poly, t));
+        poly = _mm256_add_ps(a2, _mm256_mul_ps(poly, t));
+        poly = _mm256_add_ps(a1, _mm256_mul_ps(poly, t));
+        poly = _mm256_mul_ps(poly, t);
+        __m256 q = _mm256_mul_ps(poly, pal_exp_neg_avx2(_mm256_mul_ps(_mm256_sub_ps(zero, az), az)));
+        __m256 half_q = _mm256_mul_ps(half, q);
+        __m256 pos = _mm256_mul_ps(v, _mm256_sub_ps(one, half_q));
+        __m256 neg = _mm256_mul_ps(v, half_q);
+        __m256 ge = _mm256_cmp_ps(v, zero, _CMP_GE_OQ);
+        _mm256_storeu_ps(x + i, _mm256_blendv_ps(neg, pos, ge));
+    }
+    for (; i < n; i++) x[i] = pal_gelu_scalar(x[i]);
+}
+#endif
+
+#if PAL_HAVE_NEON
+static inline float32x4_t pal_exp_neg_neon(float32x4_t a) {
+    a = vmaxq_f32(a, vdupq_n_f32(-87.0f));
+    float32x4_t y = vmulq_f32(a, vdupq_n_f32(1.44269504088896341f));
+    int32x4_t k = vcvtnq_s32_f32(y);
+    float32x4_t kf = vcvtq_f32_s32(k);
+    float32x4_t r = vsubq_f32(a, vmulq_f32(kf, vdupq_n_f32(0.6931471805599453f)));
+    float32x4_t p = vdupq_n_f32(1.0f / 5040.0f);
+    p = vmlaq_f32(vdupq_n_f32(1.0f / 720.0f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(1.0f / 120.0f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(1.0f / 24.0f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(1.0f / 6.0f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(0.5f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(1.0f), p, r);
+    p = vmlaq_f32(vdupq_n_f32(1.0f), p, r);
+    int32x4_t bits = vshlq_n_s32(vaddq_s32(k, vdupq_n_s32(127)), 23);
+    return vmulq_f32(p, vreinterpretq_f32_s32(bits));
+}
+
+static void pal_gelu_neon(float *x, int n) {
+    const float32x4_t inv_sqrt2 = vdupq_n_f32(0.70710678118654752440f);
+    const float32x4_t pcoef = vdupq_n_f32(0.3275911f);
+    const float32x4_t one = vdupq_n_f32(1.0f);
+    int i = 0;
+    for (; i + 4 <= n; i += 4) {
+        float32x4_t v = vld1q_f32(x + i);
+        float32x4_t z = vmulq_f32(v, inv_sqrt2);
+        float32x4_t az = vabsq_f32(z);
+        float32x4_t t = vdivq_f32(one, vfmaq_f32(one, pcoef, az));
+        float32x4_t p = vdupq_n_f32(1.061405429f);
+        p = vfmaq_f32(vdupq_n_f32(-1.453152027f), p, t);
+        p = vfmaq_f32(vdupq_n_f32(1.421413741f), p, t);
+        p = vfmaq_f32(vdupq_n_f32(-0.284496736f), p, t);
+        p = vfmaq_f32(vdupq_n_f32(0.254829592f), p, t);
+        p = vmulq_f32(p, t);
+        float32x4_t q = vmulq_f32(p, pal_exp_neg_neon(vmulq_f32(vnegq_f32(az), az)));
+        float32x4_t half_q = vmulq_f32(vdupq_n_f32(0.5f), q);
+        float32x4_t pos = vmulq_f32(v, vsubq_f32(one, half_q));
+        float32x4_t neg = vmulq_f32(v, half_q);
+        uint32x4_t ge = vcgeq_f32(v, vdupq_n_f32(0.0f));
+        vst1q_f32(x + i, vbslq_f32(ge, pos, neg));
+    }
+    for (; i < n; i++) x[i] = pal_gelu_scalar(x[i]);
+}
+#endif
+
 static void pal_activate(float *x, int n, int is_gelu) {
     if (is_gelu) {
-        const float inv_sqrt2 = 0.70710678118654752440f;
-        for (int i = 0; i < n; i++) {
-            float v = x[i];
-            x[i] = 0.5f * v * (1.0f + erff(v * inv_sqrt2));
-        }
+#if PAL_HAVE_AVX2
+        pal_gelu_avx2(x, n);
+#elif PAL_HAVE_NEON
+        pal_gelu_neon(x, n);
+#else
+        for (int i = 0; i < n; i++) x[i] = pal_gelu_scalar(x[i]);
+#endif
     } else {
         for (int i = 0; i < n; i++) {
             if (x[i] < 0.0f) x[i] = 0.0f;
@@ -1719,13 +2528,11 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits) {
             float g = gvec[j];
             float wv = wvec[j];
             if (model->rule == PAL_RULE_HEBBIAN) {
-                float qkprev = 0.0f;
-                for (int d = 0; d < dh; d++) qkprev += qj[d] * pj[d];
+                float qkprev = pal_dot_f32(qj, pj, dh);
                 float intra = wv * qkprev;
                 for (int d = 0; d < dh; d++) {
                     const float *row = Sj + (size_t)d * (size_t)dh;
-                    float dot = 0.0f;
-                    for (int e = 0; e < dh; e++) dot += row[e] * qj[e];
+                    float dot = pal_dot_f32(row, qj, dh);
                     yj[d] = g * dot + intra * vj[d];
                 }
                 for (int d = 0; d < dh; d++) {
@@ -1745,16 +2552,14 @@ int pal_step(const PalModel *model, PalState *state, int token, float *logits) {
                 }
                 for (int d = 0; d < dh; d++) {
                     float *row = Sj + (size_t)d * (size_t)dh;
-                    float dot = 0.0f;
-                    for (int e = 0; e < dh; e++) dot += row[e] * pj[e];
+                    float dot = pal_dot_f32(row, pj, dh);
                     float err = vj[d] - dot;
                     float coeff = wv * err;
                     for (int e = 0; e < dh; e++) row[e] += coeff * pj[e];
                 }
                 for (int d = 0; d < dh; d++) {
                     const float *row = Sj + (size_t)d * (size_t)dh;
-                    float dot = 0.0f;
-                    for (int e = 0; e < dh; e++) dot += row[e] * qj[e];
+                    float dot = pal_dot_f32(row, qj, dh);
                     yj[d] = dot;
                 }
             }

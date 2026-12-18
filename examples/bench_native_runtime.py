@@ -71,6 +71,7 @@ def compile_exe(compiler: str, out_dir: Path, tag: str, extra: list[str]) -> Pat
             compiler,
             "-O3",
             "-std=c11",
+            *(["-pthread"] if os.name != "nt" else []),
             "-Wall",
             "-Wextra",
             "-Wpedantic",

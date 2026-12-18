@@ -297,6 +297,10 @@ class TestNativeCRuntime(unittest.TestCase):
             *src,
             "-lm",
         ]
+        # POSIX: the optional worker pool uses pthreads; -pthread is a no-op
+        # where libc already folds it in and required on older glibc/macOS.
+        if os.name != "nt":
+            cmd.insert(2, "-pthread")
         if os.name == "nt" and cls.compiler.lower().endswith("cl"):
             cls.compiler = None
             raise unittest.SkipTest("MSVC build is not wired into the test")
@@ -418,6 +422,148 @@ class TestNativeCRuntime(unittest.TestCase):
         info = dict(line.split("=") for line in r.stdout.strip().splitlines())
         self.assertEqual(info["quantized"], "1")
         self.assertIn(info["simd"], ("scalar", "avx2", "neon"))
+
+    def _bench_info(self, plm: str, *extra: str, env: dict | None = None) -> dict:
+        e = dict(os.environ)
+        if env:
+            e.update(env)
+        r = subprocess.run(
+            [self.exe, "bench", plm, "--tokens", "1,2", "--steps", "8", "--warmup", "2", *extra],
+            capture_output=True, text=True, timeout=120, env=e,
+        )
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return dict(tok.split("=", 1) for tok in r.stdout.split())
+
+    def test_threads_quant_modes_and_residency(self):
+        # d_ff=256 makes fc1/fc2 32x256 matvecs (8192 mults), above the
+        # parallel-for threshold, so --threads > 1 exercises the worker pool.
+        config = tiny_config(d_ff=256)
+        model, _plm, d = self._export(config, seed=15)
+        int8_plm = os.path.join(d, "model_int8.plm")
+        model.save_portable(int8_plm, quantize="int8")
+        tokens = [3, 14, 7, 20, 0, 21, 5, 19, 2, 12, 8, 11, 4, 6, 9, 13]
+
+        info = dict(line.split("=", 1) for line in self._run("info", int8_plm).stdout.splitlines())
+        self.assertEqual(info["threads"], "1")
+        self.assertEqual(info["quant_mode"], "exact")
+        self.assertIn(info["kernel"], ("scalar", "avx2", "neon", "neon+dotprod"))
+        self.assertGreater(int(info["cpu_features"]), 0 if info["kernel"] != "scalar" else -1)
+        self.assertGreater(int(info["resident_bytes"]), 0)
+
+        def logits(mode: str, threads: int, env: dict | None = None) -> np.ndarray:
+            raw = os.path.join(d, f"{mode}_{threads}.f32")
+            e = dict(os.environ)
+            if env:
+                e.update(env)
+            r = subprocess.run(
+                [self.exe, "logits", int8_plm, "--tokens", ",".join(map(str, tokens)),
+                 "--out", raw, "--quant-mode", mode, "--threads", str(threads)],
+                capture_output=True, text=True, timeout=120, env=e,
+            )
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return np.fromfile(raw, dtype=np.float32).reshape(len(tokens), config.vocab_size)
+
+        exact = logits("exact", 1)
+        # Thread count must never change results: bit-identical in every mode.
+        self.assertTrue(np.array_equal(exact, logits("exact", 4)))
+        # dequant widens weights once at load: fp32-equivalent up to rounding.
+        deq = logits("dequant", 1)
+        self.assertLess(float(np.max(np.abs(deq - exact))), 1e-4)
+        self.assertTrue(np.array_equal(deq.argmax(-1), exact.argmax(-1)))
+        # Mode-specific resident bytes (only bench reports them).
+        b_exact = self._bench_info(int8_plm)
+        b_deq = self._bench_info(int8_plm, "--quant-mode", "dequant")
+        self.assertEqual(b_exact["quant_mode"], "exact")
+        self.assertEqual(b_deq["quant_mode"], "dequant")
+        self.assertGreater(int(b_deq["resident_bytes"]), int(b_exact["resident_bytes"]))
+        self.assertEqual(b_deq["threads"], "1")
+
+        # PAL_THREADS / PAL_QUANT env overrides, and explicit flags win over env.
+        b_env = self._bench_info(
+            int8_plm, env={"PAL_THREADS": "3", "PAL_QUANT": "dequant"}
+        )
+        self.assertEqual(b_env["threads"], "3")
+        self.assertEqual(b_env["quant_mode"], "dequant")
+        b_flag = self._bench_info(
+            int8_plm, "--quant-mode", "exact", "--threads", "2",
+            env={"PAL_THREADS": "3", "PAL_QUANT": "dequant"},
+        )
+        self.assertEqual(b_flag["threads"], "2")
+        self.assertEqual(b_flag["quant_mode"], "exact")
+        b_auto = self._bench_info(int8_plm, env={"PAL_THREADS": "0"})
+        self.assertGreaterEqual(int(b_auto["threads"]), 1)
+        self.assertLessEqual(int(b_auto["threads"]), 8)
+
+        # fast int8: approximate int8 x int8 dot product, gated by CPU support.
+        raw = os.path.join(d, "fast_probe.f32")
+        if int(info["cpu_features"]) & 2:
+            fast = logits("fast", 1)
+            self.assertEqual(self._bench_info(int8_plm, "--quant-mode", "fast")["quant_mode"], "fast")
+            self.assertTrue(np.array_equal(fast, logits("fast", 4)))
+            self.assertLess(float(np.max(np.abs(fast - exact))), 0.05)
+            self.assertGreater(float(np.corrcoef(exact.ravel(), fast.ravel())[0, 1]), 0.999)
+            self.assertGreaterEqual(float(np.mean(fast.argmax(-1) == exact.argmax(-1))), 0.9)
+        else:
+            r = self._run("logits", int8_plm, "--tokens", "1", "--out", raw,
+                          "--quant-mode", "fast")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("dot-product", r.stderr)
+
+    def test_thread_pool_restart_stress(self):
+        # Regression test: switching thread counts between timed runs used to
+        # let a sleeping worker re-run the previous job (dangling stack ctx)
+        # and crash.  The pool must also stay bit-identical to one thread.
+        config = tiny_config(d_ff=256)
+        _, plm, d = self._export(config, seed=16)
+        harness = r"""
+#include "palimpsest.h"
+#include <stdio.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    PalModel *m = pal_model_load(argv[1]);
+    if (!m) { fprintf(stderr, "%s\n", pal_last_error()); return 3; }
+    PalState *s = pal_state_new(m);
+    if (!s) return 3;
+    float lg[64], ref[64];
+    const int cycles[] = {2, 4, 3, 2, 1};
+    for (int r = 0; r < 40; r++) {
+        pal_set_threads(cycles[r % 5]);
+        pal_state_reset(s);
+        for (int i = 0; i < 24; i++)
+            if (pal_step(m, s, (i * 7 + 3) % 32, lg) != 0) return 4;
+    }
+    pal_set_threads(1);
+    pal_state_reset(s);
+    for (int i = 0; i < 24; i++)
+        if (pal_step(m, s, (i * 7 + 3) % 32, i == 23 ? ref : lg) != 0) return 4;
+    pal_set_threads(4);
+    pal_state_reset(s);
+    for (int i = 0; i < 24; i++)
+        if (pal_step(m, s, (i * 7 + 3) % 32, lg) != 0) return 4;
+    int same = memcmp(ref, lg, 37 * sizeof(float)) == 0;
+    pal_state_free(s);
+    pal_set_threads(1);
+    pal_model_free(m);
+    pal_shutdown();
+    printf(same ? "same\n" : "diff\n");
+    return same ? 0 : 5;
+}
+"""
+        src = os.path.join(d, "stress.c")
+        exe2 = os.path.join(d, "stress.exe" if os.name == "nt" else "stress")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(harness)
+        cmd = [
+            self.compiler, "-O2", "-std=c11", *(["-pthread"] if os.name != "nt" else []),
+            "-I", os.path.join(ROOT, "palimpsest_ai", "c"), "-o", exe2,
+            os.path.join(ROOT, "palimpsest_ai", "c", "palimpsest.c"), src, "-lm",
+        ]
+        build = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        r = subprocess.run([exe2, plm], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.strip(), "same")
 
     def test_byte_tokenizer_talk_and_sampling(self):
         config = tiny_config(

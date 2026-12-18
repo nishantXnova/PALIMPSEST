@@ -1,0 +1,49 @@
+== emulator x86_64 AVX2: model-int8.plm, 2000 steps, warmup 128, 3 reps ==
+mode=exact threads=1 rep=1 steps=2000 seconds=0.255683 tokens_per_second=7822.17 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=1 rep=2 steps=2000 seconds=0.285012 tokens_per_second=7017.24 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=1 rep=3 steps=2000 seconds=0.267936 tokens_per_second=7464.46 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=2 rep=1 steps=2000 seconds=0.170786 tokens_per_second=11710.55 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=2 rep=2 steps=2000 seconds=0.172135 tokens_per_second=11618.77 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=2 rep=3 steps=2000 seconds=0.176794 tokens_per_second=11312.61 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=4 rep=1 steps=2000 seconds=0.554260 tokens_per_second=3608.41 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=4 rep=2 steps=2000 seconds=0.446635 tokens_per_second=4477.93 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=exact threads=4 rep=3 steps=2000 seconds=0.672103 tokens_per_second=2975.74 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+mode=dequant threads=1 rep=1 steps=2000 seconds=0.235824 tokens_per_second=8480.92 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=1 rep=2 steps=2000 seconds=0.239053 tokens_per_second=8366.35 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=1 rep=3 steps=2000 seconds=0.230280 tokens_per_second=8685.06 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=2 rep=1 steps=2000 seconds=0.162649 tokens_per_second=12296.44 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=2 rep=2 steps=2000 seconds=0.138694 tokens_per_second=14420.23 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=2 rep=3 steps=2000 seconds=0.154997 tokens_per_second=12903.48 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=4 rep=1 steps=2000 seconds=0.204430 tokens_per_second=9783.30 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=4 rep=2 steps=2000 seconds=0.295022 tokens_per_second=6779.15 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=dequant threads=4 rep=3 steps=2000 seconds=0.431846 tokens_per_second=4631.28 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+mode=fast threads=1 rep=1 steps=2000 seconds=0.103071 tokens_per_second=19404.04 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=1 rep=2 steps=2000 seconds=0.104647 tokens_per_second=19111.94 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=1 rep=3 steps=2000 seconds=0.122641 tokens_per_second=16307.77 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=2 rep=1 steps=2000 seconds=0.118674 tokens_per_second=16852.86 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=2 rep=2 steps=2000 seconds=0.098013 tokens_per_second=20405.41 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=2 rep=3 steps=2000 seconds=0.085570 tokens_per_second=23372.73 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=4 rep=1 steps=2000 seconds=0.305863 tokens_per_second=6538.88 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=4 rep=2 steps=2000 seconds=0.322695 tokens_per_second=6197.80 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+mode=fast threads=4 rep=3 steps=2000 seconds=0.260829 tokens_per_second=7667.86 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+== emulator x86_64 AVX2: model.plm fp32, 2000 steps, warmup 128, 3 reps ==
+fp32 threads=1 rep=1 steps=2000 seconds=0.250652 tokens_per_second=7979.18 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=1 rep=2 steps=2000 seconds=0.272229 tokens_per_second=7346.76 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=1 rep=3 steps=2000 seconds=0.246628 tokens_per_second=8109.37 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=2 rep=1 steps=2000 seconds=0.183611 tokens_per_second=10892.59 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=2 rep=2 steps=2000 seconds=0.158915 tokens_per_second=12585.38 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=2 rep=3 steps=2000 seconds=0.189428 tokens_per_second=10558.12 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=4 rep=1 steps=2000 seconds=0.502362 tokens_per_second=3981.19 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=4 rep=2 steps=2000 seconds=0.510184 tokens_per_second=3920.15 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+fp32 threads=4 rep=3 steps=2000 seconds=0.784428 tokens_per_second=2549.63 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+== emulator x86_64 scalar: model-int8.plm, 2000 steps, warmup 128 ==
+scalar threads=1 steps=2000 seconds=1.149802 tokens_per_second=1739.43 state_bytes=33792 threads=1 kernel=scalar quant_mode=exact resident_bytes=482976
+scalar threads=4 steps=2000 seconds=1.261795 tokens_per_second=1585.04 state_bytes=33792 threads=4 kernel=scalar quant_mode=exact resident_bytes=482976
+== emulator arm64-v8a (translated, NEON no dotprod): model-int8.plm, 500 steps, warmup 64 ==
+arm64 threads=1 rep=1 steps=500 seconds=0.152072 tokens_per_second=3287.91 state_bytes=33792 threads=1 kernel=neon quant_mode=exact resident_bytes=482976
+arm64 threads=1 rep=2 steps=500 seconds=0.139271 tokens_per_second=3590.12 state_bytes=33792 threads=1 kernel=neon quant_mode=exact resident_bytes=482976
+arm64 threads=1 rep=3 steps=500 seconds=0.240817 tokens_per_second=2076.27 state_bytes=33792 threads=1 kernel=neon quant_mode=exact resident_bytes=482976
+arm64 threads=2 rep=1 steps=500 seconds=0.100565 tokens_per_second=4971.91 state_bytes=33792 threads=2 kernel=neon quant_mode=exact resident_bytes=482976
+arm64 threads=2 rep=2 steps=500 seconds=0.095367 tokens_per_second=5242.89 state_bytes=33792 threads=2 kernel=neon quant_mode=exact resident_bytes=482976
+arm64 threads=2 rep=3 steps=500 seconds=0.117805 tokens_per_second=4244.30 state_bytes=33792 threads=2 kernel=neon quant_mode=exact resident_bytes=482976
+== done ==

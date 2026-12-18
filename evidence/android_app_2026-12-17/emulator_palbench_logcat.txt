@@ -1,0 +1,13 @@
+--------- beginning of main
+12-17 18:47:04.360  5378  5396 I PalBench: MODEL params=463892 state_bytes=33792 resident_bytes=482976 layers=2 d_model=128 quant=fast kernel=avx2 threads=1
+12-17 18:47:04.974  5378  5396 I PalBench: BENCH quant=fast kernel=avx2 threads=1 steps=1011 warmup=64 median_tok_s=13961.9 runs=6580.6,13961.9,14280.3 state_bytes=33792 resident_bytes=482976
+12-17 18:47:05.848  5378  5396 I PalBench: BENCH quant=fast kernel=avx2 threads=2 steps=1500 warmup=64 median_tok_s=9540.9 runs=12995.2,9540.9,2645.7 state_bytes=33792 resident_bytes=482976
+12-17 18:47:05.849  5378  5396 I PalBench: BENCH_DONE quant=fast kernel=avx2 params=463892 state_bytes=33792 resident_bytes=482976
+12-17 18:47:21.337  5378  5396 I PalBench: GEN quant=fast kernel=avx2 threads=1 toks=240 wall_ms=20.5 tok_s=12227.4 state_bytes=33792
+12-17 18:48:14.628  5378  5378 I PalBench: THREADS 4
+12-17 18:48:24.339  5378  5396 I PalBench: BENCH quant=fast kernel=avx2 threads=1 steps=1500 warmup=64 median_tok_s=19004.9 runs=19004.9,19482.4,18876.9 state_bytes=33792 resident_bytes=482976
+12-17 18:48:24.580  5378  5396 I PalBench: BENCH quant=fast kernel=avx2 threads=2 steps=1500 warmup=64 median_tok_s=21954.5 runs=19410.8,21954.5,23364.7 state_bytes=33792 resident_bytes=482976
+12-17 18:48:24.912  5378  5396 I PalBench: BENCH quant=fast kernel=avx2 threads=4 steps=1500 warmup=64 median_tok_s=18593.0 runs=18593.0,18844.9,18385.8 state_bytes=33792 resident_bytes=482976
+12-17 18:48:24.916  5378  5396 I PalBench: BENCH_DONE quant=fast kernel=avx2 params=463892 state_bytes=33792 resident_bytes=482976
+12-17 18:49:00.616  5378  5396 I PalBench: MODEL params=463892 state_bytes=33792 resident_bytes=482976 layers=2 d_model=128 quant=exact kernel=avx2 threads=4
+12-17 18:49:21.030  5378  5396 I PalBench: GEN quant=exact kernel=avx2 threads=4 toks=240 wall_ms=80.1 tok_s=7237.5 state_bytes=33792
