@@ -3,7 +3,8 @@
 A dependency-free C11 path for running a Palimpsest model without Python,
 PyTorch, pickle, or a third-party library. It exists so the same model weights
 and the same fixed-size streaming state can run on a desktop CPU, a phone
-(Termux or an NDK-built JNI library), or an Android emulator.
+(Termux or an NDK-built JNI library), an Android emulator, or as scalar
+WebAssembly in a browser on devices with no native target (e.g. an iPhone).
 
 This is a **portable CPU reference runtime with SIMD, optional worker threads
 and int8 compute modes**, not a claim that Palimpsest replaces a phone
@@ -33,7 +34,9 @@ and fp32-equivalent (`exact`) math.
   writes `PALSTS1`; `load()` reads it and still falls back to legacy
   torch-saved state files. Sessions move between Python/PyTorch and C.
 - **C11 runtime** (`palimpsest_ai/c/palimpsest.c`, `palimpsest.h`)
-  - loads `PALMDL1`, runs per-token inference at batch size 1 for Hebbian,
+  - loads `PALMDL1` from a file (`pal_model_load`) or from an in-memory buffer
+    (`pal_model_load_mem`, same validation/CRC; used by the browser/WASM
+    harness), runs per-token inference at batch size 1 for Hebbian,
     delta and gated-delta, and loads/saves `PALSTS1`. State memory is fixed:
     `n_layer * n_head * (head_dim^2 + head_dim) * 4` bytes.
   - matrix-vector kernels: compile-time AVX2 on x86-64 (`-mavx2`, reports
@@ -80,12 +83,20 @@ and fp32-equivalent (`exact`) math.
   earlier on a Wear OS x86_64 emulator. Launch extras `--ez bench true`,
   `--es quant exact|dequant|fast`, `--ei threads N` are supported; the app
   clamps and logs the effective count.
+- **Browser / WebAssembly harness** (`examples/wasm_runtime/`) - compiles
+  `palimpsest.c` with Zig to scalar `wasm32-wasi`, exposes alloc/load/quant/
+  bench/logits/greedy-talk wrappers, and serves a browser test page that posts
+  results back to a local Python server. Scalar and single-threaded (no
+  AVX2/NEON/`fast`), for devices without a native target such as an iPhone;
+  measured iPhone 17 Pro capture is in
+  `evidence/iphone_wasm_2026-12-19/` (separate browser/WASM platform class).
 - **Parity tests** (`tests/test_native_runtime.py`) - Python/C logits, greedy
-  generation, two-way state hand-off, corrupted-file rejection, delta and
-  gated-delta parity, delta state hand-off, int8 format/round-trip/C parity,
-  byte tokenizer/talk/sampling determinism, UTF-8 `--text-file`, sampler edge
-  cases, `legacy-delta` rejection, optional threads/quant modes and residency,
-  environment overrides, and a thread-pool restart stress test.
+  generation, two-way state hand-off, corrupted-file rejection, memory-vs-file
+  model loader parity, delta and gated-delta parity, delta state hand-off,
+  int8 format/round-trip/C parity, byte tokenizer/talk/sampling determinism,
+  UTF-8 `--text-file`, sampler edge cases, `legacy-delta` rejection, optional
+  threads/quant modes and residency, environment overrides, and a thread-pool
+  restart stress test.
 
 ## Formats
 
@@ -537,6 +548,46 @@ bit-identical between threads 1 and 4 within each mode; `fast` vs `exact` max
 abs 0.2670 / r 0.99988 / 100% argmax; `dequant` vs `exact` max abs 9.54e-6;
 fp32 vs `exact` max abs 0.3252 / r 0.99992 / 100% argmax.
 
+## Browser/WebAssembly scalar capture, 2026-12-19 (iPhone 17 Pro, separate platform)
+
+Raw capture, logits, quality metrics, hashes and caveats:
+[`evidence/iphone_wasm_2026-12-19/`](../evidence/iphone_wasm_2026-12-19/README.md).
+This is **not** a native iOS app, the Android APK, or the `arm64` CLI: the
+repository has no iOS target, and an iPhone cannot run the Android APK or
+Linux `arm64` binary. The same C runtime was compiled with Zig 0.16.0 to
+scalar `wasm32-wasi` (`build/wasm/pal.wasm`, 1,194,442 bytes, SHA-256
+`8a0e7e90a12da596a33d42759b2684f90c5dcdf4da6cd730b95666ab48e6a563`) and run
+through `examples/wasm_runtime/` in the phone's browser.
+
+- **Device/browser:** iPhone 17 Pro (model reported by the user; browsers do
+  not expose hardware identity). User agent: Chrome on iOS 27.2.1
+  (`CriOS/160.0.8195.43`, WebKit engine), `platform=iPhone`,
+  `hardware_concurrency=4` (browser-reported), screen 402×874 @3x, WebGL 2.0
+  `Apple GPU`, WebGPU unavailable. The server received the result from
+  `192.168.101.2` at `2026-12-19T02:25:39Z` (run started `02:23:40.880Z`).
+- **Runtime:** `kernel=scalar`, `simd=scalar`, `cpu_features=0`, single-thread
+  wasm, byte tokenizer, `hebbian`, 463,892 parameters, 33,792 state bytes,
+  `resident_bytes` 482,976 (int8 exact) / 2,328,224 (dequant) / 1,855,568
+  (fp32). `fast` rejected: `fast int8 mode needs AVX2 or NEON dot-product
+  support (kernel scalar)`.
+- **Protocol and speed:** CLI-equivalent `bench` on the bundled demo (tokens
+  1..8, 2,000 steps after 128 warm-up, state reset each rep, 5 reps, logits
+  included, load excluded, page `performance.now()`). Median tok/s:
+  int8 `exact` **222.59**, int8 `dequant` **270.60**, fp32 `model.plm`
+  **269.18**. Scalar browser numbers are a separate platform class and not
+  like-for-like native kernel numbers.
+- **Quality:** 41×256 logits for `Once upon a time, there was a little girl`
+  (41,984 bytes/mode). Within iPhone: `exact` vs `dequant` max abs 2.4796e-5,
+  mean abs 4.3118e-6, r 0.999999999999634, 100% argmax; `exact` vs fp32 max
+  abs 0.32523, mean abs 0.061467, r 0.9999173, 100% argmax; `exact` repeat
+  bit-identical. Not bit-identical to native dumps (scalar/SIMD summation
+  order) but same-mode vs Android/desktop has 100% argmax and max abs ≤2.67e-5.
+  Greedy `talk` (`Once upon a time`, max 200 new bytes) was identical 216
+  bytes across all three modes. Tiny demo, not a model-quality claim.
+- **Limits:** one short browser session on one user-reported phone; no
+  thermal/battery/sustained test, no screenshots, no GPU/Metal/WebGPU or
+  multithreaded wasm path.
+
 ## Measured on this machine (desktop CPU, 2026-12-15 parity/timing table)
 
 This table is the original single-thread, scalar/AVX2, weight-only-int8 run
@@ -608,17 +659,22 @@ Notes on the table:
 
 ## Limits and what is not claimed
 
-- **Phone coverage:** physical-phone timing is from one OnePlus N10 over USB
-  for the bundled 464k demo model: the final 2026-12-18 CLI (threads, quant
-  modes, `neon+dotprod`, `Cpus_allowed=0f` app clamped from requested 8 to 4)
-  and APK, plus the 2026-12-15 single-thread baseline above. It is not a
-  multi-phone or SoC comparison, has no sustained thermal/battery-drain test,
-  and larger models were not timed on the phone. The emulator rows are
-  separate, from the earlier revision, and were not rerun for the final one.
-  Phone app screenshots/UI dumps are absent because the phone was locked;
-  app evidence is logcat and process state. CPUs 4–5 reject `taskset` masks on
-  this phone (`EINVAL`), and shell available-CPU count varied (6/7/8 across
-  runs; actual thread counts are recorded per row).
+- **Phone coverage:** native physical-phone timing is from one OnePlus N10 over
+  USB for the bundled 464k demo model: the final 2026-12-18 CLI (threads,
+  quant modes, `neon+dotprod`, `Cpus_allowed=0f` app clamped from requested 8
+  to 4) and APK, plus the 2026-12-15 single-thread baseline above. The
+  2026-12-19 iPhone 17 Pro capture is **browser/WebAssembly scalar** in Chrome
+  on iOS/WebKit (single-thread, no AVX2/NEON/`fast`, user-reported model), not
+  a native iOS app or phone-kernel result. This is not a multi-phone or SoC
+  comparison, has no sustained thermal/battery-drain test, and larger models
+  were not timed on a phone. The emulator rows are separate, from the earlier
+  revision, and were not rerun for the final one. Phone app screenshots/UI
+  dumps are absent because the phone was locked; app evidence is logcat and
+  process state. No iPhone screenshots were captured either; the iPhone
+  evidence is the browser-posted JSON, server metadata and logit dumps. CPUs
+  4–5 reject `taskset` masks on the OnePlus N10 (`EINVAL`), and shell
+  available-CPU count varied (6/7/8 across runs; actual thread counts are
+  recorded per row).
 - **SIMD dispatch:** AVX2 is a compile-time choice (`-mavx2`; a generic
   x86-64 binary is scalar). AArch64 NEON is baseline and NEON dotprod (`sdot`)
   is selected at runtime via `HWCAP2_ASIMDDP` with a `/proc/cpuinfo` `asimddp`
@@ -652,8 +708,9 @@ Notes on the table:
 - **Packaging:** a debug-signed Wear OS APK and JNI bridge exist and ran on the
   physical OnePlus N10 (final 2026-12-18 build, clamped to 4 little cores) and
   earlier on an x86_64 emulator. No phone app screenshots/UI dumps exist (phone
-  locked); no release-signed store build, background service, or sustained
-  battery/thermal power measurement exists.
+  locked); no native iOS app or Xcode project exists (the only iPhone path is
+  the scalar WebAssembly harness in a browser); no release-signed store build,
+  background service, or sustained battery/thermal power measurement exists.
 - **Quality:** the bundled demo is a 463,892-parameter byte-level TinyStories
   model (see its model card for loss and sample outputs); it is not a
   general-purpose or instruction-following assistant. Nothing here changes the
@@ -666,20 +723,25 @@ Notes on the table:
 ## Verify
 
 ```bash
-python tests/test_native_runtime.py -v        # 22 tests + 2 subtests on this host
+python tests/test_native_runtime.py -v        # 23 tests + 2 subtests on this host
 python examples/native_runtime.py --steps 50
 python examples/bench_native_runtime.py --steps 30 --no-trained --no-avx2  # quick smoke
 python -m ruff check palimpsest_ai examples tests
 # optional: build the debug APK locally with NDK r27c + JDK 17 + build-tools 34
 python android/PalimpsestApp/build_apk.py
+# optional: browser/WASM harness (needs Zig 0.16.x), then serve on the LAN
+python examples/wasm_runtime/build_wasm.py
+python examples/wasm_runtime/serve.py --port 8099 --out build/wasm_results
 ```
 
 The C compile/run tests skip automatically if no `cc`/`gcc`/`clang` is found.
 CI compiles with the strict flags, runs the tests, runs the parity/state demo,
 and runs the bundled int8 demo through the native `talk` path. The tests now
 also cover thread-count bit-identity, quant modes and residency, `PAL_THREADS`/
-`PAL_QUANT` overrides, and a thread-pool restart stress harness. The APK build
-needs a local Android SDK/NDK/JDK and is not run in CI.
+`PAL_QUANT` overrides, a memory-vs-file model-loader parity check, and a
+thread-pool restart stress harness. The APK build needs a local Android
+SDK/NDK/JDK and is not run in CI; the optional WASM build needs Zig and is not
+run in CI.
 
 ## License
 

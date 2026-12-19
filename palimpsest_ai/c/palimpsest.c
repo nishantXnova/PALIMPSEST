@@ -818,27 +818,17 @@ int pal_model_quantized(const PalModel *model) {
     return model ? model->quantized : 0;
 }
 
-PalModel *pal_model_load(const char *path) {
-    pal_clear_error();
-    if (!path) {
-        pal_errorf("model path is NULL");
-        return NULL;
-    }
+static PalModel *pal_model_parse(const unsigned char *file, size_t file_len) {
     if (!pal_host_is_little()) {
         pal_errorf("portable format v1 requires a little-endian host");
         return NULL;
     }
-    unsigned char *file = NULL;
-    size_t file_len = 0;
-    if (pal_read_file(path, &file, &file_len) != 0) return NULL;
     if (file_len < PAL_HEADER_SIZE) {
-        pal_errorf("model file %s is truncated", path);
-        free(file);
+        pal_errorf("model data is truncated");
         return NULL;
     }
     if (memcmp(file, PAL_MODEL_MAGIC, 8) != 0) {
-        pal_errorf("not a PALMDL1 model file (bad magic): %s", path);
-        free(file);
+        pal_errorf("not a PALMDL1 model (bad magic)");
         return NULL;
     }
     uint32_t header_len = pal_u32le(file + 8);
@@ -846,14 +836,12 @@ PalModel *pal_model_load(const char *path) {
     uint32_t expected_crc = pal_u32le(file + 20);
     if (header_len == 0 || payload_len64 > (uint64_t)SIZE_MAX) {
         pal_errorf("invalid model header lengths");
-        free(file);
         return NULL;
     }
     size_t payload_len = (size_t)payload_len64;
     if ((size_t)header_len > file_len - PAL_HEADER_SIZE ||
         payload_len != file_len - PAL_HEADER_SIZE - (size_t)header_len) {
-        pal_errorf("model file length does not match header");
-        free(file);
+        pal_errorf("model data length does not match header");
         return NULL;
     }
     const unsigned char *header_bytes = file + PAL_HEADER_SIZE;
@@ -862,13 +850,11 @@ PalModel *pal_model_load(const char *path) {
     crc = pal_crc32(payload_bytes, payload_len, crc);
     if (crc != expected_crc) {
         pal_errorf("model checksum mismatch: expected %08x, got %08x", expected_crc, crc);
-        free(file);
         return NULL;
     }
     char *header = (char *)malloc((size_t)header_len + 1);
     if (!header) {
         pal_errorf("out of memory reading model header");
-        free(file);
         return NULL;
     }
     memcpy(header, header_bytes, header_len);
@@ -879,7 +865,6 @@ PalModel *pal_model_load(const char *path) {
     if (!model) {
         pal_errorf("out of memory allocating model");
         free(header);
-        free(file);
         return NULL;
     }
     if (pal_json_string_equals(header, hend, "format", "palimpsest-model") != 0 ||
@@ -1052,7 +1037,6 @@ PalModel *pal_model_load(const char *path) {
     }
     pal_free_raws(tensors);
     free(header);
-    free(file);
     model->quant_mode = PAL_QUANT_EXACT;
     pal_model_apply_env_mode(model);
     return model;
@@ -1064,8 +1048,30 @@ fail:
     free(model->deqstorage);
     free(model);
     free(header);
-    free(file);
     return NULL;
+}
+
+PalModel *pal_model_load(const char *path) {
+    pal_clear_error();
+    if (!path) {
+        pal_errorf("model path is NULL");
+        return NULL;
+    }
+    unsigned char *file = NULL;
+    size_t file_len = 0;
+    if (pal_read_file(path, &file, &file_len) != 0) return NULL;
+    PalModel *model = pal_model_parse(file, file_len);
+    free(file);
+    return model;
+}
+
+PalModel *pal_model_load_mem(const void *data, size_t len) {
+    pal_clear_error();
+    if (!data) {
+        pal_errorf("model data is NULL");
+        return NULL;
+    }
+    return pal_model_parse((const unsigned char *)data, len);
 }
 
 /* ------------------------------------------------------------------------- */

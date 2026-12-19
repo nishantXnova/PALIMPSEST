@@ -1226,3 +1226,27 @@ assistant claim, and no dense-attention comparison**. See
 [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md),
 [`evidence/android_phone_2026-12-18/`](evidence/android_phone_2026-12-18/README.md),
 and [`tests/test_native_runtime.py`](tests/test_native_runtime.py).
+
+A separate **browser/WebAssembly** capture on 2026-12-19 ran the same C runtime
+compiled to scalar `wasm32-wasi` (Zig 0.16.0; `pal.wasm` 1,194,442 bytes,
+SHA-256 `8a0e7e90a12da596a33d42759b2684f90c5dcdf4da6cd730b95666ab48e6a563`)
+in Chrome on iOS 27.2.1 (WebKit) on an **iPhone 17 Pro** (model reported by the
+user; browsers do not expose hardware identity). This is **not** a native iOS
+app, the Android APK or an `arm64` phone-kernel result — the repo has no iOS
+target, and the wasm build is scalar, single-threaded, with no AVX2/NEON and no
+worker pool. On the bundled 464k demo (2,000 steps after 128 warm-up, tokens
+1..8, 5 runs, page-timed `pal_step` calls, load excluded) median throughput was
+**222.59 tok/s** int8 `exact`, **270.60 `dequant`** and **269.18 fp32**; `fast`
+was rejected (`fast int8 mode needs AVX2 or NEON dot-product support (kernel
+scalar)`). The 41×256 logits (prompt `Once upon a time, there was a little
+girl`) had 100% argmax within the capture: `exact` vs `dequant` max abs
+2.4796e-5 / r 0.999999999999634, `exact` vs fp32 max abs 0.32523 / r
+0.9999173; `exact` repeated bit-identical. Same-mode dumps differed from the
+native Android/desktop captures at scalar/SIMD rounding scale (100% argmax,
+max abs ≤2.67e-5). Greedy 216-byte `talk` (`Once upon a time`, 200 new bytes)
+was identical across all three modes. One short browser session on one
+user-reported phone; no thermal/battery/sustained test, no screenshots, no
+GPU/Metal/WebGPU claim and no model-quality claim. Raw evidence, logits,
+quality metrics and hashes:
+[`evidence/iphone_wasm_2026-12-19/`](evidence/iphone_wasm_2026-12-19/README.md);
+harness: [`examples/wasm_runtime/`](examples/wasm_runtime/README.md).

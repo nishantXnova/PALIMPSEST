@@ -1,0 +1,9 @@
+{
+  "started_utc": "2026-12-19T02:20:49Z",
+  "lan_ip": "192.168.101.7",
+  "port": 8099,
+  "url": "http://192.168.101.7:8099/",
+  "out_dir": "C:\\Users\\paude\\OneDrive\\Documents\\NEW EXPERIMENT\\build\\iphone_wasm_20261219",
+  "pal_wasm_sha256": "8a0e7e90a12da596a33d42759b2684f90c5dcdf4da6cd730b95666ab48e6a563",
+  "pal_wasm_bytes": 1194442
+}

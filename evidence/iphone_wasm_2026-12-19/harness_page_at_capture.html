@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Palimpsest · WebAssembly runtime test</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0e1116; color: #e7edf5; font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 18px 14px 48px; }
+  h1 { font-size: 22px; margin: 6px 0 2px; }
+  h2 { font-size: 16px; margin: 22px 0 8px; color: #9fd0ff; }
+  .sub { color: #9aa7b8; font-size: 13px; margin-bottom: 14px; }
+  .card { background: #151b24; border: 1px solid #243041; border-radius: 12px; padding: 12px; margin: 10px 0; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: right; padding: 5px 6px; border-bottom: 1px solid #223041; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: #9aa7b8; font-weight: 600; }
+  code, pre, .mono { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #0b0f14; border: 1px solid #223041; border-radius: 8px; padding: 10px; margin: 8px 0 0; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #1d2a3a; color: #9fd0ff; font-size: 12px; margin: 2px 4px 2px 0; }
+  .ok { color: #7ee787; } .err { color: #ff8b8b; } .warn { color: #ffd580; }
+  #status { font-weight: 600; }
+  button { background: #2b6cb0; color: white; border: 0; border-radius: 8px; padding: 8px 12px; font-size: 14px; margin: 8px 6px 0 0; }
+  button:disabled { opacity: .45; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Palimpsest · WebAssembly runtime test</h1>
+  <div class="sub">Same C11 runtime (`palimpsest.c`), compiled to scalar wasm32-wasi and loaded with `pal_model_load_mem`. Running in Safari on this device. Results are posted back to the PC over the local network.</div>
+  <div class="card">
+    <div id="status">Loading…</div>
+    <div id="progress" class="sub" style="margin:6px 0 0"></div>
+    <button id="again" onclick="runAll()" disabled>Run again</button>
+    <button id="copy" onclick="copyJson()" disabled>Copy JSON</button>
+  </div>
+  <div id="out"></div>
+</main>
+<script>
+(function () {
+  "use strict";
+  const PROMPT = "Once upon a time, there was a little girl";
+  const TALK_PROMPT = "Once upon a time";
+  const TOKENS = [1, 2, 3, 4, 5, 6, 7, 8];
+  const STEPS = 2000, WARMUP = 128, REPS = 5, MAX_NEW = 200;
+  let ex = null, memory = null, lastResult = null;
+  const $ = (id) => document.getElementById(id);
+  const setStatus = (t, cls) => { const e = $("status"); e.textContent = t; e.className = cls || ""; };
+  const setProgress = (t) => { $("progress").textContent = t || ""; };
+
+  function dv() { return new DataView(ex.memory.buffer); }
+  function u8(ptr, len) { return new Uint8Array(ex.memory.buffer, ptr, len); }
+  function f32(ptr, len) { return new Float32Array(ex.memory.buffer, ptr, len); }
+  function cstr(ptr) {
+    const mem = new Uint8Array(ex.memory.buffer);
+    let end = ptr;
+    while (mem[end] !== 0) end++;
+    return new TextDecoder().decode(mem.subarray(ptr, end));
+  }
+  function lastError() { try { return cstr(ex.pal_wasm_last_error()); } catch (e) { return String(e); } }
+  function free(ptr) { if (ptr) ex.pal_wasm_free(ptr); }
+
+  async function loadWasm() {
+    const bytes = await (await fetch("pal.wasm", { cache: "no-store" })).arrayBuffer();
+    const wasi = {
+      args_get: () => 0,
+      args_sizes_get: (a, b) => { dv().setUint32(a, 0, true); dv().setUint32(b, 0, true); return 0; },
+      environ_get: () => 0,
+      environ_sizes_get: (a, b) => { dv().setUint32(a, 0, true); dv().setUint32(b, 0, true); return 0; },
+      proc_exit: (code) => { throw new Error("wasm proc_exit " + code); }
+    };
+    const mod = await WebAssembly.compile(bytes);
+    const inst = await WebAssembly.instantiate(mod, { wasi_snapshot_preview1: wasi });
+    ex = inst.exports;
+  }
+
+  async function fetchModel(name) {
+    const r = await fetch("models/" + name, { cache: "no-store" });
+    if (!r.ok) throw new Error("model fetch failed: " + name + " " + r.status);
+    return new Uint8Array(await r.arrayBuffer());
+  }
+
+  function loadModelBytes(bytes) {
+    const ptr = ex.pal_wasm_alloc(bytes.length);
+    if (!ptr) throw new Error("alloc failed");
+    u8(ptr, bytes.length).set(bytes);
+    const rc = ex.pal_wasm_load(ptr, bytes.length);
+    free(ptr);
+    if (rc !== 0) throw new Error("load failed rc=" + rc + ": " + lastError());
+  }
+
+  function modelInfo(modelName) {
+    return {
+      model: modelName,
+      load: "pal_model_load_mem",
+      vocab_size: ex.pal_wasm_vocab(),
+      parameters: ex.pal_wasm_params(),
+      state_bytes: ex.pal_wasm_state_bytes(),
+      resident_bytes: ex.pal_wasm_resident_bytes(),
+      kernel: cstr(ex.pal_wasm_kernel()),
+      simd: cstr(ex.pal_wasm_simd()),
+      cpu_features: ex.pal_wasm_cpu_features(),
+      rule: cstr(ex.pal_wasm_rule()),
+      tokenizer: cstr(ex.pal_wasm_tokenizer()),
+      quantized: ex.pal_wasm_quantized(),
+      quant_mode: ex.pal_wasm_quant_mode()
+    };
+  }
+
+  function makeTokensPtr() {
+    const ptr = ex.pal_wasm_alloc(TOKENS.length * 4);
+    new Int32Array(ex.memory.buffer, ptr, TOKENS.length).set(TOKENS);
+    return ptr;
+  }
+
+  function benchCurrent(tokPtr) {
+    const runs = [], secs = [];
+    for (let r = 0; r < REPS; r++) {
+      let rc = ex.pal_wasm_warmup(WARMUP, tokPtr, TOKENS.length);
+      if (rc !== 0) throw new Error("warmup rc=" + rc + ": " + lastError());
+      const t0 = performance.now();
+      rc = ex.pal_wasm_timed(STEPS, tokPtr, TOKENS.length);
+      const t1 = performance.now();
+      if (rc !== 0) throw new Error("timed rc=" + rc + ": " + lastError());
+      const sec = (t1 - t0) / 1000;
+      secs.push(sec);
+      runs.push(STEPS / sec);
+    }
+    const sorted = runs.slice().sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    const mean = runs.reduce((a, b) => a + b, 0) / runs.length;
+    return {
+      steps: STEPS, warmup: WARMUP, reps: REPS, tokens: TOKENS.slice(),
+      runs_tok_s: runs.map(x => +x.toFixed(2)),
+      median_tok_s: +median.toFixed(2),
+      mean_tok_s: +mean.toFixed(2),
+      min_tok_s: +sorted[0].toFixed(2),
+      max_tok_s: +sorted[sorted.length - 1].toFixed(2),
+      median_seconds: +secs.slice().sort((a, b) => a - b)[Math.floor(secs.length / 2)].toFixed(6),
+      resident_bytes: ex.pal_wasm_resident_bytes(),
+      quant_mode: ex.pal_wasm_quant_mode(),
+      kernel: cstr(ex.pal_wasm_kernel())
+    };
+  }
+
+  function b64(u8arr) {
+    let s = "";
+    const CH = 0x8000;
+    for (let i = 0; i < u8arr.length; i += CH) {
+      s += String.fromCharCode.apply(null, u8arr.subarray(i, i + CH));
+    }
+    return btoa(s);
+  }
+
+  function logitsForPrompt(modelName, quantMode) {
+    const bytes = new TextEncoder().encode(PROMPT);
+    if (ex.pal_wasm_reset() !== 0) throw new Error("reset failed: " + lastError());
+    const V = ex.pal_wasm_vocab();
+    const all = new Float32Array(bytes.length * V);
+    const lp = ex.pal_wasm_logits_ptr();
+    for (let i = 0; i < bytes.length; i++) {
+      const rc = ex.pal_wasm_step(bytes[i]);
+      if (rc !== 0) throw new Error("step failed: " + lastError());
+      all.set(f32(lp, V), i * V);
+    }
+    const raw = new Uint8Array(all.buffer, all.byteOffset, all.byteLength);
+    return { positions: bytes.length, vocab: V, floats: all, b64: b64(raw), bytes: raw.length };
+  }
+
+  function talkGreedy() {
+    const prompt = new TextEncoder().encode(TALK_PROMPT);
+    const cap = prompt.length + MAX_NEW;
+    const pptr = ex.pal_wasm_alloc(prompt.length);
+    const optr = ex.pal_wasm_alloc(cap);
+    u8(pptr, prompt.length).set(prompt);
+    const n = ex.pal_wasm_talk_greedy(pptr, prompt.length, MAX_NEW, optr, cap);
+    let text = null, err = null;
+    if (n > 0) text = new TextDecoder().decode(u8(optr, n));
+    else err = lastError();
+    free(pptr); free(optr);
+    return { max_new: MAX_NEW, prompt_len: prompt.length, total_bytes: n, text: text, error: err };
+  }
+
+  function compare(a, b) {
+    const n = a.length;
+    let maxAbs = 0, sumAbs = 0, sameArg = 0;
+    let sa = 0, sb = 0;
+    for (let i = 0; i < n; i++) { sa += a[i]; sb += b[i]; }
+    const ma = sa / n, mb = sb / n;
+    let va = 0, vb = 0, cov = 0;
+    for (let i = 0; i < n; i++) {
+      const da = a[i] - ma, db = b[i] - mb;
+      va += da * da; vb += db * db; cov += da * db;
+      const d = Math.abs(a[i] - b[i]);
+      if (d > maxAbs) maxAbs = d;
+      sumAbs += d;
+    }
+    const V = 256;
+    for (let p = 0; p < n; p += V) {
+      let ia = 0, ib = 0;
+      for (let j = 1; j < V; j++) {
+        if (a[p + j] > a[p + ia]) ia = j;
+        if (b[p + j] > b[p + ib]) ib = j;
+      }
+      if (ia === ib) sameArg++;
+    }
+    const corr = cov / Math.sqrt(va * vb);
+    return {
+      max_abs: maxAbs, mean_abs: sumAbs / n, corr: corr,
+      argmax_same_pct: 100 * sameArg / (n / V),
+      positions: n / V
+    };
+  }
+
+  function gpuInfo() {
+    try {
+      const c = document.createElement("canvas");
+      const gl = c.getContext("webgl2") || c.getContext("webgl");
+      if (!gl) return { error: "no WebGL context" };
+      const ext = gl.getExtension("WEBGL_debug_renderer_info");
+      return {
+        vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR),
+        renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+        version: gl.getParameter(gl.VERSION),
+        shading_language: gl.getParameter(gl.SHADING_LANGUAGE_VERSION)
+      };
+    } catch (e) { return { error: String(e) }; }
+  }
+
+  async function webgpuInfo() {
+    try {
+      if (!navigator.gpu) return { available: false };
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) return { available: false, reason: "no adapter" };
+      let info = adapter.info || null;
+      if (!info && adapter.requestAdapterInfo) {
+        try { info = await adapter.requestAdapterInfo(); } catch (e) {}
+      }
+      return {
+        available: true,
+        vendor: info ? info.vendor : null,
+        architecture: info ? info.architecture : null,
+        device: info ? info.device : null,
+        description: info ? info.description : null,
+        is_fallback_adapter: adapter.isFallbackAdapter === undefined ? null : adapter.isFallbackAdapter
+      };
+    } catch (e) { return { error: String(e) }; }
+  }
+
+  function deviceInfo() {
+    const nav = navigator;
+    return {
+      user_agent: nav.userAgent,
+      platform: nav.platform,
+      hardware_concurrency: nav.hardwareConcurrency || null,
+      device_memory_gb: nav.deviceMemory || null,
+      max_touch_points: nav.maxTouchPoints,
+      language: nav.language,
+      timezone: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return null; } })(),
+      screen: {
+        width: screen.width, height: screen.height,
+        avail_width: screen.availWidth, avail_height: screen.availHeight,
+        color_depth: screen.colorDepth, pixel_ratio: window.devicePixelRatio
+      },
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      webgl: gpuInfo()
+    };
+  }
+
+  function render(results) {
+    const out = $("out");
+    const rows = [];
+    rows.push("<h2>Model</h2><div class='card'><table><thead><tr><th>field</th><th>value</th></tr></thead><tbody>");
+    for (const [k, v] of Object.entries(results.int8_info)) {
+      if (k !== "model") rows.push(`<tr><td>${k}</td><td class="mono">${v}</td></tr>`);
+    }
+    rows.push("</tbody></table></div>");
+    rows.push("<h2>Benchmark · " + STEPS + " steps after " + WARMUP + " warm-up, tokens 1..8, median of " + REPS + "</h2>");
+    rows.push("<div class='card'><table><thead><tr><th>mode</th><th>median tok/s</th><th>runs tok/s</th><th>median s</th></tr></thead><tbody>");
+    for (const b of results.bench) {
+      rows.push(`<tr><td>${b.label}</td><td><b>${b.median_tok_s}</b></td><td>${b.runs_tok_s.join(" / ")}</td><td>${b.median_seconds}</td></tr>`);
+    }
+    rows.push("</tbody></table></div>");
+    rows.push("<h2>Greedy talk · prompt “" + TALK_PROMPT + "” · max_new " + MAX_NEW + "</h2><div class='card'>");
+    for (const t of results.talk) {
+      rows.push(`<div><span class="pill">${t.model}</span> ${t.error ? "<span class='err'>" + t.error + "</span>" : "<span class='mono'>" + t.total_bytes + " bytes</span>"}</div><pre>${t.text ? escapeHtml(t.text) : ""}</pre>`);
+    }
+    rows.push("</div>");
+    rows.push("<h2>Logit quality (41 positions × 256 vocab)</h2><div class='card'><table><thead><tr><th>pair</th><th>max abs</th><th>mean abs</th><th>r</th><th>argmax</th></tr></thead><tbody>");
+    for (const q of results.quality_checks) {
+      rows.push(`<tr><td>${q.a} vs ${q.b}</td><td>${q.max_abs.toExponential(3)}</td><td>${q.mean_abs.toExponential(3)}</td><td>${q.corr.toFixed(8)}</td><td>${q.argmax_same_pct.toFixed(1)}%</td></tr>`);
+    }
+    rows.push("</tbody></table></div>");
+    rows.push("<h2>Device (reported by the browser)</h2><div class='card'><table><tbody>");
+    const d = results.device;
+    rows.push(`<tr><td>user agent</td><td class="mono">${escapeHtml(d.user_agent)}</td></tr>`);
+    rows.push(`<tr><td>screen</td><td>${d.screen.width}×${d.screen.height} @${d.screen.pixel_ratio}x (avail ${d.screen.avail_width}×${d.screen.avail_height})</td></tr>`);
+    rows.push(`<tr><td>cores / memory</td><td>${d.hardware_concurrency} / ${d.device_memory_gb ? d.device_memory_gb + " GB" : "n/a"}</td></tr>`);
+    rows.push(`<tr><td>WebGL</td><td class="mono">${escapeHtml(JSON.stringify(d.webgl))}</td></tr>`);
+    if (d.webgpu) rows.push(`<tr><td>WebGPU</td><td class="mono">${escapeHtml(JSON.stringify(d.webgpu))}</td></tr>`);
+    rows.push("</tbody></table></div>");
+    rows.push(`<div class="sub">Kernel reported by the runtime: <b>${results.int8_info.kernel}</b> (WebAssembly build is scalar; no AVX2/NEON/SIMD). Posted: <span id="posted">${results.post_status || "pending"}</span></div>`);
+    out.innerHTML = rows.join("");
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  async function runAll() {
+    try {
+      $("again").disabled = true;
+      $("copy").disabled = true;
+      setStatus("Loading WebAssembly module…");
+      setProgress("");
+      if (!ex) await loadWasm();
+
+      const [int8Bytes, fp32Bytes] = await Promise.all([
+        fetchModel("model-int8.plm"), fetchModel("model.plm")
+      ]);
+      const results = {
+        kind: "palimpsest-wasm-runtime-test",
+        format_version: 1,
+        created_utc: new Date().toISOString(),
+        page: location.href,
+        prompt: PROMPT,
+        talk_prompt: TALK_PROMPT,
+        protocol: { steps: STEPS, warmup: WARMUP, reps: REPS, tokens: TOKENS, max_new: MAX_NEW },
+        device: deviceInfo(),
+        bench: [],
+        talk: [],
+        logits_b64: {},
+        quality_checks: []
+      };
+      results.webgpu = await webgpuInfo();
+      results.device.webgpu = results.webgpu;
+
+      setStatus("Benchmarking int8 exact…");
+      loadModelBytes(int8Bytes);
+      results.int8_info = modelInfo("model-int8.plm");
+      setProgress("int8 exact");
+      let rc = ex.pal_wasm_set_quant(0);
+      if (rc !== 0) throw new Error("set exact failed: " + lastError());
+      const tokPtr = makeTokensPtr();
+      results.bench.push(Object.assign({ label: "int8 exact" }, benchCurrent(tokPtr)));
+      setProgress("int8 dequant");
+      setStatus("Benchmarking int8 dequant…");
+      rc = ex.pal_wasm_set_quant(1);
+      if (rc !== 0) throw new Error("set dequant failed: " + lastError());
+      results.bench.push(Object.assign({ label: "int8 dequant" }, benchCurrent(tokPtr)));
+      setProgress("int8 fast (expected unavailable)");
+      rc = ex.pal_wasm_set_quant(2);
+      results.fast_attempt = rc === 0
+        ? Object.assign({ label: "int8 fast", supported: true }, benchCurrent(tokPtr))
+        : { label: "int8 fast", supported: false, error: lastError() };
+      if (rc === 0) results.bench.push(results.fast_attempt);
+      free(tokPtr);
+
+      setProgress("int8 logits (exact)");
+      ex.pal_wasm_set_quant(0);
+      const lgExactA = logitsForPrompt("model-int8.plm", 0);
+      const lgExactB = logitsForPrompt("model-int8.plm", 0);
+      const exactDeterministic = b64(new Uint8Array(lgExactA.floats.buffer)) === b64(new Uint8Array(lgExactB.floats.buffer));
+      results.logits_b64.int8_exact = lgExactA.b64;
+      results.logits_meta = { int8_exact: { positions: lgExactA.positions, vocab: lgExactA.vocab, bytes: lgExactA.bytes, deterministic_repeat: exactDeterministic } };
+
+      setProgress("int8 logits (dequant)");
+      ex.pal_wasm_set_quant(1);
+      const lgDeq = logitsForPrompt("model-int8.plm", 1);
+      results.logits_b64.int8_dequant = lgDeq.b64;
+      results.quality_checks.push(Object.assign({ a: "int8_exact", b: "int8_dequant" }, compare(lgExactA.floats, lgDeq.floats)));
+
+      setProgress("int8 talk");
+      ex.pal_wasm_set_quant(0);
+      const talkExact = talkGreedy();
+      results.talk.push(Object.assign({ model: "int8_exact" }, talkExact));
+      ex.pal_wasm_set_quant(1);
+      const talkDeq = talkGreedy();
+      results.talk.push(Object.assign({ model: "int8_dequant" }, talkDeq));
+
+      setProgress("fp32 benchmark");
+      setStatus("Benchmarking fp32…");
+      loadModelBytes(fp32Bytes);
+      results.fp32_info = modelInfo("model.plm");
+      const tokPtr2 = makeTokensPtr();
+      results.bench.push(Object.assign({ label: "fp32" }, benchCurrent(tokPtr2)));
+      free(tokPtr2);
+
+      setProgress("fp32 logits");
+      const lgFp = logitsForPrompt("model.plm", 0);
+      results.logits_b64.fp32 = lgFp.b64;
+      results.logits_meta.fp32 = { positions: lgFp.positions, vocab: lgFp.vocab, bytes: lgFp.bytes };
+      results.quality_checks.push(Object.assign({ a: "int8_exact", b: "fp32" }, compare(lgExactA.floats, lgFp.floats)));
+
+      setProgress("fp32 talk");
+      results.talk.push(Object.assign({ model: "fp32" }, talkGreedy()));
+
+      // Plain hashes for the text outputs (no crypto API dependency; FNV-1a is
+      // just an index; full text is included).
+      for (const t of results.talk) {
+        if (t.text) {
+          t.text_len = t.text.length;
+          t.first_diff_vs_exact = null;
+        }
+      }
+      const exactText = (results.talk.find(t => t.model === "int8_exact") || {}).text;
+      if (exactText) {
+        for (const t of results.talk) {
+          if (!t.text) continue;
+          let i = 0;
+          while (i < exactText.length && i < t.text.length && exactText[i] === t.text[i]) i++;
+          t.first_diff_vs_exact = i;
+        }
+      }
+
+      lastResult = results;
+      setStatus("Posting results to PC…");
+      results.post_status = "not sent";
+      try {
+        const resp = await fetch("results", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(results)
+        });
+        const j = await resp.json().catch(() => ({}));
+        if (resp.ok) {
+          results.post_status = "OK " + (j.saved || "");
+          setStatus("Done — results saved on PC", "ok");
+        } else {
+          results.post_status = "HTTP " + resp.status;
+          setStatus("Done, but POST failed: HTTP " + resp.status, "warn");
+        }
+      } catch (e) {
+        results.post_status = "failed: " + e;
+        setStatus("Done, but POST failed: " + e, "warn");
+      }
+      render(lastResult);
+      setProgress("");
+      $("again").disabled = false;
+      $("copy").disabled = false;
+    } catch (e) {
+      console.error(e);
+      setStatus("Error: " + (e && e.message ? e.message : e), "err");
+      setProgress("");
+      $("again").disabled = false;
+    }
+  }
+
+  async function copyJson() {
+    if (!lastResult) return;
+    const clone = Object.assign({}, lastResult);
+    clone.logits_b64 = "omitted from clipboard copy";
+    try { await navigator.clipboard.writeText(JSON.stringify(clone, null, 2)); setStatus("JSON copied"); }
+    catch (e) { setStatus("copy failed: " + e, "warn"); }
+  }
+
+  window.runAll = runAll;
+  window.copyJson = copyJson;
+  runAll();
+})();
+</script>
+</body>
+</html>

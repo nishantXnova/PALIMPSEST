@@ -1,0 +1,68 @@
+== browser-reported device (raw JSON in results.json) ==
+user_agent=Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/160.0.8195.43 Mobile/15E148 Safari/604.1
+platform=iPhone
+hardware_concurrency=4
+device_memory_gb=None
+max_touch_points=5
+language=en-GB
+timezone=Asia/Kathmandu
+screen=402x874 @3x avail=402x874 color_depth=24
+viewport=402x690
+webgl={"vendor": "Apple Inc.", "renderer": "Apple GPU", "version": "WebGL 2.0", "shading_language": "WebGL GLSL ES 3.00"}
+webgpu={"available": false}
+
+== identity evidence / limits ==
+user_reported_phone=iPhone 17 Pro (not exposed to browser; no native iOS app or shell access)
+browser_ua_family=Chrome on iOS (CriOS/160.0.8195.43), WebKit engine (Mobile/15E148 Safari/604.1 token)
+os_from_ua=iPhone OS 27_2_1
+server_observed_remote_addr=192.168.101.2
+server_received_utc=2026-12-19T02:25:39Z
+page_created_utc=2026-12-19T02:23:40.880Z
+server_url=http://192.168.101.7:8099/
+
+== runtime info (model-int8.plm, pal_model_load_mem) ==
+model=model-int8.plm
+load=pal_model_load_mem
+vocab_size=256
+parameters=463892
+state_bytes=33792
+resident_bytes=482976
+kernel=scalar
+simd=scalar
+cpu_features=0
+rule=hebbian
+tokenizer=byte
+quantized=1
+quant_mode=0
+
+== runtime info (model.plm, pal_model_load_mem) ==
+model=model.plm
+load=pal_model_load_mem
+vocab_size=256
+parameters=463892
+state_bytes=33792
+resident_bytes=1855568
+kernel=scalar
+simd=scalar
+cpu_features=0
+rule=hebbian
+tokenizer=byte
+quantized=0
+quant_mode=0
+
+fast_int8_attempt={"label": "int8 fast", "supported": false, "error": "fast int8 mode needs AVX2 or NEON dot-product support (kernel scalar)"}
+
+== benchmark (browser performance.now around pal_wasm_timed; 2000 steps after 128 warm-up, tokens 1..8, 5 reps) ==
+int8 exact: median_tok_s=222.59 mean_tok_s=222.71 min=222.07 max=223.71 runs=[223.71, 223.04, 222.12, 222.07, 222.59] median_seconds=8.985 resident_bytes=482976 kernel=scalar quant_mode=0
+int8 dequant: median_tok_s=270.6 mean_tok_s=270.7 min=269.69 max=272.29 runs=[272.29, 270.82, 269.69, 270.09, 270.6] median_seconds=7.391 resident_bytes=2328224 kernel=scalar quant_mode=1
+fp32: median_tok_s=269.18 mean_tok_s=269.3 min=268.28 max=270.38 runs=[270.38, 268.28, 269.18, 269.58, 269.07] median_seconds=7.43 resident_bytes=1855568 kernel=scalar quant_mode=0
+
+== greedy talk (prompt 'Once upon a time', max_new 200, temperature 0 / argmax) ==
+int8_exact: total_bytes=216 text_len=216 first_diff_vs_exact=216
+int8_dequant: total_bytes=216 text_len=216 first_diff_vs_exact=216
+fp32: total_bytes=216 text_len=216 first_diff_vs_exact=216
+
+== page-reported posting ==
+page_post_status_in_posted_json=not sent (serialized before the page updated its own status; server saved this file, so the POST succeeded)
+server_received={"received_utc": "2026-12-19T02:25:39Z", "remote_addr": "192.168.101.2", "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/160.0.8195.43 Mobile/15E148 Safari/604.1", "content_bytes": 172058}
+logits_files={"int8_exact": {"file": "logits_int8_exact.f32", "bytes": 41984, "sha256": "45136efe5d2518f72493df99ab72e0879920326de214bc2cf2f0deeaf9a0d9d3"}, "int8_dequant": {"file": "logits_int8_dequant.f32", "bytes": 41984, "sha256": "ccfc54f3e6b970019013d92948c0e9c20ad18919810cbbb3b15789a9c89c7637"}, "fp32": {"file": "logits_fp32.f32", "bytes": 41984, "sha256": "2efb27c0e370f7ee8c308a81898a15832893cd284096dbc946677a5c6b4a1496"}}

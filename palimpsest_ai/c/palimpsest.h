@@ -40,8 +40,13 @@ const char *pal_last_error(void);
 /* Which compiled matrix kernel is active: "scalar", "avx2", or "neon". */
 const char *pal_simd_name(void);
 
-/* Model loading / inspection.  Returns NULL on error (see pal_last_error). */
+/* Model loading / inspection.  Returns NULL on error (see pal_last_error).
+ * `pal_model_load_mem` parses a PALMDL1 image already held in memory (the
+ * bytes are copied into the model; the caller's buffer may be freed after the
+ * call returns).  It uses the same validation (magic, lengths, CRC32) as
+ * `pal_model_load`. */
 PalModel *pal_model_load(const char *path);
+PalModel *pal_model_load_mem(const void *data, size_t len);
 void pal_model_free(PalModel *model);
 int pal_model_vocab_size(const PalModel *model);
 int pal_model_d_model(const PalModel *model);

@@ -167,6 +167,18 @@ revision) and [`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_20
 general assistant; one phone and short USB-powered runs are not a general
 phone benchmark.
 
+The same C runtime was also measured on an **iPhone 17 Pro** on 2026-12-19 as a
+**scalar WebAssembly build in the phone's browser** (Chrome on iOS 27.2.1,
+WebKit; user-reported model, since browsers do not expose hardware identity):
+`exact` **222.59 tok/s**, `dequant` **270.60**, fp32 **269.18** (2,000 steps
+after 128 warm-up, tokens 1..8, 5 runs; scalar kernel, single-threaded; `fast`
+rejected as unsupported without AVX2/NEON). Logits matched within-mode native
+captures only up to scalar/SIMD rounding (100% argmax) and the greedy 216-byte
+`talk` text matched across modes. This is a separate **browser/WASM** platform
+class, not a native iOS app or an Android/phone-kernel result; raw capture,
+hashes and limits are in
+[`evidence/iphone_wasm_2026-12-19/`](evidence/iphone_wasm_2026-12-19/README.md).
+
 Train on a text file with the included CLI:
 
 ```bash
@@ -197,9 +209,11 @@ Engineering traits, all tested:
   scalar/AVX2/NEON; optional worker-pool threads and exact/dequant/fast int8
   modes) with text-in/text-out byte generation (`talk`), interoperable
   `PALSTS1` state, a JNI bridge and a Wear OS APK measured on a physical
-  OnePlus N10 as well as an earlier-revision emulator
+  OnePlus N10 as well as an earlier-revision emulator, plus as scalar
+  WebAssembly in an iPhone 17 Pro browser (Chrome on iOS/WebKit)
   (`tests/test_native_runtime.py`,
   [`evidence/android_phone_2026-12-18/`](evidence/android_phone_2026-12-18/README.md),
+  [`evidence/iphone_wasm_2026-12-19/`](evidence/iphone_wasm_2026-12-19/README.md),
   [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md)).
 - **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
   returns one, so it can replace the long-range slot in a pre-norm block
@@ -270,6 +284,7 @@ publication scale.
 | `examples/native_runtime.py` | export, compile, talk (`--plm`), and parity-check the C runtime |
 | `examples/train_demo_model.py` | reproduce the bundled demo model and export fp32/int8 `PALMDL1` |
 | `examples/bench_native_runtime.py` | reproducible desktop-CPU native parity/speed benchmark |
+| `examples/wasm_runtime/` | scalar wasm32-wasi harness + browser test page + LAN result server (same C runtime) |
 | `tests/test_api.py` | API, causality, save/load, dtype, kernel and legacy parity |
 | `tests/test_native_runtime.py` | portable formats, C compile/run, logits and state hand-off |
 | `tests/test_quality.py` | learning smoke test + long-stream state check |
@@ -337,6 +352,7 @@ publication scale.
 | `evidence/native_runtime_2026-12-15/` | desktop-CPU C runtime parity, hand-off and throughput JSON; 2026-12-15 single-thread phone baseline |
 | `evidence/android_app_2026-12-17/` | earlier-revision desktop/emulator thread/quant matrix, APK/JNI logs and screenshots (emulator only) |
 | `evidence/android_phone_2026-12-18/` | final runtime and APK on a physical OnePlus N10 (CLI matrix, in-app logcat, quality, desktop rerun, hashes) |
+| `evidence/iphone_wasm_2026-12-19/` | scalar WebAssembly capture in Chrome on iOS on an iPhone 17 Pro (browser/WASM only; benchmarks, logits, quality and hashes) |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the five-figure chart pack into `charts/` |

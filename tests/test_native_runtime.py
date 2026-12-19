@@ -707,6 +707,68 @@ int main(int argc, char **argv) {
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("checksum", r.stderr.lower())
 
+    def test_memory_model_loader_matches_file_loader(self):
+        config = tiny_config()
+        _, plm, d = self._export(config, seed=10)
+        harness = r"""
+#include "palimpsest.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    FILE *f = fopen(argv[1], "rb");
+    if (!f) return 3;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    unsigned char *buf = (unsigned char *)malloc((size_t)n);
+    if (!buf || fread(buf, 1, (size_t)n, f) != (size_t)n) return 3;
+    fclose(f);
+    PalModel *fm = pal_model_load(argv[1]);
+    PalModel *mm = pal_model_load_mem(buf, (size_t)n);
+    if (!fm || !mm) { fprintf(stderr, "%s\n", pal_last_error()); return 4; }
+    /* The memory loader must copy what it needs: clobber the caller buffer. */
+    memset(buf, 0xA5, (size_t)n);
+    PalState *fs = pal_state_new(fm), *ms = pal_state_new(mm);
+    if (!fs || !ms) return 5;
+    float a[64], b[64];
+    int same = 1;
+    for (int i = 0; i < 12; i++) {
+        int tok = (i * 5 + 1) % 32;
+        if (pal_step(fm, fs, tok, a) != 0 || pal_step(mm, ms, tok, b) != 0) return 6;
+        if (memcmp(a, b, 12 * sizeof(float)) != 0) same = 0;
+    }
+    if (pal_model_load_mem(NULL, 0) != NULL) return 7;
+    buf = (unsigned char *)realloc(buf, (size_t)n);
+    if (!buf) return 8;
+    buf[n - 1] ^= 0x5A;
+    if (pal_model_load_mem(buf, (size_t)n) != NULL) return 9;
+    free(buf);
+    pal_state_free(fs);
+    pal_state_free(ms);
+    pal_model_free(fm);
+    pal_model_free(mm);
+    pal_shutdown();
+    printf(same ? "same\n" : "diff\n");
+    return same ? 0 : 10;
+}
+"""
+        src = os.path.join(d, "memload.c")
+        exe2 = os.path.join(d, "memload.exe" if os.name == "nt" else "memload")
+        with open(src, "w", encoding="utf-8") as f:
+            f.write(harness)
+        cmd = [
+            self.compiler, "-O2", "-std=c11", *(["-pthread"] if os.name != "nt" else []),
+            "-I", os.path.join(ROOT, "palimpsest_ai", "c"), "-o", exe2,
+            os.path.join(ROOT, "palimpsest_ai", "c", "palimpsest.c"), src, "-lm",
+        ]
+        build = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        self.assertEqual(build.returncode, 0, build.stderr)
+        r = subprocess.run([exe2, plm], capture_output=True, text=True, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(r.stdout.strip(), "same")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,0 +1,97 @@
+{
+  "note": "Prompt 'Once upon a time, there was a little girl' (41 bytes) -> 41 x 256 fp32 logits, 41,984 bytes. iPhone rows are browser/WASM scalar on the iPhone 17 Pro capture; Android/desktop rows are the physical OnePlus N10 and i7-13650HX native runs from evidence/android_phone_2026-12-18.",
+  "iphone_within_platform": [
+    {
+      "a": "int8_exact",
+      "b": "int8_dequant",
+      "bit_identical": false,
+      "max_abs": 2.47955322265625e-05,
+      "mean_abs": 4.311839059416187e-06,
+      "corr": 0.9999999999996343,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "int8_exact",
+      "b": "fp32",
+      "bit_identical": false,
+      "max_abs": 0.32523059844970703,
+      "mean_abs": 0.061467001781515936,
+      "corr": 0.9999172794163247,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "int8_dequant",
+      "b": "fp32",
+      "bit_identical": false,
+      "max_abs": 0.32523441314697266,
+      "mean_abs": 0.06146741441776479,
+      "corr": 0.9999172783902152,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    }
+  ],
+  "iphone_wasm_vs_native": [
+    {
+      "a": "iphone_wasm_int8_exact",
+      "b": "android_phone_int8_exact",
+      "bit_identical": false,
+      "max_abs": 2.288818359375e-05,
+      "mean_abs": 3.7102860538075997e-06,
+      "corr": 0.999999999999711,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "iphone_wasm_int8_dequant",
+      "b": "android_phone_int8_dequant",
+      "bit_identical": false,
+      "max_abs": 1.9073486328125e-05,
+      "mean_abs": 2.72758481470391e-06,
+      "corr": 0.9999999999998296,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "iphone_wasm_fp32",
+      "b": "android_phone_fp32",
+      "bit_identical": false,
+      "max_abs": 1.71661376953125e-05,
+      "mean_abs": 3.2036279174839943e-06,
+      "corr": 0.9999999999997816,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "iphone_wasm_int8_exact",
+      "b": "desktop_int8_exact",
+      "bit_identical": false,
+      "max_abs": 2.6702880859375e-05,
+      "mean_abs": 3.7572853016615958e-06,
+      "corr": 0.9999999999996818,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "iphone_wasm_int8_dequant",
+      "b": "desktop_int8_dequant",
+      "bit_identical": false,
+      "max_abs": 1.71661376953125e-05,
+      "mean_abs": 2.795044654304525e-06,
+      "corr": 0.9999999999998351,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    },
+    {
+      "a": "iphone_wasm_fp32",
+      "b": "desktop_fp32",
+      "bit_identical": false,
+      "max_abs": 1.52587890625e-05,
+      "mean_abs": 2.995354518089898e-06,
+      "corr": 0.9999999999998094,
+      "argmax_same_pct": 100.0,
+      "positions": 41
+    }
+  ]
+}

@@ -219,6 +219,23 @@ in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md),
 and
 [`evidence/android_phone_2026-12-18/`](../evidence/android_phone_2026-12-18/README.md).
 
+A separate 2026-12-19 capture ran the same C runtime as **scalar WebAssembly in
+Chrome on iOS 27.2.1 (WebKit)** on an **iPhone 17 Pro** (model reported by the
+user; browsers do not expose hardware identity). This is a browser/WASM
+platform class — not a native iOS app, the Android APK or a phone-kernel
+measurement (there is no iOS target in this repo). Single-thread `wasm32-wasi`
+scalar on the 464k demo (2,000 steps after 128 warm-up, 5 runs) gave median
+**222.59 tok/s** int8 `exact`, **270.60** `dequant` and **269.18** fp32;
+`fast` was rejected as unsupported without AVX2/NEON. Logits (41×256) had 100%
+argmax agreement within the iPhone capture (`exact` vs `dequant` max abs
+2.48e-5; `exact` vs fp32 0.3252, r 0.99992) and greedy 216-byte `talk` output
+matched across modes. Same-mode logits differed from the native Android/desktop
+dumps only at scalar/SIMD rounding scale (100% argmax, max abs ≤2.67e-5).
+Details: [`evidence/iphone_wasm_2026-12-19/`](../evidence/iphone_wasm_2026-12-19/README.md)
+and [`examples/wasm_runtime/`](../examples/wasm_runtime/README.md). Still one
+short phone capture, no sustained test, no screenshots, no GPU/Metal claim and
+no general-purpose quality claim.
+
 ## Environmental note
 
 The reported runs are small (millions of parameters, thousands of steps). The

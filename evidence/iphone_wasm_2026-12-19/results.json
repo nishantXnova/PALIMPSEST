@@ -1,0 +1,276 @@
+{
+  "kind": "palimpsest-wasm-runtime-test",
+  "format_version": 1,
+  "created_utc": "2026-12-19T02:23:40.880Z",
+  "page": "http://192.168.101.7:8099/",
+  "prompt": "Once upon a time, there was a little girl",
+  "talk_prompt": "Once upon a time",
+  "protocol": {
+    "steps": 2000,
+    "warmup": 128,
+    "reps": 5,
+    "tokens": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "max_new": 200
+  },
+  "device": {
+    "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/160.0.8195.43 Mobile/15E148 Safari/604.1",
+    "platform": "iPhone",
+    "hardware_concurrency": 4,
+    "device_memory_gb": null,
+    "max_touch_points": 5,
+    "language": "en-GB",
+    "timezone": "Asia/Kathmandu",
+    "screen": {
+      "width": 402,
+      "height": 874,
+      "avail_width": 402,
+      "avail_height": 874,
+      "color_depth": 24,
+      "pixel_ratio": 3
+    },
+    "viewport": {
+      "width": 402,
+      "height": 690
+    },
+    "webgl": {
+      "vendor": "Apple Inc.",
+      "renderer": "Apple GPU",
+      "version": "WebGL 2.0",
+      "shading_language": "WebGL GLSL ES 3.00"
+    },
+    "webgpu": {
+      "available": false
+    }
+  },
+  "bench": [
+    {
+      "label": "int8 exact",
+      "steps": 2000,
+      "warmup": 128,
+      "reps": 5,
+      "tokens": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "runs_tok_s": [
+        223.71,
+        223.04,
+        222.12,
+        222.07,
+        222.59
+      ],
+      "median_tok_s": 222.59,
+      "mean_tok_s": 222.71,
+      "min_tok_s": 222.07,
+      "max_tok_s": 223.71,
+      "median_seconds": 8.985,
+      "resident_bytes": 482976,
+      "quant_mode": 0,
+      "kernel": "scalar"
+    },
+    {
+      "label": "int8 dequant",
+      "steps": 2000,
+      "warmup": 128,
+      "reps": 5,
+      "tokens": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "runs_tok_s": [
+        272.29,
+        270.82,
+        269.69,
+        270.09,
+        270.6
+      ],
+      "median_tok_s": 270.6,
+      "mean_tok_s": 270.7,
+      "min_tok_s": 269.69,
+      "max_tok_s": 272.29,
+      "median_seconds": 7.391,
+      "resident_bytes": 2328224,
+      "quant_mode": 1,
+      "kernel": "scalar"
+    },
+    {
+      "label": "fp32",
+      "steps": 2000,
+      "warmup": 128,
+      "reps": 5,
+      "tokens": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ],
+      "runs_tok_s": [
+        270.38,
+        268.28,
+        269.18,
+        269.58,
+        269.07
+      ],
+      "median_tok_s": 269.18,
+      "mean_tok_s": 269.3,
+      "min_tok_s": 268.28,
+      "max_tok_s": 270.38,
+      "median_seconds": 7.43,
+      "resident_bytes": 1855568,
+      "quant_mode": 0,
+      "kernel": "scalar"
+    }
+  ],
+  "talk": [
+    {
+      "model": "int8_exact",
+      "max_new": 200,
+      "prompt_len": 16,
+      "total_bytes": 216,
+      "text": "Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to",
+      "error": null,
+      "text_len": 216,
+      "first_diff_vs_exact": 216
+    },
+    {
+      "model": "int8_dequant",
+      "max_new": 200,
+      "prompt_len": 16,
+      "total_bytes": 216,
+      "text": "Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to",
+      "error": null,
+      "text_len": 216,
+      "first_diff_vs_exact": 216
+    },
+    {
+      "model": "fp32",
+      "max_new": 200,
+      "prompt_len": 16,
+      "total_bytes": 216,
+      "text": "Once upon a time, there was a little girl named Lily. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to have a big tree. They were happy to",
+      "error": null,
+      "text_len": 216,
+      "first_diff_vs_exact": 216
+    }
+  ],
+  "quality_checks": [
+    {
+      "a": "int8_exact",
+      "b": "int8_dequant",
+      "max_abs": 2.47955322265625e-05,
+      "mean_abs": 4.311839059416187e-06,
+      "corr": 0.9999999999996309,
+      "argmax_same_pct": 100,
+      "positions": 41
+    },
+    {
+      "a": "int8_exact",
+      "b": "fp32",
+      "max_abs": 0.32523059844970703,
+      "mean_abs": 0.061467001781515936,
+      "corr": 0.9999172794163278,
+      "argmax_same_pct": 100,
+      "positions": 41
+    }
+  ],
+  "webgpu": {
+    "available": false
+  },
+  "int8_info": {
+    "model": "model-int8.plm",
+    "load": "pal_model_load_mem",
+    "vocab_size": 256,
+    "parameters": 463892,
+    "state_bytes": 33792,
+    "resident_bytes": 482976,
+    "kernel": "scalar",
+    "simd": "scalar",
+    "cpu_features": 0,
+    "rule": "hebbian",
+    "tokenizer": "byte",
+    "quantized": 1,
+    "quant_mode": 0
+  },
+  "fast_attempt": {
+    "label": "int8 fast",
+    "supported": false,
+    "error": "fast int8 mode needs AVX2 or NEON dot-product support (kernel scalar)"
+  },
+  "logits_meta": {
+    "int8_exact": {
+      "positions": 41,
+      "vocab": 256,
+      "bytes": 41984,
+      "deterministic_repeat": true
+    },
+    "fp32": {
+      "positions": 41,
+      "vocab": 256,
+      "bytes": 41984
+    }
+  },
+  "fp32_info": {
+    "model": "model.plm",
+    "load": "pal_model_load_mem",
+    "vocab_size": 256,
+    "parameters": 463892,
+    "state_bytes": 33792,
+    "resident_bytes": 1855568,
+    "kernel": "scalar",
+    "simd": "scalar",
+    "cpu_features": 0,
+    "rule": "hebbian",
+    "tokenizer": "byte",
+    "quantized": 0,
+    "quant_mode": 0
+  },
+  "post_status": "not sent",
+  "server_received": {
+    "received_utc": "2026-12-19T02:25:39Z",
+    "remote_addr": "192.168.101.2",
+    "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 27_2_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/160.0.8195.43 Mobile/15E148 Safari/604.1",
+    "content_bytes": 172058
+  },
+  "logits_files": {
+    "int8_exact": {
+      "file": "logits_int8_exact.f32",
+      "bytes": 41984,
+      "sha256": "45136efe5d2518f72493df99ab72e0879920326de214bc2cf2f0deeaf9a0d9d3"
+    },
+    "int8_dequant": {
+      "file": "logits_int8_dequant.f32",
+      "bytes": 41984,
+      "sha256": "ccfc54f3e6b970019013d92948c0e9c20ad18919810cbbb3b15789a9c89c7637"
+    },
+    "fp32": {
+      "file": "logits_fp32.f32",
+      "bytes": 41984,
+      "sha256": "2efb27c0e370f7ee8c308a81898a15832893cd284096dbc946677a5c6b4a1496"
+    }
+  }
+}
