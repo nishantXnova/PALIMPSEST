@@ -41,13 +41,17 @@ and fp32-equivalent (`exact`) math.
     reports `"neon"`), otherwise portable scalar loops (`"scalar"`). NEON
     dot-product instructions (`sdot`) are compiled behind
     `__attribute__((target("+dotprod")))` and called only after a runtime
-    `HWCAP2_ASIMDDP` check (`pal_kernel_name()` then reports
-    `"neon+dotprod"`). AVX2 is a build flag, not detected at runtime.
-  - optional worker pool: `pal_set_threads(n)` / `pal_get_threads()` (or
-    `--threads N` / `PAL_THREADS`), default 1, `0` = auto (online CPUs capped
-    at 8, max 16). Parallelises independent row ranges of the larger matvecs
-    (threshold 8,192 multiply-adds); output is bit-identical for any thread
-    count. `pal_shutdown()` stops the pool.
+    `HWCAP2_ASIMDDP` check, with `/proc/cpuinfo` `"asimddp"` as a fallback for
+    vendor kernels that omit the auxiliary-vector bit (`pal_kernel_name()` then
+    reports `"neon+dotprod"`). AVX2 is a build flag, not detected at runtime.
+  - optional dynamic work-stealing worker pool: `pal_set_threads(n)` /
+    `pal_get_threads()` (or `--threads N` / `PAL_THREADS`), default 1; `0` =
+    auto (CPUs available via the process affinity mask, capped at 8); explicit
+    counts are clamped to that affinity set (max 16). Parallelises independent
+    row ranges of the larger matvecs (threshold 8,192 multiply-adds) with
+    per-worker participation flags so a parked/preempted worker cannot stall a
+    call; output is bit-identical for any thread count. `pal_shutdown()` stops
+    the pool.
   - int8 compute modes for int8 models: `PAL_QUANT_EXACT` (default; each int8
     row widened while computing fp32 matvec), `PAL_QUANT_DEQUANT` (widened
     to an fp32 copy once at load; resident memory ~1 + 4 bytes per weight) and
@@ -71,8 +75,11 @@ and fp32-equivalent (`exact`) math.
   bundled int8 demo asset and offers prompt input, GENERATE/BENCH/CLR,
   thread chips (1/2/4/8), quant-mode chips and a benchmark table. Built
   offline by `android/PalimpsestApp/build_apk.py` (NDK clang, `javac`, `d8`,
-  `aapt2`, Python zipfile, `zipalign`, `apksigner`); measured on a Wear OS
-  x86_64 emulator only, not on a physical phone.
+  `aapt2`, Python zipfile, `zipalign`, `apksigner`); measured on a physical
+  OnePlus N10 (final 2026-12-18 build, 582,251 bytes, debug-signed) and
+  earlier on a Wear OS x86_64 emulator. Launch extras `--ez bench true`,
+  `--es quant exact|dequant|fast`, `--ei threads N` are supported; the app
+  clamps and logs the effective count.
 - **Parity tests** (`tests/test_native_runtime.py`) - Python/C logits, greedy
   generation, two-way state hand-off, corrupted-file rejection, delta and
   gated-delta parity, delta state hand-off, int8 format/round-trip/C parity,
@@ -254,11 +261,12 @@ On Windows the NDK wrappers are `aarch64-linux-android26-clang.cmd` and
 `x86_64-linux-android26-clang.cmd`. The builds are ELF64 PIE executables with
 only `libc`/`libm`/`libdl` dependencies. The `arm64-v8a` build compiles the
 NEON kernels (`pal_simd_name()` reports `"neon"`) plus a dot-product kernel
-that is entered only when `HWCAP2_ASIMDDP` is set; the NDK arm64 object
-contains `sdot` instructions, but that branch has not run on physical ARM
-hardware or in the x86_64 emulator's ARM translation layer, which does not
-advertise dotprod. The `x86_64` AVX2 build reports `kernel=avx2` and
-`cpu_features=3`; the plain `x86_64` build is scalar.
+that is entered when `HWCAP2_ASIMDDP` is set or when `/proc/cpuinfo` lists
+`asimddp` (fallback). The branch executed on the physical OnePlus N10
+(`kernel=neon+dotprod`, `cpu_features=3`); the earlier emulator's ARM
+translation layer did not advertise dotprod and ran `kernel=neon`. The
+`x86_64` AVX2 build reports `kernel=avx2` and `cpu_features=3`; the plain
+`x86_64` build is scalar.
 
 ### On a phone with Termux
 
@@ -287,7 +295,10 @@ cd /data/local/tmp && chmod 755 palimpsest_cli_arm64-v8a
 ./palimpsest_cli_arm64-v8a talk model-int8.plm --text-file prompt.txt --max-new 200
 ```
 
-### Physical phone (measured)
+### Physical phone baseline (measured): OnePlus N10 over USB, 2026-12-15
+
+This is the earlier single-thread, weight-only int8 build; the final
+2026-12-18 runtime CLI and APK on the same phone are measured below.
 
 A physical **OnePlus N10 (BE2029)** was connected over USB (`adb`, no root):
 Android 11 / API 30, `arm64-v8a`, Qualcomm Snapdragon 690 (`lito`, 8 cores),
@@ -337,15 +348,20 @@ Raw data, exact commands and talk transcripts for both Android environments:
 
 Protocol: 1,000 steps after 64 warm-up steps, logits included, same tokens for every run, single-thread CLI. The emulator ran on a WHPX-accelerated host; run-to-run spread is large, so treat the median as a rough emulator sanity number only, not a phone or sustained-performance result. This baseline predates the optional worker pool and int8 compute modes; it used the scalar x86_64 CLI build. The 2026-12-17 AVX2 build and the thread/quant-mode matrix are below.
 
-### Threads, int8 compute modes and APK/JNI, 2026-12-17 (measured, emulator-only for Android)
+### Threads, int8 compute modes and APK/JNI, 2026-12-17 (earlier runtime revision; emulator-only for Android)
 
-Raw evidence, commands and caveats:
+This subsection preserves the earlier-revision measurements (before the
+dynamic work-stealing pool, affinity clamping and `/proc/cpuinfo` dotprod
+fallback). The emulator was not rerun for the final revision; final-revision
+phone and desktop results are in the 2026-12-18 section below. Raw evidence,
+commands and caveats:
 [`evidence/android_app_2026-12-17/`](../evidence/android_app_2026-12-17/README.md).
 Defaults remain one thread and `exact` math, so the 2026-12-15 parity and phone
 results above still describe the default path. The new options:
 
 - **Threads:** `--threads N` / `PAL_THREADS=N` / `pal_set_threads(n)`; default
-  1, `0` = auto (online CPUs capped at 8, max 16 workers). Row ranges of large
+  1, `0` = auto (CPUs available via the process affinity mask, capped at 8;
+  explicit counts clamped to that set, max 16 workers). Row ranges of large
   matvecs run on a reusable worker pool; results are bit-identical for any
   thread count. A C stress harness cycles 2/4/3/2/1 threads between steps and
   checks both stability and identical logits.
@@ -356,14 +372,17 @@ results above still describe the default path. The new options:
   `sign` or NEON dotprod and is approximate). Explicit CLI flags override
   environment variables.
 - **Kernels:** AVX2 is compile-time (`-mavx2`); NEON is baseline on AArch64
-  with a dotprod (`sdot`) kernel gated at runtime on `HWCAP2_ASIMDDP`. GELU
-  and int8 activation quantization are vectorised in the AVX2/NEON paths;
+  with a dotprod (`sdot`) kernel gated at runtime on `HWCAP2_ASIMDDP` with a
+  `/proc/cpuinfo` `asimddp` fallback (executed on the final phone run below).
+  GELU and int8 activation quantization are vectorised in the AVX2/NEON paths;
   parity tests still pass at fp32-rounding tolerance.
 
-**Desktop (i7-13650HX, MSYS2 GCC 16.1.0 `-O3 -std=c11 -mavx2 -mfma`;
-emulator shut down before this run; `model-int8.plm` unless noted).** Protocol:
-tokens `1..8`, 2,000 timed steps after 128 warm-up, logits included, 3 runs
-per cell, median shown; full runs are in `desktop_thread_quant_matrix.json`.
+**Desktop, earlier 2026-12-17 revision (i7-13650HX, MSYS2 GCC 16.1.0 `-O3
+-std=c11 -mavx2 -mfma`; emulator shut down before this run; `model-int8.plm`
+unless noted).** Protocol: tokens `1..8`, 2,000 timed steps after 128
+warm-up, logits included, 3 runs per cell, median shown; full runs are in
+`desktop_thread_quant_matrix.json`. The final-revision desktop rerun is in the
+2026-12-18 section below.
 
 | Model / mode (AVX2 build) | 1 thread | 2 threads | 4 threads | 8 threads |
 |---|---:|---:|---:|---:|
@@ -405,8 +424,8 @@ this emulator 2 threads improved every mode over 1 thread (+7% to +56%), while
 4 threads was slower than 1 in every x86_64 AVX2 cell — likely QEMU/TCG vCPU
 scheduling overhead on 4 emulated CPUs; do not generalize this to phones. The
 arm64 binary ran via ARM translation without `HWCAP2_ASIMDDP`, so it reports
-`kernel=neon`; the NEON dotprod branch has not run in the emulator or on
-hardware. Emulator logits (`emulator_quant_quality.json`) show `dequant` vs
+`kernel=neon`; the NEON dotprod branch did not run in that emulator (it later
+executed on the physical phone; see the final-revision section below). Emulator logits (`emulator_quant_quality.json`) show `dequant` vs
 `exact` max abs 9.54e-06, `fast` vs `exact` max abs 0.267 / r 0.99988 / 100%
 argmax; emulator `talk` is byte-identical between threads 1 and 2 for every
 mode, and `fast` diverges from `exact` text after a few words.
@@ -436,13 +455,96 @@ emulator-only, UI-overheaded numbers, not phone or sustained-performance
 results and not directly comparable to the CLI matrix. Screenshots and
 logcat are in `evidence/android_app_2026-12-17/`.
 
+## Final revision, 2026-12-18: physical phone, quality, APK and desktop rerun
+
+Raw evidence, all rows, hashes, logcat and caveats:
+[`evidence/android_phone_2026-12-18/`](../evidence/android_phone_2026-12-18/README.md).
+This is the final revision (dynamic work-stealing pool, affinity-clamped
+threads, `HWCAP2_ASIMDDP` or `/proc/cpuinfo` `asimddp` dotprod fallback). The
+Wear OS emulator was not rerun for this revision.
+
+**Physical OnePlus N10 (Android 11 / API 30, `arm64-v8a`, USB, no root;
+`arm64` CLI 72,288 bytes, SHA-256
+`db35a493cdcc949d4f1fd4141b7a29600e87ad4ae4c010ae6e3b65ab6035af38`;
+`kernel=neon+dotprod`, `cpu_features=3`, `model-int8.plm` unless noted).**
+Protocol: tokens `1..8`, 2,000 timed steps after 128 warm-up, logits included,
+fresh state per run, median tok/s. Natural `adb shell` affinity saw 6 usable
+CPUs (0–3, 6–7) via `sched_getaffinity` (requested 8 clamped to actual 6/7/8
+across runs); `taskset 0f` pins CPUs 0–3 (four little cores, requested 8
+clamped to 4); `taskset c0` pins CPUs 6–7 (two big cores, requested 4/8
+clamped to 2). CPUs 4–5 reject `taskset` masks (`EINVAL`) on this phone.
+
+| Mode (CLI) | Natural 1 thr | Natural 2 thr | Natural 4 thr | Pinned 0–3: 1 / 2 / 4 thr | Pinned 6–7: 1 / 2 thr (4 clamp) |
+|---|---:|---:|---:|---:|---:|
+| int8 `exact` | 6,811.4 | **11,649.3** | 6,709.1 | 1,781.2 / 3,075.6 / **4,849.5** | 6,801.0 / **11,660.9** / 11,635.7 |
+| int8 `dequant` | 8,354.2 | **12,526.6** | 5,936.9 | 1,383.5 / 2,399.0 / **4,194.1** | 8,452.9 / **12,752.7** / 12,780.1 |
+| int8 `fast` (approx.) | 16,785.5 | **22,657.6** | 12,521.8 | 3,558.5 / 5,329.9 / **7,224.6** | 16,863.7 / 23,988.8 / **24,724.8** |
+| fp32 `model.plm` | 8,248.5 | **12,715.1** | 5,896.9 | 1,385.1 / 2,369.8 / **4,211.1** | 8,285.8 / 12,736.6 / **12,586.0** |
+
+Single pinned CPU (1 thread, 1,000 steps, warm-up 64, 2 runs): CPUs 0–3
+medians `exact`/`dequant`/`fast` were 1,764–1,790 / 1,344–1,405 /
+3,514–3,598; CPUs 6–7 were 6,812–6,816 / 8,285–8,357 / 16,659–16,721 tok/s.
+Big cores are ~3.8× little cores in `exact`, ~6.1× in `dequant`, ~4.7× in
+`fast`. Natural shell 2 threads (two big cores) is fastest in every mode;
+pinned four little cores scale to 4 threads; pinned two big cores saturate at
+2; 8 threads in the natural shell did not beat 2.
+
+**Phone quality/parity:** logits at 41 positions × 256 vocab are
+bit-identical between threads 1 and 2 within each mode, and additional checks
+at requested 4/8 and pinned 4/8 are bit-identical to thread 1 for `exact` and
+`fast`. `dequant` vs `exact`: max abs 1.049e-5, mean abs 1.776e-6, r
+0.99999999999993, 100% argmax, mean TV 5.54e-8. `fast` vs `exact`: max abs
+0.2670, mean abs 0.08164, r 0.99988, 100% argmax, mean TV 0.00244. fp32 vs
+`exact`: max abs 0.3252, mean abs 0.06147, r 0.99992, 100% argmax. Greedy
+216-byte `talk`: `exact` = `dequant` byte-identical; `fast` diverges after
+`"...named Lily."` (still identical across its own thread counts).
+
+**Phone APK (final build, 582,251 bytes, SHA-256
+`c85ccb7065a7da1d42fbefe592143e9054a4f28fdc7279c622938a322229849f`,
+debug-signed):** installed with `adb install -r` and launched with `--ez bench
+true --es quant <mode> --ei threads 8`. Android confined the app to
+`Cpus_allowed=0f` (CPUs 0–3), so requested 8 was clamped and logged as
+`threads=4`; all three modes reached `BENCH_DONE` with no crashes. In-app
+medians at 1/2/4 threads (64 warm-up, probe-sized steps up to 1,500, 3 runs):
+`fast` 3,504.5 / 5,073.6 / 6,869.4; `exact` 1,771.0 / 2,952.2 / 4,561.4;
+`dequant` 1,377.4 / 2,419.4 / 4,009.9 tok/s. These are UI-overheaded numbers
+on four little cores, slightly below the pinned CLI medians, not comparable
+to the natural-shell 2-big-core result. The phone was locked (secure
+keyguard), so `screencap` returned 0 bytes and UIAutomator showed the system
+lock screen; no phone app screenshot or UI XML is claimed. Battery USB-powered
+level 57, 1,642,000 → 1,643,000 charge, 23.9 → 23.7 °C, thermal status 0; HAL
+CPU/GPU peaks ~28–29 → 33–37.5 °C; no sustained test.
+
+**Final desktop rerun (i7-13650HX, Windows 11, MSYS2 GCC 16.1.0, final AVX2
+binary 218,357 bytes, SHA-256
+`9b64021591fc751dc5eca8c228cabe3dec870a1c551ac089055a25e77f4b748a`; tokens
+`1..8`, 2,000 steps after 128 warm-up, logits included, 5 runs/cell, median
+tok/s; all actual threads = requested):**
+
+| Model / mode | 1 thread | 2 threads | 4 threads | 8 threads |
+|---|---:|---:|---:|---:|
+| fp32 `model.plm` | 22,663.1 | **33,902.2** | 31,439.5 | 22,589.3 |
+| int8 `dequant` | 21,807.9 | 31,446.7 | **31,868.9** | 26,717.5 |
+| int8 `exact` | 26,812.0 | **31,239.1** | 30,676.9 | 24,414.8 |
+| int8 `fast` (approx.) | **54,562.2** | 47,520.4 | 39,731.8 | 24,365.8 |
+
+On this host the final dynamic pool helps `exact`/`dequant`/fp32 at 2–4
+threads, slows the already-fast `fast` path, and 8 threads is slower than 4 in
+every cell. Env checks passed (`PAL_THREADS=2 PAL_QUANT=dequant`; explicit
+flags win; `PAL_THREADS=0` auto → 8; `PAL_THREADS=16` explicit → 16 on this
+20-CPU host; `PAL_THREADS=0 PAL_QUANT=exact`). Desktop logits are
+bit-identical between threads 1 and 4 within each mode; `fast` vs `exact` max
+abs 0.2670 / r 0.99988 / 100% argmax; `dequant` vs `exact` max abs 9.54e-6;
+fp32 vs `exact` max abs 0.3252 / r 0.99992 / 100% argmax.
+
 ## Measured on this machine (desktop CPU, 2026-12-15 parity/timing table)
 
 This table is the original single-thread, scalar/AVX2, weight-only-int8 run
 recorded before the 2026-12-17 vectorised GELU, worker pool and int8 compute
 modes were added. Defaults (one thread, `exact` math) stay the same, and the
-parity tests still pass; the new thread/quant-mode/quality measurements are in
-the 2026-12-17 section above.
+parity tests still pass; the 2026-12-17 thread/quant-mode/quality measurements
+are in the earlier-revision section above and the final 2026-12-18 rerun is in
+the final-revision section above.
 
 Raw JSON: [`evidence/native_runtime_2026-12-15/results.json`](../evidence/native_runtime_2026-12-15/results.json)
 (re-run with `python examples/bench_native_runtime.py --out evidence/native_runtime_2026-12-15/results.json`).
@@ -507,36 +609,51 @@ Notes on the table:
 ## Limits and what is not claimed
 
 - **Phone coverage:** physical-phone timing is from one OnePlus N10 over USB
-  for the bundled 464k demo model (above, 2026-12-15 single-thread CLI). It is
-  not a multi-phone or SoC comparison, has no sustained thermal/battery-drain
-  test, and larger models were not timed on the phone. The emulator rows are
-  separate. **No physical phone has run the 2026-12-17 binary, thread pool,
-  int8 compute modes, JNI library or APK yet.**
+  for the bundled 464k demo model: the final 2026-12-18 CLI (threads, quant
+  modes, `neon+dotprod`, `Cpus_allowed=0f` app clamped from requested 8 to 4)
+  and APK, plus the 2026-12-15 single-thread baseline above. It is not a
+  multi-phone or SoC comparison, has no sustained thermal/battery-drain test,
+  and larger models were not timed on the phone. The emulator rows are
+  separate, from the earlier revision, and were not rerun for the final one.
+  Phone app screenshots/UI dumps are absent because the phone was locked;
+  app evidence is logcat and process state. CPUs 4–5 reject `taskset` masks on
+  this phone (`EINVAL`), and shell available-CPU count varied (6/7/8 across
+  runs; actual thread counts are recorded per row).
 - **SIMD dispatch:** AVX2 is a compile-time choice (`-mavx2`; a generic
   x86-64 binary is scalar). AArch64 NEON is baseline and NEON dotprod (`sdot`)
-  is selected at runtime via `HWCAP2_ASIMDDP`, but that branch has only been
-  compile/disassembly-checked — the local emulator's ARM translation does not
-  expose dotprod, so it has not executed on hardware or in emulation.
-- **Threads:** the worker pool parallelises independent row ranges of large
-  matvecs only, with bit-identical output across thread counts. Gains are
-  device/model dependent: on the desktop 8 threads was slower and `fast` did
-  not gain from threads; on the emulator 4 threads was slower than 1 while 2
-  threads helped. No phone thread-scaling or sustained-load measurement exists.
+  is selected at runtime via `HWCAP2_ASIMDDP` with a `/proc/cpuinfo` `asimddp`
+  fallback. It executed on the physical OnePlus N10 (`kernel=neon+dotprod`),
+  but did not execute in the earlier emulator's ARM translation layer.
+- **Threads:** the dynamic work-stealing pool parallelises independent row
+  ranges of large matvecs only, with bit-identical output across thread counts;
+  requested counts are clamped to the process affinity mask. Gains are
+  device/model dependent: final desktop 2–4 threads helped
+  `exact`/`dequant`/fp32 while `fast` was best at 1 thread and 8 threads was
+  slower everywhere; on the phone natural shell affinity 2 threads was fastest
+  in every mode, pinned four little cores scaled to 4 threads, pinned two big
+  cores saturated at 2, and the app was confined to four little cores. The
+  earlier emulator saw 2 threads help every mode and 4 slower than 1. No
+  sustained-load test.
 - **Quantization scope:** symmetric per-row int8 weights with fp32 scales;
   `exact` dequantizes during fp32 matvec; `dequant` keeps a widened fp32 copy;
   `fast` (opt-in) uses int8 activations with per-vector scales and is
   approximate. Batch remains 1, so there is no fused int8 GEMM, no int4, and
   no quality evaluation on larger models. Quality evidence is limited to the
-  logit/argmax/greedy checks on five prompts of the tiny demo.
+  logit/argmax/greedy checks on the tiny demo (five desktop prompts in the
+  earlier revision and the recorded phone prompt): `fast` kept 100% argmax
+  there but diverged in greedy text; `dequant` matched `exact` within fp32
+  rounding (`1.05e-5` on the phone).
 - **Rules and precision:** Hebbian, delta and gated-delta are supported in C;
   `legacy-delta` is rejected. Batch size 1, no padding, fp32 state, no beam
   search; `fast` uses int8 activations only inside its opt-in int8 compute
   path. The chunked kernel and training remain in PyTorch.
 - **Tokenizer:** byte-level only in C (`vocab_size == 256`); there is no BPE or
   other subword tokenizer in the native runtime.
-- **Packaging:** a debug-signed Wear OS APK and JNI bridge exist and ran on an
-  x86_64 emulator only. There is no release-signed store build, background
-  service, phone APK measurement, or battery/thermal power measurement.
+- **Packaging:** a debug-signed Wear OS APK and JNI bridge exist and ran on the
+  physical OnePlus N10 (final 2026-12-18 build, clamped to 4 little cores) and
+  earlier on an x86_64 emulator. No phone app screenshots/UI dumps exist (phone
+  locked); no release-signed store build, background service, or sustained
+  battery/thermal power measurement exists.
 - **Quality:** the bundled demo is a 463,892-parameter byte-level TinyStories
   model (see its model card for loss and sample outputs); it is not a
   general-purpose or instruction-following assistant. Nothing here changes the

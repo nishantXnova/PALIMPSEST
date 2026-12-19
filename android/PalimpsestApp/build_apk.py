@@ -86,7 +86,8 @@ def main() -> None:
     shutil.copyfile(MODEL, assets_dir / MODEL.name)
 
     # 1) Native libraries. arm64-v8a: baseline NEON; dotprod/sdot is runtime-gated
-    #    (pal_cpu_features uses getauxval + a target("+dotprod") function).
+    #    (pal_cpu_features uses getauxval, falls back to /proc/cpuinfo
+    #    "asimddp", and enters a target("+dotprod") function only when present).
     common = ["-O3", "-std=c11", "-fPIC", "-shared", "-Wall", "-Wextra", "-Werror"]
     sources = [str(C_DIR / "palimpsest.c"), str(C_DIR / "palimpsest_jni.c"), "-lm"]
     run([clang, "--target=aarch64-linux-android26", *common, *sources,

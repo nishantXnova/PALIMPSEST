@@ -1,0 +1,6 @@
+Device keyguard was locked (secure keyguard / NotificationShade / OpAodQ focused) during all phone runs.
+screencap -p (`adb exec-out screencap -p`) returned 0 bytes, so no PNG screenshots were captured.
+`uiautomator dump /sdcard/ui_test.xml` returned 21,308 bytes with package=`com.android.systemui` (lock screen), not the app UI;
+therefore no app UI XML or screenshot is claimed for this device session.
+The app process still launched and ran its benchmark activity (see app_*_palbench_logcat.txt and app_*_proc_status.txt);
+launch extras were applied (MODEL log reports quant and threads=4 clamped from requested 8; Cpus_allowed=0f = CPUs 0-3).

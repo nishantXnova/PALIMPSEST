@@ -25,6 +25,9 @@
  * Without -mavx2 or an ARM target it builds as a portable scalar kernel;
  * see docs/NATIVE_RUNTIME.md for measured parity, timing and limits.
  */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1
+#endif
 #include "palimpsest.h"
 
 #include <ctype.h>
@@ -1508,40 +1511,36 @@ PalState *pal_state_load(const PalModel *model, const char *path) {
 /* CPU features, worker pool and quantized compute modes                     */
 /* ------------------------------------------------------------------------- */
 
-static inline void pal_cpu_relax(void) {
-#if PAL_HAVE_AVX2
-    _mm_pause();
-#elif defined(__aarch64__) || defined(__arm__)
-    __asm__ __volatile__("yield" ::: "memory");
-#elif defined(_WIN32)
-    YieldProcessor();
-#else
-    __asm__ __volatile__("" ::: "memory");
-#endif
-}
-
-static void pal_thread_yield(void) {
-#if defined(_WIN32)
-    SwitchToThread();
-#elif PAL_HAVE_PTHREADS
-    sched_yield();
-#endif
-}
-
-static void pal_thread_sleep_us(int us) {
-#if defined(_WIN32)
-    Sleep((DWORD)((us + 999) / 1000));
-#elif PAL_HAVE_PTHREADS
-    struct timespec ts;
-    ts.tv_sec = (time_t)(us / 1000000);
-    ts.tv_nsec = (long)(us % 1000000) * 1000L;
-    nanosleep(&ts, NULL);
-#else
-    (void)us;
-#endif
-}
-
 static int g_cpu_features = -1;
+
+#if defined(__aarch64__) && defined(__linux__)
+/* Some vendor kernels omit AT_HWCAP2 from the aux vector even though the CPU
+ * supports the dot-product extension; /proc/cpuinfo then still reports the
+ * "asimddp" feature flag.  Parse that as a fallback so the runtime-gated
+ * kernel can be used on those devices. */
+static int pal_cpuinfo_has_asimddp(void) {
+    FILE *f = fopen("/proc/cpuinfo", "r");
+    if (!f) return 0;
+    char line[512];
+    int found = 0;
+    while (!found && fgets(line, sizeof line, f)) {
+        if (strncmp(line, "Features", 8) != 0) continue;
+        const char *p = line;
+        while ((p = strstr(p, "asimddp")) != NULL) {
+            char before = (p == line) ? ' ' : p[-1];
+            char after = p[7];
+            if ((before == ' ' || before == '\t' || before == ':') &&
+                (after == ' ' || after == '\t' || after == '\n' || after == '\0')) {
+                found = 1;
+                break;
+            }
+            p += 7;
+        }
+    }
+    fclose(f);
+    return found;
+}
+#endif
 
 int pal_cpu_features(void) {
     if (g_cpu_features < 0) {
@@ -1552,9 +1551,10 @@ int pal_cpu_features(void) {
 #elif PAL_HAVE_NEON
         f = PAL_CPU_SIMD;
 #if defined(__aarch64__) && defined(__linux__)
-        /* HWCAP2_ASIMDDP (bit 1): AArch64 int8 dot product instructions. */
+        /* HWCAP2_ASIMDDP (bit 1): AArch64 int8 dot product instructions.
+         * Fall back to /proc/cpuinfo when the aux vector has no HWCAP2. */
         unsigned long hwcap2 = getauxval(AT_HWCAP2);
-        if (hwcap2 & (1UL << 1)) f |= PAL_CPU_DOTPROD;
+        if ((hwcap2 & (1UL << 1)) || pal_cpuinfo_has_asimddp()) f |= PAL_CPU_DOTPROD;
 #endif
 #endif
         g_cpu_features = f;
@@ -1582,40 +1582,103 @@ typedef void (*PalRangeFn)(void *ctx, int begin, int end);
 
 static int g_threads = 0; /* 0 until resolved from PAL_THREADS / default 1 */
 
+/* Spin hint for the hybrid worker pool.  Workers help on chunks when they
+ * are scheduled; if a worker is parked or off-CPU the caller simply keeps
+ * claiming chunks itself, so results never wait on a particular worker. */
+#define PAL_POOL_SPIN_RELAX 100000u
+
 static struct {
     int started;
     int nworkers;
-    _Atomic int generation;
-    _Atomic int pending;
-    _Atomic int quit;
+    _Alignas(64) _Atomic int generation;
+    _Alignas(64) _Atomic int active_gen;
+    _Alignas(64) _Atomic int next_chunk;
+    _Alignas(64) _Atomic int done_rows;
+    _Alignas(64) _Atomic int quit;
     PalRangeFn fn;
     void *ctx;
     int total;
+    int chunk;
 #if defined(_WIN32)
+    SRWLOCK mu;
+    CONDITION_VARIABLE work_cv;
     HANDLE handles[PAL_MAX_THREADS];
 #elif PAL_HAVE_PTHREADS
+    pthread_mutex_t mu;
+    pthread_cond_t work_cv;
     pthread_t threads[PAL_MAX_THREADS];
 #endif
-} g_pool;
-
-static int pal_auto_threads(void) {
-    int c = 1;
+} g_pool
 #if defined(_WIN32)
-    SYSTEM_INFO si;
-    GetSystemInfo(&si);
-    c = (int)si.dwNumberOfProcessors;
+    = {.mu = SRWLOCK_INIT, .work_cv = CONDITION_VARIABLE_INIT, .handles = {0}}
 #elif PAL_HAVE_PTHREADS
-    long v = sysconf(_SC_NPROCESSORS_ONLN);
-    if (v > 0) c = (int)v;
+    = {.mu = PTHREAD_MUTEX_INITIALIZER, .work_cv = PTHREAD_COND_INITIALIZER,
+       .threads = {0}}
+#endif
+    ;
+
+#if PAL_HAVE_THREADS
+/* One participation flag per worker, on separate cache lines. */
+static _Alignas(64) _Atomic int g_pool_in_job[PAL_MAX_THREADS];
+#endif
+
+static inline void pal_cpu_relax(void) {
+#if PAL_HAVE_AVX2
+    _mm_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    __asm__ __volatile__("yield" ::: "memory");
+#elif defined(_WIN32)
+    YieldProcessor();
+#else
+    __asm__ __volatile__("" ::: "memory");
+#endif
+}
+
+/* CPUs this process may actually run on (affinity mask, not just online
+ * CPUs).  Oversubscribing beyond this makes barriers wait for preempted
+ * workers; Android confines apps to a subset of cores and some vendor
+ * schedulers also hotplug cores dynamically. */
+static int pal_available_cpus(void) {
+    int c = 0;
+#if defined(_WIN32)
+    DWORD_PTR proc_mask = 0, sys_mask = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &proc_mask, &sys_mask)) {
+        while (proc_mask) {
+            proc_mask &= proc_mask - 1;
+            c++;
+        }
+    }
+    if (c < 1) {
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        c = (int)si.dwNumberOfProcessors;
+    }
+#elif PAL_HAVE_PTHREADS
+#if defined(__linux__)
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0) c = CPU_COUNT(&set);
+#endif
+    if (c < 1) {
+        long v = sysconf(_SC_NPROCESSORS_ONLN);
+        if (v > 0) c = (int)v;
+    }
 #endif
     if (c < 1) c = 1;
+    if (c > PAL_MAX_THREADS) c = PAL_MAX_THREADS;
+    return c;
+}
+
+static int pal_auto_threads(void) {
+    int c = pal_available_cpus();
     if (c > 8) c = 8;
     return c;
 }
 
 static int pal_clamp_threads(int n) {
     if (n < 1) n = 1;
-    if (n > PAL_MAX_THREADS) n = PAL_MAX_THREADS;
+    int c = pal_available_cpus();
+    if (n > c) n = c;
     return n;
 }
 
@@ -1634,16 +1697,27 @@ static int pal_threads_resolve(void) {
 
 int pal_get_threads(void) { return pal_threads_resolve(); }
 
-static void pal_pool_slice(int id, int nthreads, int total, int *begin, int *end) {
-    int chunk = (total + nthreads - 1) / nthreads;
-    if (chunk < 1) chunk = 1;
-    int b = id * chunk;
-    int e = b + chunk;
-    if (b > total) b = total;
-    if (e > total) e = total;
-    *begin = b;
-    *end = e;
+/* Sleeping workers wait on a condition variable (not a nanosleep poll: on
+ * Android timer slack made polling stalls multi-millisecond).  Only the
+ * notification path takes the mutex; chunk claiming/completion is atomic. */
+#if defined(_WIN32)
+static void pal_pool_lock(void) { AcquireSRWLockExclusive(&g_pool.mu); }
+static void pal_pool_unlock(void) { ReleaseSRWLockExclusive(&g_pool.mu); }
+static void pal_pool_wait_work(void) {
+    SleepConditionVariableSRW(&g_pool.work_cv, &g_pool.mu, INFINITE, 0);
 }
+static void pal_pool_wake_workers(void) { WakeAllConditionVariable(&g_pool.work_cv); }
+#elif PAL_HAVE_PTHREADS
+static void pal_pool_lock(void) { pthread_mutex_lock(&g_pool.mu); }
+static void pal_pool_unlock(void) { pthread_mutex_unlock(&g_pool.mu); }
+static void pal_pool_wait_work(void) { pthread_cond_wait(&g_pool.work_cv, &g_pool.mu); }
+static void pal_pool_wake_workers(void) { pthread_cond_broadcast(&g_pool.work_cv); }
+#else
+static void pal_pool_lock(void) {}
+static void pal_pool_unlock(void) {}
+static void pal_pool_wait_work(void) {}
+static void pal_pool_wake_workers(void) {}
+#endif
 
 static void pal_pool_stop(void);
 
@@ -1654,38 +1728,62 @@ DWORD WINAPI
 void *
 #endif
 pal_pool_worker(void *arg) {
-    int id = (int)(intptr_t)arg;
+#if PAL_HAVE_THREADS
+    int idx = (int)(intptr_t)arg - 1;
     int seen = 0;
-    unsigned idle = 0;
     for (;;) {
-        if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) break;
         int gen = atomic_load_explicit(&g_pool.generation, memory_order_acquire);
-        if (gen != seen) {
-            seen = gen;
-            /* Stop may race a sleeping worker; never run the previous job
-             * again (its ctx pointed into a caller stack frame). */
-            if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) break;
+        if (gen == seen) {
+            unsigned idle = 0;
+            while (gen == seen) {
+                if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) {
+                    goto done;
+                }
+                if (idle < PAL_POOL_SPIN_RELAX) {
+                    pal_cpu_relax();
+                    idle++;
+                    gen = atomic_load_explicit(&g_pool.generation, memory_order_acquire);
+                } else {
+                    pal_pool_lock();
+                    while (!atomic_load_explicit(&g_pool.quit, memory_order_acquire) &&
+                           atomic_load_explicit(&g_pool.generation, memory_order_relaxed) == seen) {
+                        pal_pool_wait_work();
+                    }
+                    int q = atomic_load_explicit(&g_pool.quit, memory_order_acquire);
+                    pal_pool_unlock();
+                    if (q) goto done;
+                    gen = atomic_load_explicit(&g_pool.generation, memory_order_acquire);
+                }
+            }
+        }
+        if (atomic_load_explicit(&g_pool.quit, memory_order_acquire)) goto done;
+        /* Try to help on this generation.  The store/load order against
+         * active_gen and the dispatcher's close protocol ensures a worker
+         * either sees the job open (and the dispatcher waits on this flag)
+         * or sees it closed before touching fn/ctx.  No shared refcount. */
+        atomic_store_explicit(&g_pool_in_job[idx], 1, memory_order_seq_cst);
+        if (atomic_load_explicit(&g_pool.active_gen, memory_order_seq_cst) == gen) {
             PalRangeFn fn = g_pool.fn;
             void *ctx = g_pool.ctx;
             int total = g_pool.total;
-            int n = g_pool.nworkers + 1;
-            int b, e;
-            pal_pool_slice(id, n, total, &b, &e);
-            if (fn && b < e) fn(ctx, b, e);
-            atomic_fetch_sub_explicit(&g_pool.pending, 1, memory_order_release);
-            idle = 0;
-            continue;
+            int chunk = g_pool.chunk;
+            int b;
+            while ((b = atomic_fetch_add_explicit(&g_pool.next_chunk, chunk,
+                                                  memory_order_relaxed)) < total) {
+                int e = b + chunk;
+                if (e > total) e = total;
+                if (fn) fn(ctx, b, e);
+                atomic_fetch_add_explicit(&g_pool.done_rows, e - b, memory_order_release);
+            }
         }
-        if (idle < 100000u) {
-            pal_cpu_relax();
-            idle++;
-        } else if (idle < 200000u) {
-            pal_thread_yield();
-            idle++;
-        } else {
-            pal_thread_sleep_us(50);
-        }
+        atomic_store_explicit(&g_pool_in_job[idx], 0, memory_order_seq_cst);
+        seen = gen;
     }
+done:
+    ;
+#else
+    (void)arg;
+#endif
 #if defined(_WIN32)
     return 0;
 #else
@@ -1696,9 +1794,16 @@ pal_pool_worker(void *arg) {
 static void pal_pool_start(int nthreads) {
 #if PAL_HAVE_THREADS
     if (g_pool.started) pal_pool_stop();
+    pal_pool_lock();
     atomic_store_explicit(&g_pool.quit, 0, memory_order_relaxed);
     atomic_store_explicit(&g_pool.generation, 0, memory_order_relaxed);
-    atomic_store_explicit(&g_pool.pending, 0, memory_order_relaxed);
+    atomic_store_explicit(&g_pool.active_gen, 0, memory_order_relaxed);
+    for (int i = 0; i < PAL_MAX_THREADS; i++) {
+        atomic_store_explicit(&g_pool_in_job[i], 0, memory_order_relaxed);
+    }
+    g_pool.nworkers = 0;
+    g_pool.started = 0;
+    pal_pool_unlock();
     int want = nthreads - 1;
     if (want > PAL_MAX_THREADS - 1) want = PAL_MAX_THREADS - 1;
     if (want < 0) want = 0;
@@ -1717,8 +1822,10 @@ static void pal_pool_start(int nthreads) {
 #endif
         created++;
     }
+    pal_pool_lock();
     g_pool.nworkers = created;
     g_pool.started = 1;
+    pal_pool_unlock();
 #else
     (void)nthreads;
     g_pool.nworkers = 0;
@@ -1729,11 +1836,10 @@ static void pal_pool_start(int nthreads) {
 static void pal_pool_stop(void) {
 #if PAL_HAVE_THREADS
     if (!g_pool.started) return;
+    pal_pool_lock();
     atomic_store_explicit(&g_pool.quit, 1, memory_order_release);
-    /* Workers poll `quit` (spinning up to ~8 ms, then 50 us sleeps), so join
-     * needs no wake-up.  Do NOT bump `generation` here: that would make a
-     * worker that is between the quit check and the generation load re-run
-     * the previous job, whose ctx lived on the caller's stack. */
+    pal_pool_wake_workers();
+    pal_pool_unlock();
     for (int i = 0; i < g_pool.nworkers; i++) {
 #if defined(_WIN32)
         WaitForSingleObject(g_pool.handles[i], INFINITE);
@@ -1742,8 +1848,11 @@ static void pal_pool_stop(void) {
         pthread_join(g_pool.threads[i], NULL);
 #endif
     }
+    pal_pool_lock();
     g_pool.nworkers = 0;
     g_pool.started = 0;
+    atomic_store_explicit(&g_pool.quit, 0, memory_order_relaxed);
+    pal_pool_unlock();
 #endif
 }
 
@@ -1757,27 +1866,55 @@ int pal_set_threads(int threads) {
     return n;
 }
 
-/* Run fn(ctx, range) across threads.  The caller always executes the first
- * slice, so no work is lost if worker creation failed or was not started. */
+/* Run fn(ctx, range) across the caller plus any scheduled workers.  Rows are
+ * handed out in small chunks; the caller also works and waits only for rows
+ * already claimed, so a parked or preempted worker cannot stall the call. */
 static void pal_parallel_for(int total, PalRangeFn fn, void *ctx) {
     if (total <= 0) return;
     int n = pal_threads_resolve();
 #if PAL_HAVE_THREADS
     if (n > 1 && total >= 2) {
         if (!g_pool.started) pal_pool_start(n);
-        int workers = g_pool.nworkers;
-        if (workers > 0) {
-            if (workers > n - 1) workers = n - 1;
-            int threads = workers + 1;
+        int nworkers = g_pool.nworkers;
+        if (nworkers > n - 1) nworkers = n - 1;
+        if (nworkers > 0) {
+            int threads = nworkers + 1;
+            int bins = threads;
+            int chunk = (total + bins - 1) / bins;
+            if (chunk < 1) chunk = 1;
+            pal_pool_lock();
             g_pool.fn = fn;
             g_pool.ctx = ctx;
             g_pool.total = total;
-            atomic_store_explicit(&g_pool.pending, workers, memory_order_relaxed);
-            atomic_fetch_add_explicit(&g_pool.generation, 1, memory_order_release);
-            int b, e;
-            pal_pool_slice(0, threads, total, &b, &e);
-            if (b < e) fn(ctx, b, e);
-            while (atomic_load_explicit(&g_pool.pending, memory_order_acquire) > 0) {
+            g_pool.chunk = chunk;
+            atomic_store_explicit(&g_pool.next_chunk, 0, memory_order_relaxed);
+            atomic_store_explicit(&g_pool.done_rows, 0, memory_order_relaxed);
+            int gen = atomic_load_explicit(&g_pool.generation, memory_order_relaxed) + 1;
+            atomic_store_explicit(&g_pool.active_gen, gen, memory_order_seq_cst);
+            atomic_store_explicit(&g_pool.generation, gen, memory_order_release);
+            pal_pool_wake_workers();
+            pal_pool_unlock();
+            int b;
+            while ((b = atomic_fetch_add_explicit(&g_pool.next_chunk, chunk,
+                                                  memory_order_relaxed)) < total) {
+                int e = b + chunk;
+                if (e > total) e = total;
+                fn(ctx, b, e);
+                atomic_fetch_add_explicit(&g_pool.done_rows, e - b, memory_order_release);
+            }
+            while (atomic_load_explicit(&g_pool.done_rows, memory_order_acquire) < total) {
+                pal_cpu_relax();
+            }
+            atomic_store_explicit(&g_pool.active_gen, 0, memory_order_seq_cst);
+            for (;;) {
+                int busy = 0;
+                for (int i = 0; i < nworkers; i++) {
+                    if (atomic_load_explicit(&g_pool_in_job[i], memory_order_seq_cst)) {
+                        busy = 1;
+                        break;
+                    }
+                }
+                if (!busy) break;
                 pal_cpu_relax();
             }
             return;

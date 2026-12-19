@@ -13,12 +13,15 @@
  *                    [--state-out FILE]
  *   palimpsest_cli bench MODEL --tokens 1,2,3 --steps 1000 [--warmup 16]
  *
- * Any command accepts [--threads N] (0 = auto: online CPUs capped at 8;
- * default 1, or PAL_THREADS if set) and [--quant-mode exact|dequant|fast]
- * (int8 models; default exact, or PAL_QUANT if set).  `fast` uses int8 x
- * int8 dot-product kernels on AVX2 (maddubs/sign; compile with -mavx2) or
- * NEON dot-product (SDOT, runtime-gated on HWCAP2_ASIMDDP) when available and
- * is approximate; explicit flags win over environment variables.
+ * Any command accepts [--threads N] (0 = auto: CPUs available to this process
+ * by affinity mask, capped at 8; default 1, or PAL_THREADS if set; explicit
+ * counts are clamped to the available CPUs and `info`/`bench` print the
+ * effective count) and [--quant-mode exact|dequant|fast] (int8 models; default
+ * exact, or PAL_QUANT if set).  `fast` uses int8 x int8 dot-product kernels on
+ * AVX2 (maddubs/sign; compile with -mavx2) or NEON dot-product (SDOT,
+ * runtime-gated on HWCAP2_ASIMDDP with a /proc/cpuinfo "asimddp" fallback)
+ * when available and is approximate; explicit flags win over environment
+ * variables.
  *
  * Prompt text uses the in-C byte tokenizer (UTF-8/raw bytes -> token ids
  * 0..255, matching palimpsest_ai.ByteTokenizer); `--text-file` reads bytes

@@ -1,0 +1,5 @@
+12-18 20:07:38.807 I/PalBench(24481): MODEL params=463892 state_bytes=33792 resident_bytes=2328224 layers=2 d_model=128 quant=dequant kernel=neon+dotprod threads=4
+12-18 20:07:40.362 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=1 steps=533 warmup=64 median_tok_s=1377.4 runs=1253.5,1377.4,1398.7 state_bytes=33792 resident_bytes=2328224
+12-18 20:07:41.703 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=2 steps=952 warmup=64 median_tok_s=2419.4 runs=2419.4,2418.6,2481.6 state_bytes=33792 resident_bytes=2328224
+12-18 20:07:42.979 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=4 steps=1500 warmup=64 median_tok_s=4009.9 runs=4181.2,4009.9,3388.8 state_bytes=33792 resident_bytes=2328224
+12-18 20:07:42.980 I/PalBench(24481): BENCH_DONE quant=dequant kernel=neon+dotprod params=463892 state_bytes=33792 resident_bytes=2328224

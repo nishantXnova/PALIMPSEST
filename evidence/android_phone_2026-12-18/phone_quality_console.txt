@@ -1,0 +1,57 @@
+== info default ==
+vocab_size=256
+d_model=128
+n_layer=2
+n_head=4
+d_ff=512
+parameters=463892
+state_bytes=33792
+rule=hebbian
+tokenizer=byte
+quantized=1
+simd=neon
+kernel=neon+dotprod
+cpu_features=3
+threads=1
+quant_mode=exact
+resident_bytes=482976
+== info fp32 ==
+vocab_size=256
+d_model=128
+n_layer=2
+n_head=4
+d_ff=512
+parameters=463892
+state_bytes=33792
+rule=hebbian
+tokenizer=byte
+quantized=0
+simd=neon
+kernel=neon+dotprod
+cpu_features=3
+threads=1
+quant_mode=exact
+resident_bytes=1855568
+== logits/talk ==
+== env overrides ==
+steps=300 seconds=0.035192 tokens_per_second=8524.58 state_bytes=33792 threads=2 kernel=neon+dotprod quant_mode=dequant resident_bytes=2328224
+steps=300 seconds=0.052267 tokens_per_second=5739.77 state_bytes=33792 threads=4 kernel=neon+dotprod quant_mode=exact resident_bytes=2328224
+steps=300 seconds=0.065374 tokens_per_second=4588.95 state_bytes=33792 threads=4 kernel=neon+dotprod quant_mode=exact resident_bytes=482976
+steps=300 seconds=0.071474 tokens_per_second=4197.35 state_bytes=33792 threads=4 kernel=neon+dotprod quant_mode=exact resident_bytes=482976
+== files ==
+total 376
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_dequant_t1.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_dequant_t2.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_exact_t1.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_exact_t2.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_fast_t1.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_fast_t2.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_fp32_t1.f32
+-rw-rw-rw- 1 shell shell 41984 2026-12-18 19:59 logits_fp32_t2.f32
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_dequant_t1.txt
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_dequant_t2.txt
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_exact_t1.txt
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_exact_t2.txt
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_fast_t1.txt
+-rw-rw-rw- 1 shell shell   216 2026-12-18 19:59 talk_fast_t2.txt
+QUALITY_DONE

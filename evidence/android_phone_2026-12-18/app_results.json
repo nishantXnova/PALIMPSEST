@@ -1,0 +1,59 @@
+{
+  "fast": {
+    "done": true,
+    "pid": "24479",
+    "returncode": 0,
+    "launch_out": "Starting: Intent { cmp=me.nishantpaudel.palimpsest/.MainActivity (has extras) }\r\n",
+    "palbench_lines": [
+      "12-18 20:07:25.690 I/PalBench(24479): MODEL params=463892 state_bytes=33792 resident_bytes=482976 layers=2 d_model=128 quant=fast kernel=neon+dotprod threads=4",
+      "12-18 20:07:27.093 I/PalBench(24479): BENCH quant=fast kernel=neon+dotprod threads=1 steps=1413 warmup=64 median_tok_s=3504.5 runs=3518.7,3504.5,3498.4 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:28.064 I/PalBench(24479): BENCH quant=fast kernel=neon+dotprod threads=2 steps=1500 warmup=64 median_tok_s=5073.6 runs=5023.8,5073.6,5088.9 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:28.782 I/PalBench(24479): BENCH quant=fast kernel=neon+dotprod threads=4 steps=1500 warmup=64 median_tok_s=6869.4 runs=7057.9,6710.0,6869.4 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:28.783 I/PalBench(24479): BENCH_DONE quant=fast kernel=neon+dotprod params=463892 state_bytes=33792 resident_bytes=482976"
+    ],
+    "crashes": [],
+    "status_allowed": [
+      "Threads:\t19",
+      "Cpus_allowed:\t0f",
+      "Cpus_allowed_list:\t0-3"
+    ]
+  },
+  "exact": {
+    "done": true,
+    "pid": "24480",
+    "returncode": 0,
+    "launch_out": "Starting: Intent { cmp=me.nishantpaudel.palimpsest/.MainActivity (has extras) }\r\n",
+    "palbench_lines": [
+      "12-18 20:07:31.768 I/PalBench(24480): MODEL params=463892 state_bytes=33792 resident_bytes=482976 layers=2 d_model=128 quant=exact kernel=neon+dotprod threads=4",
+      "12-18 20:07:33.244 I/PalBench(24480): BENCH quant=exact kernel=neon+dotprod threads=1 steps=695 warmup=64 median_tok_s=1771.0 runs=1774.4,1771.0,1760.4 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:34.556 I/PalBench(24480): BENCH quant=exact kernel=neon+dotprod threads=2 steps=1137 warmup=64 median_tok_s=2952.2 runs=3010.5,2815.3,2952.2 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:35.616 I/PalBench(24480): BENCH quant=exact kernel=neon+dotprod threads=4 steps=1500 warmup=64 median_tok_s=4561.4 runs=4561.4,4515.3,4827.6 state_bytes=33792 resident_bytes=482976",
+      "12-18 20:07:35.617 I/PalBench(24480): BENCH_DONE quant=exact kernel=neon+dotprod params=463892 state_bytes=33792 resident_bytes=482976"
+    ],
+    "crashes": [],
+    "status_allowed": [
+      "Threads:\t19",
+      "Cpus_allowed:\t0f",
+      "Cpus_allowed_list:\t0-3"
+    ]
+  },
+  "dequant": {
+    "done": true,
+    "pid": "24481",
+    "returncode": 0,
+    "launch_out": "Starting: Intent { cmp=me.nishantpaudel.palimpsest/.MainActivity (has extras) }\r\n",
+    "palbench_lines": [
+      "12-18 20:07:38.807 I/PalBench(24481): MODEL params=463892 state_bytes=33792 resident_bytes=2328224 layers=2 d_model=128 quant=dequant kernel=neon+dotprod threads=4",
+      "12-18 20:07:40.362 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=1 steps=533 warmup=64 median_tok_s=1377.4 runs=1253.5,1377.4,1398.7 state_bytes=33792 resident_bytes=2328224",
+      "12-18 20:07:41.703 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=2 steps=952 warmup=64 median_tok_s=2419.4 runs=2419.4,2418.6,2481.6 state_bytes=33792 resident_bytes=2328224",
+      "12-18 20:07:42.979 I/PalBench(24481): BENCH quant=dequant kernel=neon+dotprod threads=4 steps=1500 warmup=64 median_tok_s=4009.9 runs=4181.2,4009.9,3388.8 state_bytes=33792 resident_bytes=2328224",
+      "12-18 20:07:42.980 I/PalBench(24481): BENCH_DONE quant=dequant kernel=neon+dotprod params=463892 state_bytes=33792 resident_bytes=2328224"
+    ],
+    "crashes": [],
+    "status_allowed": [
+      "Threads:\t20",
+      "Cpus_allowed:\t0f",
+      "Cpus_allowed_list:\t0-3"
+    ]
+  }
+}

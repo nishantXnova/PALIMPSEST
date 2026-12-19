@@ -130,28 +130,42 @@ The native runtime is a dependency-free, batch-1 C11 path: Hebbian, delta and
 gated-delta rules; fp32 or per-row int8 weights; scalar / AVX2 / NEON kernels;
 in-C byte tokenizer; greedy, temperature, top-k and top-p sampling;
 constant-memory `PALSTS1` state that round-trips with `PalimpsestState`.
-Optional features added on 2026-12-17 are opt-in, so defaults (one thread,
-`exact` math) and earlier measurements are unchanged: a reusable worker pool
-(`--threads` / `PAL_THREADS`, bit-identical output across thread counts),
-`dequant` and approximate int8 x int8 `fast` compute modes (`--quant-mode` /
-`PAL_QUANT`) for int8 models, runtime `HWCAP2_ASIMDDP` gating of the AArch64
-NEON dot-product kernel, and a JNI bridge plus a Wear OS APK
-(`android/PalimpsestApp/`, offline `build_apk.py`, no Gradle/AndroidX) that ran
-on an x86_64 Wear OS emulator only. That emulator also ran the AVX2 CLI:
-median 7,464.5 tok/s int8 `exact`, 8,480.9 `dequant` and 19,111.9 `fast` at 1
-thread (2 threads helped every mode; 4 threads was slower there); emulator
-in-app bench medians were 19,004.9 / 21,954.5 / 18,593.0 tok/s at 1/2/4
-threads (`fast`), with large variance. `fast` is approximate (100% argmax
-agreement on five prompts but greedy text diverges on 3 of 5; see the evidence
-README). No physical phone has run the new APK or options yet. Separately, the
-same NDK r27c `arm64-v8a` NEON CLI build was measured on a physical OnePlus N10
-over USB in the earlier 2026-12-15 run (demo model: median 7,021.7 tok/s fp32,
-6,038.0 tok/s int8, 3×1,000 steps; one phone, not a general phone benchmark).
-Treat the bundled 464k-parameter demo as a small talkable byte model, not a
-frontier LLM. Measured parity, quantization, SIMD, emulator, APK and phone
-numbers and caveats are in
-[`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md)
-and [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md).
+Optional features are opt-in, so defaults remain one thread and `exact` math:
+a dynamic work-stealing worker pool (`--threads` / `PAL_THREADS`, bit-identical
+output across thread counts, requested threads clamped to the process affinity
+mask), `dequant` and approximate int8 x int8 `fast` compute modes
+(`--quant-mode` / `PAL_QUANT`) for int8 models, runtime `HWCAP2_ASIMDDP` (with
+`/proc/cpuinfo` `asimddp` fallback) gating of the AArch64 NEON dot-product
+kernel, and a JNI bridge plus a debug-signed Wear OS APK
+(`android/PalimpsestApp/`, offline `build_apk.py`, no Gradle/AndroidX).
+
+The final runtime was measured on a physical **OnePlus N10** over USB on
+2026-12-18 with the final 72,288-byte `arm64-v8a` CLI (`kernel=neon+dotprod`)
+and the final 582,251-byte APK
+([`evidence/android_phone_2026-12-18/`](evidence/android_phone_2026-12-18/README.md)).
+On the bundled 464k demo (2,000 steps after 128 warm-up): natural shell
+affinity was fastest at 2 threads — median **11,649.3 tok/s** int8 `exact`,
+**12,526.6** `dequant`, **22,657.6** approximate `fast`, **12,715.1** fp32
+(`exact` 6,811.4 at 1 thread). Four little cores scaled to 4 threads (pinned
+`exact` 1,781.2 → 3,075.6 → 4,849.5), while two big cores saturated at 2
+(`exact` 6,801.0 → 11,660.9); a single big core was ~3.8× a little core in
+`exact`. The same app requested 8 threads, was clamped by Android's 4-CPU
+`Cpus_allowed=0f` to `threads=4`, and logged in-app `fast` medians 3,504.5 /
+5,073.6 / 6,869.4 tok/s at 1/2/4 threads with no crashes. Phone logits were
+bit-identical across tested thread counts; `dequant` matched `exact` within
+`1.05e-5`; `fast` had 100% argmax agreement on the recorded prompt but
+diverged in greedy text (approximate, not parity). The final desktop rerun
+(i7-13650HX, AVX2, 5 runs/cell) gave 1-thread medians 26,812.0 `exact`,
+21,807.9 `dequant`, **54,562.2** `fast` and 22,663.1 fp32; 2–4 threads helped
+the non-`fast` modes, while `fast` was best at 1 thread and 8 threads was
+slower everywhere. Earlier-revision results remain in
+[`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md)
+(different runtime, Wear OS x86_64 emulator only, not rerun for the final
+revision) and [`evidence/native_runtime_2026-12-15/`](evidence/native_runtime_2026-12-15/README.md)
+(the 2026-12-15 single-thread phone baseline). Treat the bundled
+464k-parameter demo as a small talkable byte model, not a frontier LLM or
+general assistant; one phone and short USB-powered runs are not a general
+phone benchmark.
 
 Train on a text file with the included CLI:
 
@@ -182,7 +196,10 @@ Engineering traits, all tested:
   runs exported `PALMDL1` models (Hebbian, delta, gated-delta; fp32 or int8;
   scalar/AVX2/NEON; optional worker-pool threads and exact/dequant/fast int8
   modes) with text-in/text-out byte generation (`talk`), interoperable
-  `PALSTS1` state, a JNI bridge and a Wear OS APK (`tests/test_native_runtime.py`,
+  `PALSTS1` state, a JNI bridge and a Wear OS APK measured on a physical
+  OnePlus N10 as well as an earlier-revision emulator
+  (`tests/test_native_runtime.py`,
+  [`evidence/android_phone_2026-12-18/`](evidence/android_phone_2026-12-18/README.md),
   [`evidence/android_app_2026-12-17/`](evidence/android_app_2026-12-17/README.md)).
 - **Cheap to adopt.** `PalimpsestAttention` takes a hidden-state tensor and
   returns one, so it can replace the long-range slot in a pre-norm block
@@ -317,7 +334,9 @@ publication scale.
 | `docs/T4_RUNBOOK.md` | copy-paste T4 session for speed, memory and the task-loss selector |
 | `evidence/t4_2026-12-13/` | raw T4 logs behind the speed, kernel and selector-run tables |
 | `evidence/t4_2026-12-16/` | raw T4 log for the 10M joint-selector run (no role labels, seed 0) |
-| `evidence/native_runtime_2026-12-15/` | desktop-CPU C runtime parity, hand-off and throughput JSON |
+| `evidence/native_runtime_2026-12-15/` | desktop-CPU C runtime parity, hand-off and throughput JSON; 2026-12-15 single-thread phone baseline |
+| `evidence/android_app_2026-12-17/` | earlier-revision desktop/emulator thread/quant matrix, APK/JNI logs and screenshots (emulator only) |
+| `evidence/android_phone_2026-12-18/` | final runtime and APK on a physical OnePlus N10 (CLI matrix, in-app logcat, quality, desktop rerun, hashes) |
 | `colab_test.ipynb` | Colab walkthrough: CPU checks, real-text chart, 1M-token run |
 | `make_chart.py` | renders `chart-realtext.png` from a result JSON |
 | `make_charts.py` | renders the five-figure chart pack into `charts/` |

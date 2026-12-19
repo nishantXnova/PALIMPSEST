@@ -180,30 +180,44 @@ Python/PyTorch/pickle. It executes the Hebbian, delta and gated-delta rules
 (`legacy-delta` is rejected), stores weights as fp32 or per-row int8 (~4x
 smaller), and includes an in-C byte tokenizer and greedy/temperature/top-k/
 top-p sampler. SIMD is compile-time AVX2 on x86-64 and baseline NEON on
-AArch64 (with a runtime-gated `HWCAP2_ASIMDDP` dot-product kernel that has not
-run on hardware here). Defaults remain one thread and exact fp32-equivalent
-math; opt-in worker-pool threads and `dequant`/approximate `fast` int8 modes
-were added in December 2026. On a desktop i7-13650HX with random untrained
-weights the C runtime matches PyTorch fp32 logits within fp32 rounding (100%
-argmax agreement, identical greedy tokens) and hand-offs state both ways
-within `~2e-5` continuation logits. The bundled 463,892-parameter byte-level
-TinyStories demo is a small single-seed model (see
+AArch64, with a dot-product (`sdot`) kernel gated at runtime on
+`HWCAP2_ASIMDDP` or `/proc/cpuinfo` `asimddp` (executed on the physical phone
+as `kernel=neon+dotprod`). Defaults remain one thread and exact fp32-equivalent
+math; opt-in dynamic work-stealing worker threads (bit-identical across thread
+counts, clamped to the process affinity mask) and `dequant`/approximate `fast`
+int8 modes were added in December 2026. On a desktop i7-13650HX with random
+untrained weights the C runtime matches PyTorch fp32 logits within fp32
+rounding (100% argmax agreement, identical greedy tokens) and hand-offs state
+both ways within `~2e-5` continuation logits. The bundled 463,892-parameter
+byte-level TinyStories demo is a small single-seed model (see
 [`models/palimpsest-tiny-stories/README.md`](../models/palimpsest-tiny-stories/README.md));
 its text output demonstrates the end-to-end runtime, not frontier quality.
-NDK r27c cross-builds are recorded, along with a Wear OS x86_64 emulator run
-of the AVX2 CLI (median 26,950.5 tok/s desktop vs 7,464.5–19,111.9 tok/s
-emulator, 1 thread; emulator-only and noisy), a JNI bridge and a debug-signed
-Wear OS APK exercised on that emulator (no physical phone has run the APK yet),
-and one physical-phone measurement of the earlier single-thread `arm64-v8a`
-CLI (OnePlus N10 over USB: the 464k demo ran at median 7,021.7 tok/s fp32 /
-6,038.0 tok/s int8, 3×1,000 steps). There is no multi-phone, sustained
-thermal/battery, or general-purpose quality claim; the approximate `fast` mode
-had 100% argmax agreement on five prompts but diverged in greedy text on 3 of
-5. Format details, measured desktop/emulator/phone numbers and limits are in
-[`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md),
-[`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md)
+
+NDK r27c cross-builds are recorded, along with a JNI bridge and a debug-signed
+Wear OS APK (582,251 bytes). The final 2026-12-18 revision was measured on a
+physical **OnePlus N10** over USB: with `kernel=neon+dotprod`, the 464k demo at
+natural shell affinity reached median 11,649.3 tok/s `exact`, 12,526.6
+`dequant`, 22,657.6 approximate `fast` and 12,715.1 fp32 at 2 threads (2,000
+steps after 128 warm-up, 5 runs); the app, confined by Android to CPUs 0–3,
+clamped requested 8 threads to 4 and logged in-app `fast` medians 3,504.5 /
+5,073.6 / 6,869.4 tok/s at 1/2/4 threads with no crashes (phone locked, so
+logcat/process state only, no screenshots). Final desktop rerun medians at 1
+thread were 26,812.0 `exact`, 21,807.9 `dequant`, 54,562.2 `fast`, 22,663.1
+fp32; 2–4 threads helped the non-`fast` modes, while `fast` was best at 1
+thread and 8 threads was slower. Phone logits were bit-identical across tested
+thread counts; `dequant` matched `exact` within `1.05e-5`; `fast` had 100%
+argmax agreement on the recorded prompt but diverged in greedy text (and on
+3 of 5 prompts in the earlier desktop check). Earlier emulator runs (median
+7,464.5–19,111.9 tok/s, 1 thread, earlier revision, noisy) and the 2026-12-15
+phone baseline (median 7,021.7 tok/s fp32 / 6,038.0 tok/s int8, 1 thread) are
+kept separate and were not rerun for the final revision. There is no
+multi-phone, sustained thermal/battery, larger-model or general-purpose quality
+claim. Format details, measured desktop/emulator/phone numbers and limits are
+in [`NATIVE_RUNTIME.md`](NATIVE_RUNTIME.md),
+[`evidence/native_runtime_2026-12-15/`](../evidence/native_runtime_2026-12-15/README.md),
+[`evidence/android_app_2026-12-17/`](../evidence/android_app_2026-12-17/README.md)
 and
-[`evidence/android_app_2026-12-17/`](../evidence/android_app_2026-12-17/README.md).
+[`evidence/android_phone_2026-12-18/`](../evidence/android_phone_2026-12-18/README.md).
 
 ## Environmental note
 

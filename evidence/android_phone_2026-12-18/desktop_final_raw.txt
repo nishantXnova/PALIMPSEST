@@ -1,0 +1,340 @@
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode exact
+rc=0
+steps=2000 seconds=0.071214 tokens_per_second=28084.33 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode exact
+rc=0
+steps=2000 seconds=0.074341 tokens_per_second=26903.09 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode exact
+rc=0
+steps=2000 seconds=0.075651 tokens_per_second=26437.16 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode exact
+rc=0
+steps=2000 seconds=0.074594 tokens_per_second=26811.95 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode exact
+rc=0
+steps=2000 seconds=0.074633 tokens_per_second=26797.76 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode exact
+rc=0
+steps=2000 seconds=0.064136 tokens_per_second=31183.64 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode exact
+rc=0
+steps=2000 seconds=0.064022 tokens_per_second=31239.12 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode exact
+rc=0
+steps=2000 seconds=0.065444 tokens_per_second=30560.34 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode exact
+rc=0
+steps=2000 seconds=0.063805 tokens_per_second=31345.36 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode exact
+rc=0
+steps=2000 seconds=0.063459 tokens_per_second=31516.16 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode exact
+rc=0
+steps=2000 seconds=0.066034 tokens_per_second=30287.29 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode exact
+rc=0
+steps=2000 seconds=0.065196 tokens_per_second=30676.92 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode exact
+rc=0
+steps=2000 seconds=0.065049 tokens_per_second=30745.91 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode exact
+rc=0
+steps=2000 seconds=0.062077 tokens_per_second=32218.21 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode exact
+rc=0
+steps=2000 seconds=0.067737 tokens_per_second=29525.92 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode exact
+rc=0
+steps=2000 seconds=0.081442 tokens_per_second=24557.44 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode exact
+rc=0
+steps=2000 seconds=0.080585 tokens_per_second=24818.51 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode exact
+rc=0
+steps=2000 seconds=0.142758 tokens_per_second=14009.72 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode exact
+rc=0
+steps=2000 seconds=0.084367 tokens_per_second=23705.95 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode exact
+rc=0
+steps=2000 seconds=0.081918 tokens_per_second=24414.75 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.087916 tokens_per_second=22749.07 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.091710 tokens_per_second=21807.87 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.092127 tokens_per_second=21709.28 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.092923 tokens_per_second=21523.15 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.089983 tokens_per_second=22226.47 state_bytes=33792 threads=1 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.062323 tokens_per_second=32090.98 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.060061 tokens_per_second=33299.65 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.065440 tokens_per_second=30562.35 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.064278 tokens_per_second=31115.09 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.063600 tokens_per_second=31446.74 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.067254 tokens_per_second=29738.01 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.066446 tokens_per_second=30099.49 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.060551 tokens_per_second=33029.79 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.062757 tokens_per_second=31868.90 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.061524 tokens_per_second=32507.53 state_bytes=33792 threads=4 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.068082 tokens_per_second=29376.47 state_bytes=33792 threads=8 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.082677 tokens_per_second=24190.55 state_bytes=33792 threads=8 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.072221 tokens_per_second=27692.89 state_bytes=33792 threads=8 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.076659 tokens_per_second=26089.40 state_bytes=33792 threads=8 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode dequant
+rc=0
+steps=2000 seconds=0.074857 tokens_per_second=26717.47 state_bytes=33792 threads=8 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode fast
+rc=0
+steps=2000 seconds=0.035486 tokens_per_second=56360.89 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode fast
+rc=0
+steps=2000 seconds=0.035221 tokens_per_second=56784.79 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode fast
+rc=0
+steps=2000 seconds=0.037291 tokens_per_second=53632.24 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode fast
+rc=0
+steps=2000 seconds=0.037251 tokens_per_second=53689.26 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1 --quant-mode fast
+rc=0
+steps=2000 seconds=0.036655 tokens_per_second=54562.22 state_bytes=33792 threads=1 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode fast
+rc=0
+steps=2000 seconds=0.047241 tokens_per_second=42335.66 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode fast
+rc=0
+steps=2000 seconds=0.041841 tokens_per_second=47799.89 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode fast
+rc=0
+steps=2000 seconds=0.042087 tokens_per_second=47520.39 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode fast
+rc=0
+steps=2000 seconds=0.043012 tokens_per_second=46498.65 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2 --quant-mode fast
+rc=0
+steps=2000 seconds=0.041601 tokens_per_second=48076.00 state_bytes=33792 threads=2 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode fast
+rc=0
+steps=2000 seconds=0.044343 tokens_per_second=45103.35 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode fast
+rc=0
+steps=2000 seconds=0.043389 tokens_per_second=46094.63 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode fast
+rc=0
+steps=2000 seconds=0.050337 tokens_per_second=39731.81 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode fast
+rc=0
+steps=2000 seconds=0.058208 tokens_per_second=34359.48 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4 --quant-mode fast
+rc=0
+steps=2000 seconds=0.067402 tokens_per_second=29672.93 state_bytes=33792 threads=4 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode fast
+rc=0
+steps=2000 seconds=0.082082 tokens_per_second=24365.85 state_bytes=33792 threads=8 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode fast
+rc=0
+steps=2000 seconds=0.074652 tokens_per_second=26790.98 state_bytes=33792 threads=8 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode fast
+rc=0
+steps=2000 seconds=0.090161 tokens_per_second=22182.49 state_bytes=33792 threads=8 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode fast
+rc=0
+steps=2000 seconds=0.079520 tokens_per_second=25151.03 state_bytes=33792 threads=8 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8 --quant-mode fast
+rc=0
+steps=2000 seconds=0.086017 tokens_per_second=23251.33 state_bytes=33792 threads=8 kernel=avx2 quant_mode=fast resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1
+rc=0
+steps=2000 seconds=0.087827 tokens_per_second=22771.99 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1
+rc=0
+steps=2000 seconds=0.084249 tokens_per_second=23739.10 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1
+rc=0
+steps=2000 seconds=0.088797 tokens_per_second=22523.33 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1
+rc=0
+steps=2000 seconds=0.089525 tokens_per_second=22340.08 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 1
+rc=0
+steps=2000 seconds=0.088249 tokens_per_second=22663.07 state_bytes=33792 threads=1 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2
+rc=0
+steps=2000 seconds=0.056889 tokens_per_second=35156.18 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2
+rc=0
+steps=2000 seconds=0.057772 tokens_per_second=34618.79 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2
+rc=0
+steps=2000 seconds=0.063060 tokens_per_second=31715.93 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2
+rc=0
+steps=2000 seconds=0.059285 tokens_per_second=33735.06 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 2
+rc=0
+steps=2000 seconds=0.058993 tokens_per_second=33902.15 state_bytes=33792 threads=2 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4
+rc=0
+steps=2000 seconds=0.068086 tokens_per_second=29374.79 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4
+rc=0
+steps=2000 seconds=0.059686 tokens_per_second=33508.86 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4
+rc=0
+steps=2000 seconds=0.062830 tokens_per_second=31831.98 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4
+rc=0
+steps=2000 seconds=0.063614 tokens_per_second=31439.47 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 4
+rc=0
+steps=2000 seconds=0.066820 tokens_per_second=29930.93 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8
+rc=0
+steps=2000 seconds=0.077145 tokens_per_second=25925.27 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8
+rc=0
+steps=2000 seconds=0.093581 tokens_per_second=21371.93 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8
+rc=0
+steps=2000 seconds=0.104823 tokens_per_second=19079.84 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8
+rc=0
+steps=2000 seconds=0.088538 tokens_per_second=22589.30 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model.plm --tokens 1,2,3,4,5,6,7,8 --steps 2000 --warmup 128 --threads 8
+rc=0
+steps=2000 seconds=0.074959 tokens_per_second=26681.18 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=1855568
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 300 --warmup 32
+rc=0
+steps=300 seconds=0.008282 tokens_per_second=36223.13 state_bytes=33792 threads=2 kernel=avx2 quant_mode=dequant resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 300 --warmup 32 --threads 4 --quant-mode exact
+rc=0
+steps=300 seconds=0.008509 tokens_per_second=35256.37 state_bytes=33792 threads=4 kernel=avx2 quant_mode=exact resident_bytes=2328224
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 300 --warmup 32
+rc=0
+steps=300 seconds=0.012907 tokens_per_second=23243.92 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 300 --warmup 32
+rc=0
+steps=300 seconds=0.020322 tokens_per_second=14762.69 state_bytes=33792 threads=16 kernel=avx2 quant_mode=exact resident_bytes=482976
+
+bench C:\Users\paude\OneDrive\Documents\NEW EXPERIMENT\models\palimpsest-tiny-stories\model-int8.plm --tokens 1,2,3,4,5,6,7,8 --steps 300 --warmup 32
+rc=0
+steps=300 seconds=0.010260 tokens_per_second=29239.48 state_bytes=33792 threads=8 kernel=avx2 quant_mode=exact resident_bytes=482976
+

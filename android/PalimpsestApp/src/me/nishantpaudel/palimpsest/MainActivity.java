@@ -1,6 +1,7 @@
 package me.nishantpaudel.palimpsest;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -359,11 +360,27 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences("pal", MODE_PRIVATE);
         threads = prefs.getInt("threads", 1);
         int wantQuant = prefs.getInt("quant", defaultQuant());
+        Intent launch = getIntent();
+        if (launch != null) {
+            // Optional launch overrides (used by adb benchmark automation):
+            //   --ei threads N   --es quant exact|dequant|fast
+            if (launch.hasExtra("threads")) {
+                threads = Math.max(1, Math.min(16, launch.getIntExtra("threads", threads)));
+            }
+            if (launch.hasExtra("quant")) {
+                String q = launch.getStringExtra("quant");
+                if ("exact".equals(q)) wantQuant = Pal.QUANT_EXACT;
+                else if ("dequant".equals(q)) wantQuant = Pal.QUANT_DEQUANT;
+                else if ("fast".equals(q)) wantQuant = Pal.QUANT_FAST;
+            }
+        }
+        // Clamp to the CPUs this process may actually use; native returns the
+        // effective count so the UI and benchmark labels match reality.
+        threads = Math.max(1, Pal.setThreads(threads));
         setContentView(buildUi());
-        Pal.setThreads(threads);
         updateThreadChips();
 
-        pendingBench = getIntent() != null && getIntent().getBooleanExtra("bench", false);
+        pendingBench = launch != null && launch.getBooleanExtra("bench", false);
         final int mode = wantQuant;
         exec.execute(() -> loadModelBlocking(mode));
     }
@@ -477,11 +494,10 @@ public class MainActivity extends Activity {
 
     private void selectThreads(int n) {
         if (busy) return;
-        threads = n;
-        Pal.setThreads(n);
+        threads = Math.max(1, Pal.setThreads(n));
         updateThreadChips();
-        getSharedPreferences("pal", MODE_PRIVATE).edit().putInt("threads", n).apply();
-        Log.i(TAG, "THREADS " + n);
+        getSharedPreferences("pal", MODE_PRIVATE).edit().putInt("threads", threads).apply();
+        Log.i(TAG, "THREADS " + threads);
     }
 
     private void selectQuant(int mode) {

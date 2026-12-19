@@ -12,10 +12,11 @@
  * -pthread for the optional worker pool).  Compile with -mavx2 on x86-64 for
  * AVX2, or with an AArch64/ARMv8 target (NEON is automatic for arm64-v8a
  * Android; NEON dot-product instructions are detected at runtime via
- * HWCAP2_ASIMDDP and reached only when present).  `pal_simd_name()`,
- * `pal_kernel_name()` and `pal_cpu_features()` report what is active.
- * Runtime threads (PAL_THREADS / pal_set_threads) and int8 compute modes
- * (PAL_QUANT / pal_model_set_quant_mode) are opt-in; defaults keep output
+ * HWCAP2_ASIMDDP, with /proc/cpuinfo "asimddp" as a fallback on vendor kernels
+ * that omit that auxiliary vector entry, and reached only when present).
+ * `pal_simd_name()`, `pal_kernel_name()` and `pal_cpu_features()` report what
+ * is active.  Runtime threads (PAL_THREADS / pal_set_threads) and int8 compute
+ * modes (PAL_QUANT / pal_model_set_quant_mode) are opt-in; defaults keep output
  * and measurements unchanged (1 thread, PAL_QUANT_EXACT).
  * License: Apache-2.0 (same as the rest of Palimpsest).
  */
@@ -57,9 +58,10 @@ int pal_model_quantized(const PalModel *model);
 
 /* Worker threads used by the matrix-vector kernels.  Batch size is still 1;
  * rows are independent, so output is bit-identical for any thread count.
- * `threads == 0` picks an automatic count (online CPUs, capped at 8).
- * Returns the count now in effect (always >= 1).  Call before inference and
- * do not race it against pal_step() on the same model. */
+ * `threads == 0` picks an automatic count (CPUs this process may actually run
+ * on by affinity mask, capped at 8); explicit counts are clamped to that same
+ * set.  Returns the effective count now in effect (always >= 1).  Call before
+ * inference and do not race it against pal_step() on the same model. */
 int pal_set_threads(int threads);
 int pal_get_threads(void);
 

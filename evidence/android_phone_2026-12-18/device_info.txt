@@ -1,0 +1,110 @@
+date_utc=2026-12-18T14:24:37Z
+== phone CLI info (model-int8.plm) ==
+vocab_size=256
+d_model=128
+n_layer=2
+n_head=4
+d_ff=512
+parameters=463892
+state_bytes=33792
+rule=hebbian
+tokenizer=byte
+quantized=1
+simd=neon
+kernel=neon+dotprod
+cpu_features=3
+threads=1
+quant_mode=exact
+resident_bytes=482976
+== phone CLI info (model.plm) ==
+vocab_size=256
+d_model=128
+n_layer=2
+n_head=4
+d_ff=512
+parameters=463892
+state_bytes=33792
+rule=hebbian
+tokenizer=byte
+quantized=0
+simd=neon
+kernel=neon+dotprod
+cpu_features=3
+threads=1
+quant_mode=exact
+resident_bytes=1855568
+== files on phone ==
+-rwxr-xr-x 1 shell shell   72288 2026-12-18 19:58 cli_arm64
+-rw-rw-rw- 1 shell shell  490856 2026-12-16 17:34 model-int8.plm
+-rw-rw-rw- 1 shell shell 1860368 2026-12-16 17:34 model.plm
+db35a493cdcc949d4f1fd4141b7a29600e87ad4ae4c010ae6e3b65ab6035af38  cli_arm64
+a377ef29b5c5e9fa2fd5bf606d167470d814a53a07396f8e39e2edf4f652c03c  model-int8.plm
+6d13dd9e4f02d1af1a0333ce57d8c2eb4393b294902f685b975cb407faa4879b  model.plm
+manufacturer=OnePlus
+model=BE2029
+device=OnePlusN10
+android_release=11
+sdk=30
+abilist=arm64-v8a,armeabi-v7a,armeabi
+hardware=qcom
+kernel_version=Linux version 4.19.125-perf+ (jenkins@cndgdlbpdu08-140-28) (clang version 10.0.7 for Android NDK, GNU ld (binutils-2.27-bd24d23f) 2.27.0.20170315) #1 SMP PREEMPT Wed Nov 8 16:44:45 CST 2023
+boot_id=3cce6aa8-589f-4e64-ba5f-ba18ab421707
+uptime=217044.65 593326.89
+== memory ==
+MemTotal:        5524352 kB
+MemFree:          228180 kB
+MemAvailable:    1728620 kB
+== cpu online/maxfreq ==
+cpu0 online=1
+ maxfreq=1708800
+cpu1 online=1
+ maxfreq=1708800
+cpu2 online=1
+ maxfreq=1708800
+cpu3 online=1
+ maxfreq=1708800
+cpu4 online=1
+ maxfreq=1708800
+cpu5 online=1
+ maxfreq=1708800
+cpu6 online=1
+ maxfreq=2073600
+cpu7 online=1
+ maxfreq=2073600
+== shell child affinity probe ==
+rc=0 count=6 bits: 0 1 2 3 6 7
+== installed package ==
+Package [me.nishantpaudel.palimpsest] (c557533):
+codePath=/data/app/~~4ao7asiXJEnwgDc-fSXcOw==/me.nishantpaudel.palimpsest-9dKZXZoFUqOoiyQGuosNmQ==
+primaryCpuAbi=arm64-v8a
+versionCode=1 minSdk=26 targetSdk=34
+versionName=1.0
+apkSigningVersion=3
+firstInstallTime=2026-12-18 19:16:15
+lastUpdateTime=2026-12-18 20:05:04
+== window/keyguard state at capture time ==
+mCurrentFocus=Window{c926e92 u0 OpAodQ}
+mFocusedApp=ActivityRecord{2fa39b7 u0 me.nishantpaudel.palimpsest/.MainActivity t191}
+mAwake=false mScreenOnEarly=false mScreenOnFully=false
+mShowingDream=false mDreamingLockscreen=true    mStatusBar=Window{9d82c10 u0 StatusBar}    mExpandedPanel=Window{944eac8 u0 NotificationShade} isKeyguardShowing=true
+== cpuinfo head ==
+Processor	: AArch64 Processor rev 14 (aarch64)
+processor	: 0
+BogoMIPS	: 38.40
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+CPU implementer	: 0x51
+CPU architecture: 8
+CPU variant	: 0xd
+CPU part	: 0x805
+CPU revision	: 14
+
+processor	: 1
+BogoMIPS	: 38.40
+Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+CPU implementer	: 0x51
+CPU architecture: 8
+CPU variant	: 0xd
+CPU part	: 0x805
+CPU revision	: 14
+
+processor	: 2

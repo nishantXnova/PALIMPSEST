@@ -7,6 +7,13 @@ measurement in this directory: the OnePlus N10 numbers stay in
 [`../native_runtime_2026-12-15/`](../native_runtime_2026-12-15/README.md) and
 belong to the earlier single-thread CLI build.
 
+> **Revision note.** These results are from the 2026-12-17 runtime revision
+> (before the dynamic work-stealing pool, affinity-clamped threads and
+> `/proc/cpuinfo` dotprod fallback). The emulator was not rerun for the final
+> revision. Final-revision physical-phone CLI/APK results and the final desktop
+> rerun are in
+> [`../android_phone_2026-12-18/`](../android_phone_2026-12-18/README.md).
+
 Default behaviour is unchanged: one thread, `PAL_QUANT_EXACT` (fp32-equivalent
 math). The new thread and quant modes are opt-in, so the 2026-12-15 results
 remain valid for their documented default configuration. The 2026-12-17 build
@@ -173,8 +180,11 @@ Observations (emulator-only):
   `PAL_FORCE_DOTPROD` no longer exists in the final build; during development
   a forced-dotprod arm64 binary exited SIGILL (rc 132) in translation. The
   arm64 dotprod path is compile- and disassembly-verified (the NDK arm64
-  object contains `sdot` instructions) but **has not executed on hardware or
-  in this emulator**.
+  object contains `sdot` instructions) but **had not executed on hardware or
+  in this emulator** at the time of this record. It later executed on the
+  physical OnePlus N10 in the final 2026-12-18 revision
+  ([`../android_phone_2026-12-18/`](../android_phone_2026-12-18/README.md),
+  `kernel=neon+dotprod`).
 - The emulator run-to-run spread is very large (e.g. fast t2 16.9k–23.4k).
   Treat every row as a noisy emulator sanity check, not a phone benchmark.
 

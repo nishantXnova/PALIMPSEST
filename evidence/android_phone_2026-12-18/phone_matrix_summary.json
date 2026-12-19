@@ -1,0 +1,1808 @@
+{
+  "columns": "tps values are tokens/second; shell=no taskset (natural affinity), pinned03=taskset 0f CPUs 0-3, pinned67=taskset c0 CPUs 6-7; cpuN=one pinned CPU; req8 on pinned03 clamps to 4, on pinned67 clamps to 2",
+  "failures_expected": [
+    "SEC=cpu4 MODEL=int8 mode=exact req=1 rep=1 FAILED rc=1",
+    "SEC=cpu4 MODEL=int8 mode=exact req=1 rep=2 FAILED rc=1",
+    "SEC=cpu4 MODEL=int8 mode=dequant req=1 rep=1 FAILED rc=1",
+    "SEC=cpu4 MODEL=int8 mode=dequant req=1 rep=2 FAILED rc=1",
+    "SEC=cpu4 MODEL=int8 mode=fast req=1 rep=1 FAILED rc=1",
+    "SEC=cpu4 MODEL=int8 mode=fast req=1 rep=2 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=exact req=1 rep=1 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=exact req=1 rep=2 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=dequant req=1 rep=1 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=dequant req=1 rep=2 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=fast req=1 rep=1 FAILED rc=1",
+    "SEC=cpu5 MODEL=int8 mode=fast req=1 rep=2 FAILED rc=1"
+  ],
+  "groups": [
+    {
+      "section": "cpu0",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1348.8,
+      "mean_tok_s": 1348.8,
+      "min_tok_s": 1332.01,
+      "max_tok_s": 1365.6,
+      "median_seconds": 0.741513,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu0",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1764.22,
+      "mean_tok_s": 1764.22,
+      "min_tok_s": 1745.44,
+      "max_tok_s": 1783.0,
+      "median_seconds": 0.566888,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu0",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 3597.22,
+      "mean_tok_s": 3597.22,
+      "min_tok_s": 3591.46,
+      "max_tok_s": 3602.99,
+      "median_seconds": 0.277992,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu1",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1344.4,
+      "mean_tok_s": 1344.4,
+      "min_tok_s": 1339.67,
+      "max_tok_s": 1349.13,
+      "median_seconds": 0.743837,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu1",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1768.86,
+      "mean_tok_s": 1768.86,
+      "min_tok_s": 1764.08,
+      "max_tok_s": 1773.63,
+      "median_seconds": 0.565343,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu1",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 3514.22,
+      "mean_tok_s": 3514.22,
+      "min_tok_s": 3447.01,
+      "max_tok_s": 3581.42,
+      "median_seconds": 0.284663,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu2",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1383.89,
+      "mean_tok_s": 1383.89,
+      "min_tok_s": 1361.3,
+      "max_tok_s": 1406.49,
+      "median_seconds": 0.722789,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu2",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1785.17,
+      "mean_tok_s": 1785.17,
+      "min_tok_s": 1784.34,
+      "max_tok_s": 1786.01,
+      "median_seconds": 0.560169,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu2",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 3597.74,
+      "mean_tok_s": 3597.74,
+      "min_tok_s": 3592.67,
+      "max_tok_s": 3602.82,
+      "median_seconds": 0.277952,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu3",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1405.07,
+      "mean_tok_s": 1405.07,
+      "min_tok_s": 1386.4,
+      "max_tok_s": 1423.73,
+      "median_seconds": 0.711836,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu3",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 1789.7,
+      "mean_tok_s": 1789.7,
+      "min_tok_s": 1786.91,
+      "max_tok_s": 1792.49,
+      "median_seconds": 0.558755,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu3",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 3531.39,
+      "mean_tok_s": 3531.39,
+      "min_tok_s": 3444.56,
+      "max_tok_s": 3618.21,
+      "median_seconds": 0.283347,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu6",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 8356.66,
+      "mean_tok_s": 8356.66,
+      "min_tok_s": 8318.35,
+      "max_tok_s": 8394.97,
+      "median_seconds": 0.119668,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu6",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 6811.57,
+      "mean_tok_s": 6811.57,
+      "min_tok_s": 6811.02,
+      "max_tok_s": 6812.12,
+      "median_seconds": 0.146809,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu6",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 16658.76,
+      "mean_tok_s": 16658.76,
+      "min_tok_s": 16579.05,
+      "max_tok_s": 16738.47,
+      "median_seconds": 0.06003,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu7",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 8284.74,
+      "mean_tok_s": 8284.74,
+      "min_tok_s": 8237.56,
+      "max_tok_s": 8331.92,
+      "median_seconds": 0.120707,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "cpu7",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 6816.36,
+      "mean_tok_s": 6816.36,
+      "min_tok_s": 6808.48,
+      "max_tok_s": 6824.24,
+      "median_seconds": 0.146706,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "cpu7",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 2,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        1000
+      ],
+      "median_tok_s": 16720.92,
+      "mean_tok_s": 16720.92,
+      "min_tok_s": 16629.86,
+      "max_tok_s": 16811.98,
+      "median_seconds": 0.059807,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "fp32",
+      "mode": "none",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 1385.08,
+      "mean_tok_s": 1384.88,
+      "min_tok_s": 1371.14,
+      "max_tok_s": 1398.41,
+      "median_seconds": 1.44396,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "fp32",
+      "mode": "none",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 2369.84,
+      "mean_tok_s": 2360.55,
+      "min_tok_s": 2325.76,
+      "max_tok_s": 2386.06,
+      "median_seconds": 0.843939,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "fp32",
+      "mode": "none",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4211.15,
+      "mean_tok_s": 4178.53,
+      "min_tok_s": 4092.78,
+      "max_tok_s": 4231.65,
+      "median_seconds": 0.474929,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "fp32",
+      "mode": "none",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4200.2,
+      "mean_tok_s": 4216.06,
+      "min_tok_s": 4174.76,
+      "max_tok_s": 4273.22,
+      "median_seconds": 0.476168,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 1383.55,
+      "mean_tok_s": 1380.27,
+      "min_tok_s": 1339.35,
+      "max_tok_s": 1417.92,
+      "median_seconds": 1.445558,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 2398.96,
+      "mean_tok_s": 2401.15,
+      "min_tok_s": 2336.03,
+      "max_tok_s": 2468.47,
+      "median_seconds": 0.833695,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4194.07,
+      "mean_tok_s": 4167.16,
+      "min_tok_s": 4104.5,
+      "max_tok_s": 4202.9,
+      "median_seconds": 0.476864,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4107.36,
+      "mean_tok_s": 4059.88,
+      "min_tok_s": 3960.03,
+      "max_tok_s": 4112.26,
+      "median_seconds": 0.486931,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 1781.23,
+      "mean_tok_s": 1778.48,
+      "min_tok_s": 1772.28,
+      "max_tok_s": 1781.93,
+      "median_seconds": 1.12282,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "exact",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 3075.62,
+      "mean_tok_s": 3076.96,
+      "min_tok_s": 3074.99,
+      "max_tok_s": 3080.26,
+      "median_seconds": 0.650276,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "exact",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4849.52,
+      "mean_tok_s": 4848.0,
+      "min_tok_s": 4842.43,
+      "max_tok_s": 4852.04,
+      "median_seconds": 0.412412,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "exact",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 4778.89,
+      "mean_tok_s": 4775.64,
+      "min_tok_s": 4656.43,
+      "max_tok_s": 4891.59,
+      "median_seconds": 0.418507,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 3558.52,
+      "mean_tok_s": 3561.12,
+      "min_tok_s": 3547.85,
+      "max_tok_s": 3577.0,
+      "median_seconds": 0.562032,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "fast",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 5329.85,
+      "mean_tok_s": 5329.16,
+      "min_tok_s": 5326.15,
+      "max_tok_s": 5331.47,
+      "median_seconds": 0.375245,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "fast",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 7224.65,
+      "mean_tok_s": 7266.95,
+      "min_tok_s": 7211.02,
+      "max_tok_s": 7365.17,
+      "median_seconds": 0.27683,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned03",
+      "model": "int8",
+      "mode": "fast",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 7219.59,
+      "mean_tok_s": 7246.16,
+      "min_tok_s": 7184.95,
+      "max_tok_s": 7333.95,
+      "median_seconds": 0.277024,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "fp32",
+      "mode": "none",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8285.84,
+      "mean_tok_s": 8277.7,
+      "min_tok_s": 8235.78,
+      "max_tok_s": 8311.47,
+      "median_seconds": 0.241376,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "fp32",
+      "mode": "none",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12736.62,
+      "mean_tok_s": 12772.82,
+      "min_tok_s": 12698.64,
+      "max_tok_s": 12883.21,
+      "median_seconds": 0.157027,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "fp32",
+      "mode": "none",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12585.98,
+      "mean_tok_s": 12388.91,
+      "min_tok_s": 11886.08,
+      "max_tok_s": 12694.66,
+      "median_seconds": 0.158907,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "fp32",
+      "mode": "none",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12244.3,
+      "mean_tok_s": 11911.27,
+      "min_tok_s": 10820.68,
+      "max_tok_s": 12668.83,
+      "median_seconds": 0.163341,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8452.91,
+      "mean_tok_s": 8415.8,
+      "min_tok_s": 8336.15,
+      "max_tok_s": 8458.34,
+      "median_seconds": 0.236605,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12752.73,
+      "mean_tok_s": 12636.41,
+      "min_tok_s": 12295.84,
+      "max_tok_s": 12860.67,
+      "median_seconds": 0.156829,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12780.07,
+      "mean_tok_s": 12750.8,
+      "min_tok_s": 12644.83,
+      "max_tok_s": 12827.49,
+      "median_seconds": 0.156494,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12493.46,
+      "mean_tok_s": 12590.08,
+      "min_tok_s": 12216.55,
+      "max_tok_s": 13060.22,
+      "median_seconds": 0.160084,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 6800.99,
+      "mean_tok_s": 6803.13,
+      "min_tok_s": 6790.65,
+      "max_tok_s": 6817.75,
+      "median_seconds": 0.294075,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "exact",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 11660.94,
+      "mean_tok_s": 11659.1,
+      "min_tok_s": 11620.84,
+      "max_tok_s": 11695.51,
+      "median_seconds": 0.171513,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "exact",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 11635.69,
+      "mean_tok_s": 11660.3,
+      "min_tok_s": 11629.85,
+      "max_tok_s": 11715.35,
+      "median_seconds": 0.171885,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "exact",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 11662.98,
+      "mean_tok_s": 11418.86,
+      "min_tok_s": 10925.59,
+      "max_tok_s": 11668.0,
+      "median_seconds": 0.171483,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 3,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 16863.66,
+      "mean_tok_s": 16747.49,
+      "min_tok_s": 16488.32,
+      "max_tok_s": 16890.5,
+      "median_seconds": 0.118598,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "fast",
+      "req": 2,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 23988.83,
+      "mean_tok_s": 23878.03,
+      "min_tok_s": 23338.87,
+      "max_tok_s": 24306.38,
+      "median_seconds": 0.083372,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "fast",
+      "req": 4,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 24724.81,
+      "mean_tok_s": 24601.16,
+      "min_tok_s": 24198.32,
+      "max_tok_s": 24880.34,
+      "median_seconds": 0.08089,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "pinned67",
+      "model": "int8",
+      "mode": "fast",
+      "req": 8,
+      "runs": 3,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 24296.09,
+      "mean_tok_s": 24360.35,
+      "min_tok_s": 24039.89,
+      "max_tok_s": 24745.07,
+      "median_seconds": 0.082318,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "fp32",
+      "mode": "none",
+      "req": 1,
+      "runs": 5,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8248.47,
+      "mean_tok_s": 8272.71,
+      "min_tok_s": 8163.03,
+      "max_tok_s": 8424.4,
+      "median_seconds": 0.242469,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "fp32",
+      "mode": "none",
+      "req": 2,
+      "runs": 5,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12715.1,
+      "mean_tok_s": 12730.16,
+      "min_tok_s": 12572.65,
+      "max_tok_s": 12914.08,
+      "median_seconds": 0.157293,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "fp32",
+      "mode": "none",
+      "req": 4,
+      "runs": 5,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 5896.87,
+      "mean_tok_s": 5872.94,
+      "min_tok_s": 5754.75,
+      "max_tok_s": 5941.85,
+      "median_seconds": 0.339163,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "fp32",
+      "mode": "none",
+      "req": 8,
+      "runs": 5,
+      "actual_threads": [
+        6,
+        7,
+        8
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8650.29,
+      "mean_tok_s": 8430.78,
+      "min_tok_s": 7820.19,
+      "max_tok_s": 8909.55,
+      "median_seconds": 0.231206,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        1855568
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 1,
+      "runs": 5,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8354.25,
+      "mean_tok_s": 8364.44,
+      "min_tok_s": 8311.41,
+      "max_tok_s": 8415.03,
+      "median_seconds": 0.239399,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 2,
+      "runs": 5,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12526.65,
+      "mean_tok_s": 12322.28,
+      "min_tok_s": 11639.86,
+      "max_tok_s": 12731.35,
+      "median_seconds": 0.15966,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 4,
+      "runs": 5,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 5936.93,
+      "mean_tok_s": 5898.35,
+      "min_tok_s": 5662.93,
+      "max_tok_s": 6032.22,
+      "median_seconds": 0.336874,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "dequant",
+      "req": 8,
+      "runs": 5,
+      "actual_threads": [
+        6,
+        8
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 8792.69,
+      "mean_tok_s": 8610.28,
+      "min_tok_s": 7956.15,
+      "max_tok_s": 8874.52,
+      "median_seconds": 0.227462,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "dequant"
+      ],
+      "resident_bytes": [
+        2328224
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "exact",
+      "req": 1,
+      "runs": 5,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 6811.4,
+      "mean_tok_s": 6813.39,
+      "min_tok_s": 6802.39,
+      "max_tok_s": 6835.98,
+      "median_seconds": 0.293626,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "exact",
+      "req": 2,
+      "runs": 5,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 11649.26,
+      "mean_tok_s": 11638.29,
+      "min_tok_s": 11608.61,
+      "max_tok_s": 11661.43,
+      "median_seconds": 0.171685,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "exact",
+      "req": 4,
+      "runs": 5,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 6709.12,
+      "mean_tok_s": 6677.47,
+      "min_tok_s": 6586.72,
+      "max_tok_s": 6721.38,
+      "median_seconds": 0.298102,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "exact",
+      "req": 8,
+      "runs": 5,
+      "actual_threads": [
+        6,
+        7,
+        8
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 9928.01,
+      "mean_tok_s": 9861.58,
+      "min_tok_s": 8908.04,
+      "max_tok_s": 10456.85,
+      "median_seconds": 0.20145,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "exact"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "fast",
+      "req": 1,
+      "runs": 5,
+      "actual_threads": [
+        1
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 16785.51,
+      "mean_tok_s": 17205.06,
+      "min_tok_s": 16611.96,
+      "max_tok_s": 18733.46,
+      "median_seconds": 0.11915,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "fast",
+      "req": 2,
+      "runs": 5,
+      "actual_threads": [
+        2
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 22657.59,
+      "mean_tok_s": 22533.55,
+      "min_tok_s": 21165.27,
+      "max_tok_s": 24025.03,
+      "median_seconds": 0.088271,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "fast",
+      "req": 4,
+      "runs": 5,
+      "actual_threads": [
+        4
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 12521.82,
+      "mean_tok_s": 12474.81,
+      "min_tok_s": 12119.66,
+      "max_tok_s": 12757.89,
+      "median_seconds": 0.159721,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    },
+    {
+      "section": "shell",
+      "model": "int8",
+      "mode": "fast",
+      "req": 8,
+      "runs": 5,
+      "actual_threads": [
+        6,
+        7,
+        8
+      ],
+      "steps": [
+        2000
+      ],
+      "median_tok_s": 15265.04,
+      "mean_tok_s": 15118.79,
+      "min_tok_s": 14398.21,
+      "max_tok_s": 15791.44,
+      "median_seconds": 0.131018,
+      "kernel": [
+        "neon+dotprod"
+      ],
+      "quant_mode": [
+        "fast"
+      ],
+      "resident_bytes": [
+        482976
+      ]
+    }
+  ]
+}

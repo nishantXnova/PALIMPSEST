@@ -1,0 +1,9 @@
+Name                      : 13th Gen Intel(R) Core(TM) i7-13650HX
+NumberOfCores             : 14
+NumberOfLogicalProcessors : 20
+MaxClockSpeed             : 2600
+
+
+
+Microsoft Windows 11 Home
+gcc.exe (Rev5, Built by MSYS2 project) 16.1.0
